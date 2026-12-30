@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import SearchShell from '../src/components/SearchShell.vue'
 
-// 说明：(输入变化或关闭后，旧搜索不能覆盖新状态或继续发起请求)。
+// user:“确保视觉、功能和交互不退化”+(输入变化或关闭后，旧搜索不能覆盖新状态或继续发起请求)。
 describe('search lifecycle and stale results', () => {
   afterEach(() => vi.useRealTimers())
   it('invalidates in-flight results as soon as the query changes', async () => {

@@ -121,7 +121,7 @@ import { focusMenuItems } from '@/composables/focusMenuItems'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, ShieldCheck  } from 'lucide-vue-next'
 import {
   CORE_PERMISSION_PRESET_DESCRIPTIONS,
   CORE_PERMISSION_PRESET_LABELS,
@@ -240,7 +240,7 @@ function close(returnFocus = false): void {
   if (returnFocus && !props.disabled) trigger.value?.focus({ preventScroll: true })
 }
 
-// 说明：(运行时禁用后立即关闭菜单，不能继续修改权限或模式)。
+// user:“确保视觉、功能和交互不退化”+(运行时禁用后立即关闭菜单，不能继续修改权限或模式)。
 watch(() => props.disabled, value => { if (value) close() }, { flush: 'sync' })
 
 function selectMode(option: CoreSelectOption): void {
@@ -255,7 +255,7 @@ function selectPermission(value: string): void {
   close(true)
 }
 
-// 说明：(两级菜单支持方向键、首尾跳转和返回上一级)。
+// user:“确保视觉、功能和交互不退化”+(两级菜单支持方向键、首尾跳转和返回上一级)。
 function onMenuKeydown(event: KeyboardEvent): void {
   const target = event.target as HTMLElement
   const inSubmenu = !!target.closest('[data-runtime-submenu]')
@@ -320,6 +320,7 @@ onUnmounted(() => {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -388,6 +389,7 @@ onUnmounted(() => {
   padding: var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) var(--alpha-active), transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-background);
   box-shadow: var(--shadow-md);
 }

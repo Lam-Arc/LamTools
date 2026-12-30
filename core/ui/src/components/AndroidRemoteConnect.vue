@@ -15,15 +15,10 @@ type ConnectedDevice = { peer: string; ticket: string; resume: string; name: str
 const props = defineProps<{
   device?: PairedDevice
   initialAction?: 'scan' | 'paste'
-  exactResume?: boolean
   prepare: (peer: string) => Promise<'opened' | 'not-ready' | 'dial-in-progress'>
   complete: (device: ConnectedDevice) => Promise<boolean>
 }>()
-const emit = defineEmits<{
-  close: []
-  'attempt-start': [peer: string]
-  'attempt-failed': [phase: 'device-link-timeout' | 'device-link-unavailable']
-}>()
+const emit = defineEmits<{ close: [] }>()
 const phase = ref<Phase>('ready')
 const detail = ref('')
 const showCode = ref(false)
@@ -52,17 +47,9 @@ function reset(): number {
   timer = undefined
   return ++generation
 }
-function failureStage(error: unknown): 'device-link-timeout' | 'device-link-unavailable' {
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
-  return error instanceof RemoteConnectionTimeout || /desktop connection timeout|deadline has elapsed|连接超时/i.test(message)
-    ? 'device-link-timeout' : 'device-link-unavailable'
-}
-
-function change(next: Phase, message = '',
-  diagnostic: 'device-link-timeout' | 'device-link-unavailable' = 'device-link-unavailable') {
+function change(next: Phase, message = '') {
   phase.value = next
   detail.value = message
-  if (next === 'error' && props.device) emit('attempt-failed', diagnostic)
   if (next === 'waiting' || next === 'error') void nextTick(() => {
     if (disposed || dismissing || phase.value !== next || document.visibilityState === 'hidden') return
     if (props.device) pairedPanel.value?.querySelector<HTMLElement>('[data-remote-connection-cancel]')?.focus()
@@ -101,11 +88,7 @@ async function dial(ticket: string, attempt: number, polling = false) {
   currentDial = owner
   const start = () => invoke<DialResult>('p2p_connect', {
     ticket, name: androidPairingName(), timeoutMs: budgetMs,
-    ...(waitingForApproval ? { pairingAttempt: owner.id, pairingIntent: true } : { connectAttempt: owner.id }),
-    // An automatic foreground reopen may never displace a different
-    // native peer. The original explicitly selected different-PC flow
-    // retains its ordinary authenticated handoff behavior.
-    ...(props.exactResume && props.device ? { expectedPeer: props.device.id } : {}),
+    ...(waitingForApproval ? { pairingAttempt: owner.id } : { connectAttempt: owner.id }),
   })
   let settled = false
   const request = (waitingForApproval ? progressReady.then(() => {
@@ -113,7 +96,7 @@ async function dial(ticket: string, attempt: number, polling = false) {
     return start()
   }) : start()).finally(() => { settled = true })
   try {
-    const result = await watchDesktopDial(request, budgetMs + (waitingForApproval ? 75_000 : 0), () => {
+    const result = await watchDesktopDial(request, budgetMs, () => {
       if (attempt === generation && phase.value === 'connecting') {
         detail.value = '连接比平时慢，仍在等待电脑回应。'
       }
@@ -132,8 +115,7 @@ async function dial(ticket: string, attempt: number, polling = false) {
       if (!opened && handoff === generation) change('error', '设备已连接，但未能打开桌面。请重试。')
     } catch (error) {
       if (handoff === generation) change('error', error instanceof RemoteConnectionTimeout
-        ? '打开桌面超时，请重试。' : '未能打开这台电脑，请重试。',
-        failureStage(error))
+        ? '打开桌面超时，请重试。' : '未能打开这台电脑，请重试。')
     }
   } catch (error) {
     if (attempt !== generation) return
@@ -143,8 +125,7 @@ async function dial(ticket: string, attempt: number, polling = false) {
       if (phase.value !== 'waiting') change('waiting', message.text)
       // Only an actual legacy pending refusal redials. A progress event never polls.
       schedule(ticket, attempt)
-    } else change('error', message.wait ? '这台电脑需要重新配对。' : message.text,
-      failureStage(error))
+    } else change('error', message.wait ? '这台电脑需要重新配对。' : message.text)
   } finally {
     if (currentDial === owner) currentDial = undefined
   }
@@ -158,7 +139,6 @@ function connect(ticket: string) {
 async function connectPaired() {
   const device = props.device
   if (!device || dismissing || disposed || (phase.value !== 'ready' && phase.value !== 'error')) return
-  emit('attempt-start', device.id)
   const attempt = reset()
   change('connecting', device.name)
   try {
@@ -174,8 +154,7 @@ async function connectPaired() {
     }
   } catch (error) {
     if (attempt === generation) change('error', error instanceof RemoteConnectionTimeout
-      ? '打开桌面超时，请重试。' : '未能打开这台电脑，请重试。',
-        failureStage(error))
+      ? '打开桌面超时，请重试。' : '未能打开这台电脑，请重试。')
   }
 }
 async function scan() {
@@ -262,7 +241,7 @@ onBeforeUnmount(() => {
       @cancel="dismiss" @retry="connectPaired"
     />
   </section>
-  <!-- 说明：(未配对快捷页复用配对界面；已配对重连和原生扫码、进度、批准、取消保持原链路)。 -->
+  <!-- user:“这个设计稿可以，做吧”+(未配对快捷页复用配对界面；已配对重连和原生扫码、进度、批准、取消保持原链路)。 -->
   <section v-else class="rd-connect rd-page rd-sunrise" role="dialog" aria-modal="true" :aria-label="t('设备配对')" @keydown.esc.stop.prevent="dismiss">
     <DevicePairingSheet ref="pairingSheet" v-model="code" mobile screen="connect"
       :busy="phase !== 'ready' && phase !== 'error'" :error="phase === 'error' ? detail : ''"
@@ -275,7 +254,7 @@ onBeforeUnmount(() => {
 <style src="./android-remote-layout.css"></style>
 <style scoped>
 .rd-connect{z-index:760;padding-top:var(--mobile-header-offset, var(--native-safe-area-top,env(safe-area-inset-top,0px)));padding-bottom:max(var(--native-keyboard-inset,0px),var(--native-safe-area-bottom,env(safe-area-inset-bottom,0px)));}
-.rd-connect--paired { display: grid; grid-template-columns: min(100%, 312px); place-content: safe center; justify-items: center; padding-inline: 16px; overflow: auto; }
+.rd-connect--paired { display: grid; grid-template-columns: min(100%, 248px); place-content: safe center; justify-items: center; padding-inline: 16px; overflow: auto; }
 .rd-sunrise { overflow: auto; box-sizing: border-box; }
 .rd-sunrise > * { flex-shrink: 0; }
 </style>

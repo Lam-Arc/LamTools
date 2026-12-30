@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 
 import RemoteConnectionPanel from '../src/components/RemoteConnectionPanel.vue'
 
-// 说明：
+// user:“连接详情展示直连或中继、往返延迟、传输速率和错误原因”+
 // (RTT 由宿主从 iroh 当前选中路径读出；界面只在大于 0 时显示)。
 it('shows the round-trip latency in the connection details', async () => {
   const invoke = vi.fn(async (command: string) => {

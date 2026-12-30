@@ -1,4 +1,4 @@
-// 说明：(验收原本点不到的页面现在可达，互联只跳转宿主设备页，下载失败给出具体原因)。
+// user:“概览/下载/互联/诊断四个视图 + 设置页收口”+(验收原本点不到的页面现在可达，互联只跳转宿主设备页，下载失败给出具体原因)。
 import { afterEach, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import NetworkApp from "../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue";
@@ -81,16 +81,16 @@ async function openSettings(view, section) {
   }
 }
 it("makes every settings section reachable from the gear entry", async () => {
-  // 说明：(六个分区都能打开，不再有写了却点不到的页面)。
+  // user:“代理和高级网络设置置于设置页，不新增大量平级入口”+(六个分区都能打开，不再有写了却点不到的页面)。
   const { view } = await setup();
+  expect(view.get('[data-page="proxy"]').exists()).toBe(true);
+  expect(view.get('[data-page="acceleration"]').exists()).toBe(true);
   await openSettings(view);
   expect(
     view
       .findAll("[data-settings-section]")
       .map((tab) => tab.attributes("data-settings-section")),
   ).toEqual([
-    "acceleration",
-    "proxy",
     "network",
     "connections",
     "security",
@@ -98,7 +98,7 @@ it("makes every settings section reachable from the gear entry", async () => {
   ]);
 });
 it("opens the DNS editor that previously had no entry", async () => {
-  // 说明：(原先进不去的网络页现在从设置分区进入)。
+  // user:“DNS 修改、规则预览、应用联网与连接列表都要能点到”+(原先进不去的网络页现在从设置分区进入)。
   const { view } = await setup();
   await openSettings(view, "network");
   expect(view.text()).toContain("调整 DNS");
@@ -113,7 +113,7 @@ it("opens application outbound control and the connection list", async () => {
   expect(view.find('input[aria-label="搜索连接"]').exists()).toBe(true);
 });
 it("asks the host to open the device page instead of duplicating pairing", async () => {
-  // 说明：(插件派发事件，配对与互传仍由宿主设备页负责)。
+  // user:“「我的设备」只放跳转链接到现有设备连接页”+(插件派发事件，配对与互传仍由宿主设备页负责)。
   const { view } = await setup();
   await view.get('[data-page="devices"]').trigger("click");
   await flushPromises();
@@ -126,18 +126,18 @@ it("asks the host to open the device page instead of duplicating pairing", async
   expect(view.text()).toContain("私人网络");
 });
 it("shows the concrete reason a download failed", async () => {
-  // 说明：(不再只说链接可能失效，而是把后台的错误原因显示出来)。
+  // user:“失败任务显示具体原因及恢复操作”+(不再只说链接可能失效，而是把后台的错误原因显示出来)。
   const { view } = await setup();
   await view.get('[data-page="transfer"]').trigger("click");
   await flushPromises();
   expect(view.get("[data-task-error]").text()).toContain("404");
 });
 it("saves global download settings with the current revision", async () => {
-  // 说明：(设置页一次保存全局并发、重试与限速)。
+  // user:“并发数量、限速、重试策略可设置”+(设置页一次保存全局并发、重试与限速)。
   const { view, rpc } = await setup();
   await view.get('[data-page="transfer"]').trigger("click");
   await flushPromises();
-  await view.get("[data-download-settings] button").trigger("click");
+  await view.get('button[aria-label="下载设置"]').trigger("click");
   await flushPromises();
   const save = view
     .findAll("[data-download-settings] button")
@@ -150,7 +150,7 @@ it("saves global download settings with the current revision", async () => {
   });
 });
 it("checks the whole network from the diagnostics page", async () => {
-  // 说明：(一次点击覆盖本机、网关、DNS、外网和代理，并给出结论)。
+  // user:“提供一个普通用户可以理解的「检查网络」按钮”+(一次点击覆盖本机、网关、DNS、外网和代理，并给出结论)。
   const { view, rpc } = await setup();
   await view.get('[data-page="diagnose"]').trigger("click");
   await flushPromises();
@@ -173,7 +173,7 @@ it("leads from the overview to diagnostics and to devices", async () => {
   expect(view.get('[data-page="devices"]').attributes("aria-current")).toBe("page");
 });
 it("summarises the live connection on the overview", async () => {
-  // 说明：(概览直接给出连接方式、本机地址与最近事件)。
+  // user:“当前网络类型和实际连接状态”+(概览直接给出连接方式、本机地址与最近事件)。
   const { view } = await setup();
   const strip = view.get("[data-network-strip]").text();
   expect(strip).toContain("WLAN");
@@ -184,9 +184,10 @@ it("summarises the live connection on the overview", async () => {
 });
 
 it("starts the proxy right after a subscription is saved", async () => {
-  // 说明：(保存后直接拉起代理，节点列表立刻出现)。
+  // user:“导入订阅之后会不会直接显示节点”+(保存后直接拉起代理，节点列表立刻出现)。
   const { view, rpc } = await setup({ proxy: { running: false, config_saved: false } });
-  await openSettings(view, "proxy");
+  await view.get('[data-page="proxy"]').trigger("click");
+  await flushPromises();
   await view
     .findAll("button")
     .find((button) => button.text().includes("添加订阅"))
@@ -202,11 +203,11 @@ it("starts the proxy right after a subscription is saved", async () => {
 });
 
 it("shows the default download folder and saves a new one", async () => {
-  // 说明：“知不知道怎么修改下载默认位置”+(默认路径直接写出来，可改)。
+  // user:“会不会不知道下载的文件默认在哪里”“知不知道怎么修改下载默认位置”+(默认路径直接写出来，可改)。
   const { view, rpc } = await setup();
   await view.get('[data-page="transfer"]').trigger("click");
   await flushPromises();
-  // 说明：(默认目录直接显示，点「更改」才出现输入框)。
+  // user:“目录这种属于是必要信息吧 为什么要藏起来”+(默认目录直接显示，点「更改」才出现输入框)。
   const hint = view.get("[data-download-default]").text();
   expect(hint).toContain("Sunday");
   await view.get("[data-change-directory]").trigger("click");
@@ -224,7 +225,7 @@ it("shows the default download folder and saves a new one", async () => {
 });
 
 it("switches between saved subscriptions", async () => {
-  // 说明：(列表里直接切，切换会重新拉取并重连)。
+  // user:“怎么切换订阅”+(列表里直接切，切换会重新拉取并重连)。
   const { view, rpc } = await setup({
     proxy: { running: true, config_saved: true },
     subscriptions: [
@@ -232,7 +233,8 @@ it("switches between saved subscriptions", async () => {
       { id: "bbb", host: "backup.example.com", saved_at: "2026-11-21T11:00:00Z", active: false },
     ],
   });
-  await openSettings(view, "proxy");
+  await view.get('[data-page="proxy"]').trigger("click");
+  await flushPromises();
   expect(view.get("[data-active-subscription]").text()).toContain("sub.example.com");
   await view.get("[data-toggle-subscriptions]").trigger("click");
   await flushPromises();
@@ -246,7 +248,7 @@ it("switches between saved subscriptions", async () => {
 });
 
 it("opens a finished download on double click", async () => {
-  // 说明：(完成的任务行双击即打开，不必先展开再点按钮)。
+  // user:“能不能直接双击打开已下载文件路径”+(完成的任务行双击即打开，不必先展开再点按钮)。
   const openFile = vi.fn();
   const { view } = await setup(
     {
@@ -262,7 +264,7 @@ it("opens a finished download on double click", async () => {
   await view.get('[data-page="transfer"]').trigger("click");
   await flushPromises();
   await view
-    .findAll(".nx-filter-tabs button")
+    .findAll("[role=radio]")
     .find((button) => button.text().includes("已完成"))
     .trigger("click");
   await flushPromises();
@@ -272,7 +274,7 @@ it("opens a finished download on double click", async () => {
 });
 
 it("picks the download folder with the system dialog", async () => {
-  // 说明：(点「浏览…」走系统目录选择器，选完直接填进输入框)。
+  // user:“下载路径连个浏览都没有吗？”+(点「浏览…」走系统目录选择器，选完直接填进输入框)。
   const pickDirectory = vi.fn(async () => "E:\Downloads\Picked");
   const { view } = await setup({}, { pickDirectory });
   await view.get('[data-page="transfer"]').trigger("click");

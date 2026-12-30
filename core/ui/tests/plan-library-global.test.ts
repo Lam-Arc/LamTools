@@ -5,7 +5,7 @@ import PlanLibraryView from '../src/components/PlanLibraryView.vue'
 import type { CorePlanLibraryEntry, CoreProjectClient } from '../src/projects/client'
 
 /**
- * 说明：(方案库先列所有项目的位置；
+ * user:“库本身的全局与项目划分也仅是一个文件划分”+(方案库先列所有项目的位置；
  * 进哪个项目才读哪个项目的「方案/」，返回回到项目清单，而不是被当前项目锁住)。
  */
 

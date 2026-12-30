@@ -4,7 +4,7 @@ import NetworkSettings from '../../../src/lamtools_core/plugins/bundled/network-
 import SecurityView from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/SecurityView.vue'
 import AdvancedView from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/AdvancedView.vue'
 
-// 说明：(所有系统设置、恢复、计划和设备数据均在内存中模拟)。
+// user:“交互测试”+(所有系统设置、恢复、计划和设备数据均在内存中模拟)。
 defineProps<{ view: 'settings' | 'security' | 'advanced' }>()
 const action = ref('')
 const session = reactive({

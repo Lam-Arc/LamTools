@@ -35,7 +35,7 @@ from typing import Any
 
 from lamtools_core.llm.model_capabilities import Capability, resolve_capability
 from lamtools_core.config.root import (
-    core_config_dir, file_signatures, legacy_user_config_dir, ordered_jsonc_files, writable_config_source,
+    core_config_dir, file_signatures, legacy_user_config_dir, writable_config_source,
 )
 from lamtools_core.llm.profiles import load_jsonc
 
@@ -50,7 +50,8 @@ OUTPUT_TYPES = ("text", "image", "video", "audio")
 def normalize_output_type(value: Any) -> str:
     """把 jsonc/RPC 里的输出类型收敛到四种已知值，未知值按文本处理。
 
-    说明：(不认识的类型不能带进调用台，否则界面会去执行一个不存在的调用路径。)
+    user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
+    +(不认识的类型不能带进调用台，否则界面会去执行一个不存在的调用路径。)
     """
     normalized = str(value or "").strip().lower()
     return normalized if normalized in OUTPUT_TYPES else "text"
@@ -76,13 +77,17 @@ class ModelConfig:
     request_body: dict[str, Any] = field(default_factory=dict)  # per-model override
     adapter_profile_override: dict[str, Any] = field(default_factory=dict)
     capability: str = ""          # "text" | "multimodal" | "" (→ builtin table)
-    # 说明：(输出类型决定直调台给哪种输入表单、把结果渲染成文本/图片/视频/音频)。
+    # user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
+    # +(输出类型决定直调台给哪种输入表单、把结果渲染成文本/图片/视频/音频)。
     output_type: str = "text"     # "text" | "image" | "video" | "audio"
     notes: str = ""               # free-form notes/remarks (optional, user-facing)
     is_default: bool = False
-    # 说明：(停用只从可选列表里下线，不删除配置；已有会话仍可继续跑。)
+    # user:“能不能启停模型？”+(停用只从可选列表里下线，不删除配置；已有会话仍可继续跑。)
     enabled: bool = True
-    # 说明：(价格随模型定义保存，
+    # Explicit preference for a managed model shown once even if old records
+    # differ. None lets pre-migration records retain any previous enabled state.
+    managed_catalog_enabled: bool | None = None
+    # user:“展示模型能力、连接状态、调用用量、Token 消耗、费用与额度”+(价格随模型定义保存，
     # 用量聚合时按它折算费用；未配置价格就只报 token，不编造金额。)
     pricing: dict[str, Any] = field(default_factory=dict)
     source_path: str = ""         # which file this came from (for debugging/UI)
@@ -135,7 +140,7 @@ class ModelStore:
 
     def __init__(self, *, explicit_roots: Iterable[str | Path] = ()) -> None:
         self._explicit_roots = tuple(Path(item).resolve() for item in explicit_roots)
-        self._cached_signature: tuple[tuple[str, int, int], ...] | None = None
+        self._cached_signature: tuple[tuple[str, int, int, int], ...] | None = None
         self._cached_models: dict[str, ModelConfig] | None = None
         self._cached_default: str = ""
         self._cache_lock = threading.RLock()
@@ -152,27 +157,25 @@ class ModelStore:
         """
         dirs: list[Path] = []
         builtin = _repo_resource_models_dir()
-        if builtin.is_dir():
-            dirs.append(builtin)
+        dirs.append(builtin)
         legacy = legacy_user_config_dir() / MODELS_SUBDIR
-        if legacy.is_dir() and legacy != core_config_dir() / MODELS_SUBDIR:
+        if legacy != core_config_dir() / MODELS_SUBDIR:
             dirs.append(legacy)
         # Unified config directory (user-modifiable after packaging).
         unified = core_config_dir() / MODELS_SUBDIR
-        if unified.is_dir():
-            dirs.append(unified)
+        dirs.append(unified)
         for root in self._explicit_roots:
             candidate = root / "config" / MODELS_SUBDIR
-            if candidate.is_dir():
-                dirs.append(candidate)
+            dirs.append(candidate)
         if work_root:
             project_dir = Path(work_root).resolve() / ".lam" / "config" / MODELS_SUBDIR
-            if project_dir.is_dir():
-                dirs.append(project_dir)
+            dirs.append(project_dir)
         return dirs
 
     def _candidate_files(self, work_root: str | None) -> list[Path]:
-        return ordered_jsonc_files(self._candidate_dirs(work_root))
+        from .change_notice import observe_config_directory_files
+
+        return observe_config_directory_files("model", self._candidate_dirs(work_root))
 
     @staticmethod
     def _scope_config_dir(scope: str, work_root: str | None) -> Path:
@@ -271,7 +274,7 @@ class ModelStore:
             provider_id=str(data.get("provider_id") or "").strip(),
             context_window=int(data.get("context_window") or 0),
             max_output_tokens=int(data.get("max_output_tokens") or 4096),
-            # 说明：(0 是合法值，解析时不能被默认值吞掉。)
+            # user:“温度/推理预算填 0 要能保存”+(0 是合法值，解析时不能被默认值吞掉。)
             temperature=(
                 0.2 if data.get("temperature") is None else float(data.get("temperature"))
             ),
@@ -291,6 +294,7 @@ class ModelStore:
             notes=str(data.get("notes") or "").strip(),
             is_default=bool(data.get("is_default") or False),
             enabled=bool(data.get("enabled", True)),
+            managed_catalog_enabled=data.get("managed_catalog_enabled") if isinstance(data.get("managed_catalog_enabled"), bool) else None,
             pricing=pricing,
             source_path=str(path),
         )
@@ -348,7 +352,8 @@ class ModelStore:
             tracked = [*files, *markers]
             from .change_notice import observe_config_files
 
-            observe_config_files("model", tracked)
+            for marker in markers:
+                observe_config_files("model", [marker], scope=f"file:{marker.resolve()}")
             sig = file_signatures(tracked)
             if self._cached_signature == sig and self._cached_models is not None:
                 return self._cached_models
@@ -469,6 +474,8 @@ class ModelStore:
             "is_default": model.is_default,
             "enabled": model.enabled,
         }
+        if model.managed_catalog_enabled is not None:
+            data["managed_catalog_enabled"] = model.managed_catalog_enabled
         if model.provider_id:
             data["provider_id"] = model.provider_id
         if model.reasoning_effort:
@@ -484,13 +491,26 @@ class ModelStore:
         return json.dumps(data, ensure_ascii=False, indent=2)
 
 
+def retain_managed_catalog_preference(
+    model: ModelConfig, original: ModelConfig | None, enabled: object, work_root: str | Path | None,
+) -> None:
+    if original is None:
+        return
+    from lamtools_core.local_models.binding import managed_identity
+    from .provider_store import ProviderStore
+
+    provider = ProviderStore().resolve_model_provider(original.provider_id, original.provider, work_root=work_root)
+    if provider and managed_identity(provider.base_url, provider.extra):
+        model.managed_catalog_enabled = enabled if isinstance(enabled, bool) else original.managed_catalog_enabled
+
+
 PRICING_KEYS = ("input_per_1m", "output_per_1m", "cache_read_per_1m", "cache_write_per_1m")
 
 
 def normalize_pricing(value: Any) -> dict[str, Any]:
     """Keep only finite non-negative per-million-token prices.
 
-    说明：(价格是可选配置；
+    user:“展示模型能力、连接状态、调用用量、Token 消耗、费用与额度”+(价格是可选配置；
     缺失或非法值一律丢弃，免得把错误数字乘进费用。)
     """
     if not isinstance(value, dict):
@@ -549,7 +569,8 @@ def make_model_record_id(provider_id: str, model_id: str) -> str:
 def resolve_model_capability(model_id: str, *, work_root: str | None = None) -> str:
     """Resolve a model's modality by reading its jsonc ``capability``.
 
-    jsonc is the single source of truth, so a bare model_id is *not* enough —
+    Saved capability is the declaration unless an owned local deployment
+    reports its current capability. A bare external model ID is not enough —
     this looks up the model's jsonc definition (project over global over
     built-in) and returns its resolved capability, defaulting to ``"text"``
     when the model has no definition or no declared``capability``.
@@ -558,4 +579,17 @@ def resolve_model_capability(model_id: str, *, work_root: str | None = None) -> 
         model = ModelStore().get_sync(model_id, work_root=work_root)
     except Exception:
         return "text"
-    return model.resolved_capability if model is not None else "text"
+    if model is None:
+        return "text"
+    from .provider_store import ProviderStore
+    from lamtools_core.local_models.binding import managed_model_capability
+    try:
+        providers = ProviderStore()
+        provider = providers.resolve_model_provider(model.provider_id, model.provider, work_root=work_root)
+        if provider:
+            confirmed = managed_model_capability(provider.base_url, provider.extra, model.model_id)
+            if confirmed is not None:
+                return confirmed
+    except (OSError, ValueError):
+        pass
+    return model.resolved_capability

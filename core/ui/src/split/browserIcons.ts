@@ -1,4 +1,4 @@
-// 说明：(标签栏渲染在布局层，拿不到浏览器组件的局部状态，所以图标放一个共享 store；
+// user:“favicon 进标签栏”+(标签栏渲染在布局层，拿不到浏览器组件的局部状态，所以图标放一个共享 store；
 // 缓存与退化链不变：原生 favicon → 脚本读 <link rel=icon> → 首字母占位)。
 import { reactive } from 'vue'
 

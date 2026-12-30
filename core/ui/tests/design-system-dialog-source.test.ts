@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(对话框展厅展示实际共用的遮罩交互源码)。
+// user:“源码定位”+(对话框展厅展示实际共用的遮罩交互源码)。
 describe('dialog gallery source', () => {
   it('shows the outside pointer helper only for dialogs that use it', async () => {
     const wrapper = mount(Gallery)

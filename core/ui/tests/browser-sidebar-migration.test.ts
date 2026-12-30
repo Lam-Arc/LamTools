@@ -10,7 +10,7 @@ import { useWorkspaceToolModules } from '@/right-sidebar/useWorkspaceToolModules
 const menu = vi.hoisted(() => vi.fn())
 vi.mock('@/components/context-menu/context-menu', () => ({ openContextMenu: menu }))
 
-// 说明：(会话工具复用分屏，主区和工作区模式保持当前状态)。
+// user:“会话工具正常用分屏打开，不需要直接切到broswermode”+(会话工具复用分屏，主区和工作区模式保持当前状态)。
 it.each(['agent', 'browser'] as const)('opens reusable session tools beside the %s main surface', async (layout) => {
   const controller = useWorkspace(ref('browser-tools'), undefined, undefined, { persist: false })
   if (layout === 'browser') controller.openBrowserTab('page', 'settings', '设置')
@@ -64,7 +64,7 @@ it('keeps the main surface when the window is too small to split', () => {
   expect(controller.state.mainTab).toBeNull()
 })
 
-// 说明：(更新与设备复用窗口工具按钮，在一个水平控件组内依然可操作)。
+// user:“别单独占据一列空间了吧”+(更新与设备复用窗口工具按钮，在一个水平控件组内依然可操作)。
 it('renders only the two window utilities in compact chrome and preserves their actions', async () => {
   const rail = mount(AppRail, { props: { utilitiesOnly: true, updateAvailable: true } })
   try {

@@ -1,7 +1,7 @@
 """Composition of independently registered command groups and plugin commands."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 from pathlib import Path
@@ -18,7 +18,7 @@ def build_parser(*, plugin_roots: list[Path | str] | tuple[Path | str, ...] | No
     from .parse_superagent import register_superagent
     parser = argparse.ArgumentParser(prog="core", description="Sunday AI software CLI")
     sub = parser.add_subparsers(dest="command", required=True)
-    # 说明：(提供与代理命令一致的真实 CLI 入口)。
+    # user:“通过 command 运行”+(提供与代理命令一致的真实 CLI 入口)。
     from .mcp import register_mcp
     register_mcp(sub)
     register_serve(sub)
@@ -42,7 +42,8 @@ def build_parser(*, plugin_roots: list[Path | str] | tuple[Path | str, ...] | No
     register_command(sub)
     register_attachment(sub)
     register_imagegen(sub)
-    # 说明：(调用台在命令行里是 direct 命令组，与 GUI 走同一套服务与历史。)
+    # user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
+    # +(调用台在命令行里是 direct 命令组，与 GUI 走同一套服务与历史。)
     register_direct(sub)
     register_update(sub)
     register_office(sub)

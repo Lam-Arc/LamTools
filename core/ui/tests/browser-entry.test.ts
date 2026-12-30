@@ -9,7 +9,7 @@ import {
   registerBrowserEntry,
 } from '../src/browser/entry'
 
-// 说明：
+// user:“入口都要能在「浏览器不可用」时给出明确原因（例如子 webview 创建失败），不能点了没反应”+
 // (这里钉的就是「不能静默」：不可用时一定有一句可读的原因，可用时 opener 拿到的参数形状正确)。
 const cleanups: Array<() => void> = []
 

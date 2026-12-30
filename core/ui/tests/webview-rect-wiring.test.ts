@@ -6,7 +6,7 @@ import { openOverlay, resetBrowserOverlays } from '../src/split/browserOverlays'
 import { defineComponent, h, provide } from 'vue'
 
 /**
- * 说明：(V2-C1b：
+ * user:“把浏览器面板的矩形收到引擎算出的 contentRect”+(V2-C1b：
  * 下发的物理矩形**只能**来自注入的 contentRect；把 `getBoundingClientRect()` 桩成
  * 完全不同的值，断言它没被使用。)
  */
@@ -59,7 +59,7 @@ function mountBrowser(options: {
     pane: 'area-1',
     controller: options.phase ? { interactionPhase: { value: options.phase } } : undefined,
   }
-  // 说明：(`global.provide` 只遍历字符串键，Symbol 会丢；
+  // user:“provide 用 Symbol 键”+(`global.provide` 只遍历字符串键，Symbol 会丢；
   //  所以包一层壳组件，在 setup 里真正 provide 一次，再渲染被测组件。)
   const Host = defineComponent({
     setup(_props, { slots }) {

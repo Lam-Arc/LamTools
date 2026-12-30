@@ -1,4 +1,5 @@
-// 说明：(Wiki 要能按层级浏览、文内链接可跳转、
+// user:“wiki中的各类链接点击后无法跳转与返回 / 左侧以窄栏显示文件层级 /
+// 目录与进度悬浮在右侧，点击自动跳转”+(Wiki 要能按层级浏览、文内链接可跳转、
 // 可以返回，并提供右侧目录与阅读进度)。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'

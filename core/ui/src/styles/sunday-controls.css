@@ -1,8 +1,8 @@
-/* 说明：(独立界面与主应用共用同一套开关样式) */
+/* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(独立界面与主应用共用同一套开关样式) */
 @import './sunday-switch.css';
 @import './sunday-button.css';
 
-/* 说明：*/
+/* user:"把红换成白，然后用这套组件做成可复用的 sunday 样式并投入使用，注意浅暗色模式与文字颜色，白底必须黑字，反之同理" */
 /*
   Sunday interaction controls — the reusable half of the control kit.
   Filled states always use the control pair (solid + text), so a label on a
@@ -10,7 +10,7 @@
   states keep using the shared --alpha-* tokens.
 */
 
-/* 说明：(复选框保留原生语义和表单行为，颜色使用主题控制区的反色配对) */
+/* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(复选框保留原生语义和表单行为，颜色使用主题控制区的反色配对) */
 .sunday-checkbox {
   --checkbox-size: 16px;
   --checkbox-area-text: var(--settings-main-text, var(--theme-main-text, #f2efeb));
@@ -27,6 +27,7 @@
   place-content: center;
   border: 1px solid color-mix(in srgb, var(--checkbox-area-text) 30%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--checkbox-area-text) 6%, transparent);
   cursor: pointer;
 }
@@ -38,7 +39,7 @@
   border-bottom: 2px solid var(--settings-control-text, var(--theme-control-text, #2e3138));
   transform: rotate(-45deg) translateY(-1px) scale(0);
 }
-/* 说明：(未选中复选框的悬停与按压使用共享状态透明度) */
+/* user:“梳理所有可见的组件、样式、布局、动效及交互”+(未选中复选框的悬停与按压使用共享状态透明度) */
 .sunday-checkbox:not(:checked):not(:disabled):hover {
   background: color-mix(in srgb, var(--checkbox-area-text) var(--alpha-hover), transparent);
 }
@@ -66,6 +67,7 @@
   padding: 2px;
   border: 1px solid color-mix(in srgb, var(--sunday-area-text) var(--alpha-active), transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--sunday-area-text) 4%, transparent);
   isolation: isolate;
 }
@@ -78,6 +80,7 @@
   width: 0;
   height: calc(100% - 4px);
   border-radius: calc(var(--radius-sm) - 2px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--sunday-signal);
   opacity: 0;
   pointer-events: none;
@@ -98,6 +101,7 @@
   padding: 0 var(--space-3);
   border: 0;
   border-radius: calc(var(--radius-sm) - 2px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--sunday-area-text) 66%, transparent);
   font: inherit;
@@ -178,6 +182,7 @@
   left: 0;
   height: var(--interaction-track);
   border-radius: var(--interaction-track-radius);
+  corner-shape: round;
   background: color-mix(in srgb, var(--sunday-area-text) 16%, transparent);
   transform: translateY(-50%);
 }
@@ -189,6 +194,7 @@
   width: var(--sunday-range-fill, 0%);
   height: var(--interaction-track);
   border-radius: var(--interaction-track-radius);
+  corner-shape: round;
   background: var(--sunday-signal);
   transform: translateY(-50%);
 }
@@ -222,6 +228,7 @@
   margin-top: 1px;
   border: 1.5px solid var(--sunday-signal-ink);
   border-radius: 50%;
+  corner-shape: round;
   background: var(--sunday-signal);
   cursor: pointer;
   -webkit-appearance: none;
@@ -245,6 +252,7 @@
   height: var(--interaction-thumb);
   border: 1.5px solid var(--sunday-signal-ink);
   border-radius: 50%;
+  corner-shape: round;
   background: var(--sunday-signal);
   cursor: pointer;
 }
@@ -252,6 +260,7 @@
 @supports (-moz-appearance: none) {
   .sunday-range__input:focus-visible {
     border-radius: var(--radius-sm);
+    corner-shape: round;
     outline: 2px solid var(--blue);
     outline-offset: 4px;
   }
@@ -289,6 +298,7 @@
   height: var(--interaction-progress-height);
   overflow: hidden;
   border-radius: var(--interaction-track-radius);
+  corner-shape: round;
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #f2efeb)) 14%, transparent);
 }
 
@@ -297,11 +307,12 @@
   width: 0;
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--settings-control-solid, var(--theme-control-solid, var(--theme-control-background, #fbf7f0)));
   transition: width var(--dur-slow) var(--ease-out);
 }
 
-/* 说明：(未知总量时提供可见的进行中反馈，并尊重减少动态效果设置)。 */
+/* user:“确保视觉、功能和交互不退化”+(未知总量时提供可见的进行中反馈，并尊重减少动态效果设置)。 */
 .sunday-progress--indeterminate .sunday-progress__fill {
   animation: sunday-progress-indeterminate 1.4s ease-in-out infinite alternate;
 }

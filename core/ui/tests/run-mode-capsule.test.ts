@@ -18,7 +18,7 @@ async function mountWithWidth(width: number, props: Record<string, unknown> = {}
 const tierOf = (wrapper: ReturnType<typeof mount>): string | undefined =>
   wrapper.get('[data-run-mode-capsule]').attributes('data-run-mode-tier')
 
-// 说明：“为什么有那个小竖杠”+
+// user:“这个空间怎么看也不像会互相挤”“为什么有那个小竖杠”+
 // (档位按“胶囊自己需要多宽”判定：一档 274px（原来的 132px 等宽两格）放得下就保持原样，
 //  只有真的放不下时才收紧成二档，再窄才收成一个按钮。)
 describe('胶囊三档：可用宽度决定结构', () => {
@@ -102,7 +102,7 @@ describe('胶囊三档：可用宽度决定结构', () => {
   })
 })
 
-// 说明：
+// user:“焦点与可达性不能退化：Tab 能进、Enter/Space 能切、窄档图标按钮要有 aria-label”+
 // (两格并排用 radiogroup+radio 的互斥语义；窄档是单个展开按钮，用 aria-haspopup + aria-expanded)。
 describe('可访问性', () => {
   it('两格是原生 button（Tab 可达、Enter/Space 天然激活）+ radio 语义', async () => {
@@ -118,13 +118,13 @@ describe('可访问性', () => {
   })
 })
 
-// 说明：“为什么有那个小竖杠”+
+// user:“为什么要改样式”“为什么有那个小竖杠”+
 // (空间够时必须和改造前一致：两格等宽 132px、字号 15px、选中只靠底色块，没有额外竖条)。
 describe('一档 = 改造前的原样（回归锁）', () => {
   const source = readFileSync(resolve(__dirname, '../src/components/CoreRunModeCapsule.vue'), 'utf8')
 
   it('两格恢复 132px 等宽 + 15px 字号（不再按内容缩到最小）', () => {
-    // 说明：(两格必须有确定宽度：只写 flex-basis 时，外层容器
+    // user:“这里中间没有对齐，改一下”+(两格必须有确定宽度：只写 flex-basis 时，外层容器
     // 的 max-content 按文字宽算（约 135px），两格向右溢出，整组看着偏右)。
     expect(source).toMatch(/\.core-run-mode__pill \{[^}]*width: 132px/)
     expect(source).toMatch(/\.core-run-mode__pill \{[^}]*flex: 0 0 auto/)
@@ -156,7 +156,7 @@ describe('一档 = 改造前的原样（回归锁）', () => {
   })
 })
 
-// 说明：
+// user:“这个空间怎么看也不像会互相挤”+
 // (胶囊的真实宿主是空会话引导块 `.empty-session-hero`，不是输入栏那一行；
 //  量宿主宽度而不是量自己，并且 ResizeObserver 也要观察宿主)。
 async function mountIn(className: string, width: number, props: Record<string, unknown> = {}) {

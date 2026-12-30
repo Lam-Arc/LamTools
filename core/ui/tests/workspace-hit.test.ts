@@ -4,7 +4,7 @@ import { areasOf, createWorkspace, type Rect } from '../src/workspace/model'
 import { splitArea } from '../src/workspace/ops'
 import { dropEdgeFor, hitWorkspace, snapRatio } from '../src/workspace/hit'
 
-// 说明：(命中只吃几何，不碰 DOM)。
+// user:“角柄 > 交叉点 > 边缘热区 > 标签栏 > 内容区；拖标签时标签栏优先”+(命中只吃几何，不碰 DOM)。
 
 const viewport: Rect = { x: 0, y: 0, width: 1200, height: 800 }
 

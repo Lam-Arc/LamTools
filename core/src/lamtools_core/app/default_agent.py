@@ -16,6 +16,7 @@ from typing import Any
 
 _logger = logging.getLogger(__name__)
 
+from lamtools_core.runtime.arrange_history import turn_snapshot_fields
 from lamtools_core.event import CollectingEventSink, CoreEvent, EventSink, RunItemEvent
 from lamtools_core.llm import ChatMessage, reasoning_level_from_legacy
 from lamtools_core.config.model_store import resolve_model_capability
@@ -60,6 +61,7 @@ from .base_agent import (
 )
 from .command_execution import CommandActionHandler, compact_runtime_history, execute_command_action
 from .composer_state import overlay_composer_controls
+from .session_architecture import is_protagonist_session
 from .approval_resolution import ApprovalDecisionAlreadyCommitted, ApprovalResolutionLifecycle, CommitReceipt
 from .agent_app import AgentApp, AgentSpec, ModelProvider, ModelTurnOutput, TurnInput
 from .event_store import AppEventEnvelope, CORE_RUN_ITEM_METHOD, SqlAlchemyAppEventStore
@@ -291,6 +293,8 @@ def create_core_agent_operations(
     runtime_state_store = runtime_state_store or InMemoryRuntimeStateStore()
     runtime_task_registry = runtime_task_registry or default_runtime_task_registry()
     session_store = session_store or InMemorySessionStore()
+    from lamtools_core.plugin_system.persistent_program import runtime_for
+    persistent_programs = runtime_for(session_store)
     kit = member_kit or StaticMemberKit(
         id=spec.member_id,
         display_name=spec.name,
@@ -338,7 +342,8 @@ def create_core_agent_operations(
             session_factory=db_session_factory,  # type: ignore[arg-type]
         )
 
-    # 说明：(发送前每条消息都重新装配一遍插件层再建
+    # user:“排查并修复 Sunday 在长会话中，随着使用次数、历史消息和工具调用记录不断
+    # 增加，用户发送新消息越来越慢的问题”+(发送前每条消息都重新装配一遍插件层再建
     # 技能注册表，实测 115ms/次，与会话长短无关却吃掉发送确认时间的一半)。
     # 技能注册表自己按文件签名失效（SKILL.md 改了照旧生效），所以只需要把装配结果
     # 缓存起来，插件账本变化时重建即可，不必每条消息重扫一遍插件目录。
@@ -384,26 +389,50 @@ def create_core_agent_operations(
         _skill_registry_cache["registry"] = registry
         return registry
 
-    def command_plugin_manifests() -> list[Any]:
+    def command_plugin_manifest_inputs() -> tuple[list[Any], list[Any], tuple[Any, ...]]:
+        # Inspect live ownership only on the event loop. The returned manifests
+        # are read-only declarations for this request, not a cache across calls.
         host = getattr(plugin_operations, "plugin_system_host", None)
         if host is None:
-            return []
+            return [], [], ()
         from lamtools_core.plugin_system import plugin_backend_available
 
         handles = getattr(plugin_operations, "plugin_runtimes", [])
-        manifests = [
-            plugin
-            for plugin in host.discover()
-            if plugin_backend_available(plugin, handles)
-        ]
-        # 说明：v2 插件声明的命令和旧插件进同一张命令表，
-        # 沿用 operation 执行通道，不另开一套。
+        legacy = [plugin for plugin in host.discover() if plugin_backend_available(plugin, handles)]
         v2_host = getattr(catalog, "plugin_system_host", None)
-        if v2_host is not None:
-            from lamtools_core.plugin_system.commands import composer_plugin_handles
+        if v2_host is None:
+            return legacy, [], ()
+        manager = getattr(v2_host, "backend_manager", None)
+        generation = tuple(sorted(getattr(manager, "generation", {}).items()))
+        return legacy, v2_host.runtime_manifests(), generation
 
-            manifests.extend(composer_plugin_handles(v2_host))
-        return manifests
+    async def read_composer_commands(work_root: str | Path):
+        from lamtools_core.plugin_system.commands import composer_plugin_handles_from_manifests
+
+        # Keep service registration (on a cold registry) on the owner loop.
+        # Only capability declaration parsing and catalog file reads run on a
+        # worker; live plugin command merging happens after the worker returns.
+        for _ in range(2):
+            registry = command_skill_registry()
+            legacy, v2_manifests, generation = command_plugin_manifest_inputs()
+
+            def build():
+                return build_composer_command_catalog(
+                    core_roots=resolved_command_core_roots,
+                    member_roots=resolved_command_member_roots,
+                    work_root=work_root,
+                    skill_registry=registry,
+                    skill_state_store=command_skill_state_store,
+                    plugin_manifests=[*legacy, *composer_plugin_handles_from_manifests(v2_manifests)],
+                )
+
+            commands = await asyncio.to_thread(build)
+            # A plugin can be disabled, reloaded or replaced while we parse.
+            # Re-check the live snapshot before serving or executing commands;
+            # never dispatch a stale effect-only or operation definition.
+            if command_plugin_manifest_inputs() == (legacy, v2_manifests, generation):
+                return commands
+        raise RuntimeError("Plugin commands changed while reading the catalog; retry")
 
     # The live input hooks and command.catalog must resolve skills from the
     # same roots.  Keep the factory on the operation catalog as a small seam
@@ -413,7 +442,7 @@ def create_core_agent_operations(
     catalog.command_skill_state_store_factory = lambda: command_skill_state_store
 
     def attachment_resolver(session_id: str, capability: str):
-        # 说明：(普通、恢复和运行中追加都按实际会话与模型解析。)
+        # user:“比如图片，可以直传”+(普通、恢复和运行中追加都按实际会话与模型解析。)
         from lamtools_core.attachment.service import build_attachment_user_content
         return partial(build_attachment_user_content, session_id=session_id,
                        attachment_service=attachment_service, capability=capability)
@@ -422,7 +451,7 @@ def create_core_agent_operations(
         *, thread_id: str, origin: str, is_continuation: bool,
         answers: dict[str, Any] | None = None, message: str = "",
     ) -> None:
-        """说明：(新消息是最高
+        """user:“普通聊天输入…当前会话所有未处理问题统一转为 done”+(新消息是最高
         优先级的提问终止方式：先把仍打开的提问组收束，再照常开启这一轮。组记录
         保留在原位置，卡片仍可追加回答。)
         """
@@ -438,7 +467,7 @@ def create_core_agent_operations(
             return
         from .live.question_groups import close_pending_question_groups
 
-        # 说明：(输入栏回答没有结构化
+        # user:“已确认但尚未提交的回答应与该消息一并携带”+(输入栏回答没有结构化
         # 参数，按界面拼出的 `Q<n> <题目>：<回答>` 行回填题级状态；组在同一次
         # 落库里关闭。关闭动作与「跳过」共用一处实现，只靠 closed_reason 区分。)
         resolved: dict[str, Any] = dict(answers) if isinstance(answers, dict) else {}
@@ -458,7 +487,7 @@ def create_core_agent_operations(
         )
         if closed:
             await runtime_state_store.save(state)
-            # 说明：(关闭必须成为可投影的事实：
+            # user:“根据模型的回复它确实收到了我的回答”+(关闭必须成为可投影的事实：
             # 同一 run_id + call_id 再发一次 question 事件，投影就会更新原来那张卡，
             # 而不是让它在刷新后退回"待回答"。)
             for group in closed_groups:
@@ -502,9 +531,10 @@ def create_core_agent_operations(
             thread_snapshot_store=thread_snapshot_store,
             **publication,
         )
+        persisted_snapshot = snapshot is not None
         if snapshot is None:
             snapshot = core_events_to_snapshot(events, thread_id=thread_id)
-        return run_items, snapshot
+        return run_items, snapshot, persisted_snapshot
 
     async def turn_start(request: OperationRequest) -> OperationResult:
         thread_id = str(request.payload.get("thread_id") or request.payload.get("session_id") or "").strip()
@@ -526,7 +556,7 @@ def create_core_agent_operations(
         ).strip()
         if not thread_id:
             return OperationResult(name=request.name, status="error", payload={"error": "thread_id is required"})
-        # 说明：”+(所有开始、队列与继续路径都在模型调用前读取真实来源；附加信息不混入用户正文)。
+        # user:“做成真正的“主聊天助手””+(所有开始、队列与继续路径都在模型调用前读取真实来源；附加信息不混入用户正文)。
         from .auxiliary_chat import prepare_auxiliary_request
         try:
             request = replace(request, payload=await prepare_auxiliary_request(session_store, runtime_state_store, request.payload))
@@ -565,14 +595,14 @@ def create_core_agent_operations(
         )
         if child_messages:
             guidance = "\n".join(
-                f"[sub-agent {item['name']}] {item['body']}" for item in child_messages
+                (f"[conversation {item['name'][13:]}] {item['body']}" if item["name"].startswith("conversation:") else f"[sub-agent {item['name']}] {item['body']}") for item in child_messages
             )
-            message = f"{message}\n\n[Sub-agent guidance]\n{guidance}"
+            message = f"{message}\n\n[Mailbox guidance]\n{guidance}"
         from lamtools_core.sub_agent_supervisor import (
             peek_member_events, member_event_is_reportable, member_wake_prompt,
             mark_member_events_delivered,
         )
-        # 说明：(父子通信只剩信箱一个载体：完成/失败也写成
+        # user:“所有message均唤醒”+(父子通信只剩信箱一个载体：完成/失败也写成
         # 信箱消息，因此这里只注入信箱正文；生命周期事件降级为审计行，仅标记
         # 投递、不再重复拼进用户消息。)
         member_events = []
@@ -595,7 +625,7 @@ def create_core_agent_operations(
                 thread_id, run_id=guidance_run_id,
                 guidance_ids=ids,
             )
-            # 说明：(内核真正收下引导后立即落一条持久确认；暂停回写压缩历史时不会再把它们当成待发送)。
+            # user:“将回合暂停并输入引导信息并发送的时候，有可能会将大量已经成功发送并被处理过的用户信息再次发送”+(内核真正收下引导后立即落一条持久确认；暂停回写压缩历史时不会再把它们当成待发送)。
             from .steering import record_consumed_guidance
             has_guidance = getattr(runtime_task_registry, "has_guidance", None)
             guidance_ids = [
@@ -677,7 +707,7 @@ def create_core_agent_operations(
             paths, request, thread_id=thread_id,
             session_store=session_store, runtime_state_store=runtime_state_store,
         )
-        # 说明：(从已经打开的会话发消息时，也在运行前补建兜底目录。)
+        # user:“最好修复一下这个 bug”+(从已经打开的会话发消息时，也在运行前补建兜底目录。)
         if restore_fallback_workspace is not None:
             try:
                 restore_fallback_workspace(runtime_work_root)
@@ -750,6 +780,8 @@ def create_core_agent_operations(
             active_mode = (runtime_snapshot or {}).get("active_mode", request.payload.get("active_mode"))
             if not isinstance(active_mode, str) or not active_mode.strip():
                 active_mode = None
+            if is_protagonist_session(thread_id):
+                active_mode = "work"
             # Optional per-turn instructions override (for a plugin mode or
             # another host-provided context).
             turn_instructions = str(request.payload.get("instructions") or "").strip() or None
@@ -850,12 +882,14 @@ def create_core_agent_operations(
             try:
                 kernel = create_kernel(
                     kit=CoreBaseAgentKit(
+                        persistent_programs=persistent_programs,
                         work_root=runtime_work_root,
                         config=CoreBaseAgentConfig(
                             agent_id=spec.id,
                             model_id=runtime_options.model_id,
                             model_display_name=_model_display(runtime_options.model_id),
                             instructions=turn_instructions or spec.instructions,
+                            use_custom_system_prompt=turn_instructions is None,
                             reasoning_level=runtime_options.reasoning_level,
                             thinking_enabled=runtime_options.thinking_enabled,
                             thinking_budget=runtime_options.thinking_budget,
@@ -892,7 +926,7 @@ def create_core_agent_operations(
                 user_content = await resolve_attachments(
                     message, list(request.payload.get("attachment_ids") or []),
                 )
-                # 说明：(恢复补充复用普通引导的
+                # user:“把它作为一个引导信息发进去”+(恢复补充复用普通引导的
                 # 入历史、回执和界面事件，不生成每次请求都移到末尾的 system 指令)。
                 if is_continuation:
                     from .queue_state import input_item_attachment_ids
@@ -924,14 +958,15 @@ def create_core_agent_operations(
                             run_id=guidance_run_id,
                             include_metadata=True,
                         ),
-                        # 说明：(非正常收尾也要封口：等待
+                        # user:“建立明确的回合结束边界”+(非正常收尾也要封口：等待
                         # 输入、失败、暂停、取消之后到的引导不再进这一轮)。
                         guidance_sealer=lambda: runtime_task_registry.seal_guidance(
                             thread_id, run_id=guidance_run_id
                         ),
-                        # 说明：(主回合：自然结束的最终步不再消费引导，执行层投成新回合)。
+                        # user:“最终 Step 开始后收到的所有引导，都应开启下一回合”
+                        # +(主回合：自然结束的最终步不再消费引导，执行层投成新回合)。
                         defer_tail_guidance=True,
-                        # 说明：(运行中
+                        # user:“模式、权限、思考强度在下一步生效（即时生效）”+(运行中
                         # 的回合每步来取一次最新的输入参数组；模型不在补丁里)。
                         settings_source=runtime_task_registry.settings_source(
                             thread_id,
@@ -1046,10 +1081,11 @@ def create_core_agent_operations(
                           kernel_result.error or "",
                           len(kernel_result.steps),
                           _kernel_elapsed)
-            run_items, snapshot = await finish_turn_events(
+            run_items, snapshot, persisted_snapshot = await finish_turn_events(
                 sink.events, thread_id=thread_id, work_root=runtime_work_root,
             )
-            # 说明：回合结束后把仍激活的目标交给队列层，由它起新回合并追加提醒。
+            # user:“有 goal 生效时，模型主动结束回合和起一个新的回合并追加”
+            # +回合结束后把仍激活的目标交给队列层，由它起新回合并追加提醒。
             active_goal = None
             bound_goal_id = goal_id
             if not bound_goal_id and runtime_state_store is not None:
@@ -1074,7 +1110,14 @@ def create_core_agent_operations(
                     "message": kernel_result.message,
                     "decision": kernel_result.decision,
                     "active_goal": active_goal,
-                    "snapshot": snapshot,
+                    **turn_snapshot_fields(
+                        snapshot, persisted=persisted_snapshot,
+                        arranged=(request.metadata.get("source") == "arrange"
+                                  and request.metadata.get("occurrence_id") == kernel_result.run_id
+                                  and bool(request.metadata.get("arrange_job_id"))),
+                        thread_id=kernel_result.session_id, run_id=kernel_result.run_id,
+                        turn_id=effective_turn_id or f"{kernel_result.session_id}:turn:{kernel_result.run_id}",
+                    ),
                     "run_items": [item.to_dict() for item in run_items],
                     "events": [event.to_dict() for event in sink.events],
                     **({"events_persisted_live": True} if app_event_hub is not None else {}),
@@ -1213,7 +1256,7 @@ def create_core_agent_operations(
                 )
             if state is None:
                 return OperationResult(name=request.name, status="error", payload={"error": "thread state not found"})
-            # 说明：(权限跟随会话
+            # user:“模式、权限、思考强度在下一步生效（即时生效）”+(权限跟随会话
             # 实时状态；模式/思考/浅层也从会话参数组刷新，模型保持暂停回合的值。
             # 没有 composer_state 的旧会话/插件会话不套用产品默认值)。
             persisted_snapshot = _runtime_snapshot_from_payload(state.metadata)
@@ -1257,6 +1300,10 @@ def create_core_agent_operations(
                 allow_access_outside_workdir = bool(
                     runtime_snapshot.get("allow_access_outside_workdir", False)
                 )
+            if is_protagonist_session(thread_id):
+                active_mode = "work"
+                if runtime_snapshot is not None:
+                    runtime_snapshot["active_mode"] = "work"
             pending = state.metadata.get("pending_approval") if isinstance(state.metadata, dict) else None
             pending_call = pending.get("tool_call") if isinstance(pending, dict) else None
             if not isinstance(pending_call, dict):
@@ -1409,7 +1456,7 @@ def create_core_agent_operations(
                     and state.metadata.get("actor_kind") == "sub_agent"
                 )
                 resolved_tool_name = str(pending_call.get("name") or "")
-                # 说明：(主代理拒绝工具后仍要续跑，必须登记任务并及时释放审批 RPC。)
+                # user:“修”+(主代理拒绝工具后仍要续跑，必须登记任务并及时释放审批 RPC。)
                 # Only a delegated child's non-question denial ends inline;
                 # the main agent continues with a blocked tool result.
                 continues = (
@@ -1679,7 +1726,8 @@ def create_core_agent_operations(
                         context=plugin_context,
                         plugin_runtimes=getattr(plugin_operations, "plugin_runtimes", []),
                     )
-                    # 说明：审批恢复没有原始 turn 载荷，必须重新解析生图设置，否则
+                    # user:“是不是因为它在重建的时候有一个时序错误？所以导致可能会漏？”
+                    # +审批恢复没有原始 turn 载荷，必须重新解析生图设置，否则
                     # generate_image 会被当成未启用而少一个工具。
                     imagegen_config = _resolve_imagegen_config(paths.data_dir)
                     toolbox, mcp_registry = await _build_core_runtime_toolbox(
@@ -1773,7 +1821,7 @@ def create_core_agent_operations(
                                 )
                         finally:
                             supervisor.track_inline_task(delegated_session.get("agent"), None)
-                    # 说明：(控制动作使本次执行失效后，禁止发布迟到的审批、问题或结束结果)。
+                    # user:“修 问题严重的话 就重新设计”+(控制动作使本次执行失效后，禁止发布迟到的审批、问题或结束结果)。
                     if not supervisor.result_is_current(str(delegated_session.get("agent") or ""), member_execution_token):
                         await _finish_runtime_resources(None, mcp_registry)
                         mcp_registry = None
@@ -1912,12 +1960,14 @@ def create_core_agent_operations(
                     ))
                     kernel = create_kernel(
                         kit=CoreBaseAgentKit(
+                            persistent_programs=persistent_programs,
                             work_root=runtime_work_root,
                             config=CoreBaseAgentConfig(
                                 agent_id=spec.id,
                                 model_id=runtime_options.model_id,
                                 model_display_name=_model_display(runtime_options.model_id),
                                 instructions=turn_instructions or spec.instructions,
+                                use_custom_system_prompt=turn_instructions is None,
                                 reasoning_level=runtime_options.reasoning_level,
                                 thinking_enabled=runtime_options.thinking_enabled,
                                 thinking_budget=runtime_options.thinking_budget,
@@ -1992,7 +2042,8 @@ def create_core_agent_operations(
                                 if runtime_task_registry is not None
                                 else None
                             ),
-                            # 说明：(主回合：自然结束的最终步不再消费引导)。
+                            # user:“最终 Step 开始后收到的所有引导，都应开启下一回合”
+                            # +(主回合：自然结束的最终步不再消费引导)。
                             defer_tail_guidance=True,
                             metadata={
                                 **_runtime_metadata(request.metadata),
@@ -2148,7 +2199,7 @@ def create_core_agent_operations(
                             "approval": {"approved": True, "auto_approved": True},
                         },
                     )
-                    # 说明：(方案开工审批恢复时，以当前认领的运行状态绑定目标)。
+                    # user:“生成历史所有PRD的实现并给出优化spec或PRD，并执行”+(方案开工审批恢复时，以当前认领的运行状态绑定目标)。
                     stamp_tool_runtime_identity(lifecycle.state, call)
                     if decision.trust:
                         toolbox.approval_gate.trust_operation(tool_name, tool_args)
@@ -2378,12 +2429,14 @@ def create_core_agent_operations(
                 )
                 kernel = create_kernel(
                     kit=CoreBaseAgentKit(
+                        persistent_programs=persistent_programs,
                         work_root=runtime_work_root,
                         config=CoreBaseAgentConfig(
                             agent_id=spec.id,
                             model_id=runtime_options.model_id,
                             model_display_name=_model_display(runtime_options.model_id),
                             instructions=turn_instructions or spec.instructions,
+                            use_custom_system_prompt=turn_instructions is None,
                             reasoning_level=runtime_options.reasoning_level,
                             thinking_enabled=runtime_options.thinking_enabled,
                             thinking_budget=runtime_options.thinking_budget,
@@ -2455,7 +2508,8 @@ def create_core_agent_operations(
                             if runtime_task_registry is not None
                             else None
                         ),
-                        # 说明：(主回合：自然结束的最终步不再消费引导)。
+                        # user:“最终 Step 开始后收到的所有引导，都应开启下一回合”
+                        # +(主回合：自然结束的最终步不再消费引导)。
                         defer_tail_guidance=True,
                         metadata={
                             **_runtime_metadata(request.metadata),
@@ -2503,7 +2557,7 @@ def create_core_agent_operations(
                 return await lifecycle.finalize_failure(exc)
             events = [*approval_events, *sink.events]
             try:
-                run_items, snapshot = await finish_turn_events(
+                run_items, snapshot, _ = await finish_turn_events(
                     events, thread_id=thread_id, work_root=runtime_work_root, publish_resumed=True,
                 )
             except asyncio.CancelledError:
@@ -2539,25 +2593,20 @@ def create_core_agent_operations(
         return context.service("command_extensions") if context is not None else None
 
     def merge_owned_commands(commands, payload):
-        # 说明：(目录与执行均实时合并同一份受管贡献，避免只在发现页可见却无法执行)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(目录与执行均实时合并同一份受管贡献，避免只在发现页可见却无法执行)。
         host = owned_command_host()
         session_id = str(payload.get("thread_id") or payload.get("threadId") or payload.get("session_id") or payload.get("sessionId") or "").strip()
         return host.merge_catalog(commands, session_id=session_id) if host is not None else commands
 
     async def command_catalog(request: OperationRequest) -> OperationResult:
         work_root = request.payload.get("work_root") or request.payload.get("workRoot") or paths.work_root
-        # 说明：(命令目录要扫技能目录、读插件清单、解析 JSON，
+        # user:“setup/constant 打不开了”+(命令目录要扫技能目录、读插件清单、解析 JSON，
         # 这些同步文件工作不能再跑在事件循环上：一次冷扫描曾阻塞 39.8 秒，
         # 健康检查、会话读取全部跟着排队。放进工作线程，事件循环继续服务)。
-        commands = await asyncio.to_thread(
-            build_composer_command_catalog,
-            core_roots=resolved_command_core_roots,
-            member_roots=resolved_command_member_roots,
-            work_root=work_root,
-            skill_registry=command_skill_registry(),
-            skill_state_store=command_skill_state_store,
-            plugin_manifests=command_plugin_manifests(),
-        )
+        try:
+            commands = await read_composer_commands(work_root)
+        except RuntimeError as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(
             name="command.catalog",
             payload={"commands": [command.to_dict() for command in merge_owned_commands(commands, request.payload)]},
@@ -2579,15 +2628,12 @@ def create_core_agent_operations(
                 payload={"error": "thread_id and command are required"},
             )
         # 同 command_catalog：执行命令也要建目录，同样不能堵事件循环。
-        available_commands = await asyncio.to_thread(
-            build_composer_command_catalog,
-            core_roots=resolved_command_core_roots,
-            member_roots=resolved_command_member_roots,
-            work_root=request.payload.get("work_root") or request.payload.get("workRoot") or paths.work_root,
-            skill_registry=command_skill_registry(),
-            skill_state_store=command_skill_state_store,
-            plugin_manifests=command_plugin_manifests(),
-        )
+        try:
+            available_commands = await read_composer_commands(
+                request.payload.get("work_root") or request.payload.get("workRoot") or paths.work_root
+            )
+        except RuntimeError as exc:
+            return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         available = {
             item.name: item
             for item in merge_owned_commands(available_commands, request.payload)
@@ -2618,7 +2664,7 @@ def create_core_agent_operations(
             )
         handlers = dict(command_action_handlers or {})
         if definition.metadata.get("owned_command_token"):
-            # 说明：(命令保持既有用户动作通道，注册令牌和租约阻止停用后或替换后误调用)。
+            # user:“宿主能力补齐和接口完善与文档更新”+(命令保持既有用户动作通道，注册令牌和租约阻止停用后或替换后误调用)。
             if request.payload.get("attachments") or request.payload.get("images") or request.payload.get("files"):
                 return OperationResult(name=request.name, status="error", payload={"error": "Dynamic commands do not accept attachments"})
             async def owned_action(thread_id: str, work_root: str = "", arguments: str = "", **_: Any):
@@ -2822,7 +2868,7 @@ def create_core_agent_operations(
             work_root=Path(work_root) if work_root else paths.work_root,
             llm_client=model_provider,
             model_id=_background_scene_model(),
-            # 说明：(后台入口同样交给命令服务装配，连接归单轮所有)。
+            # user:“把 MCP 从 toolbox 里面拿出去，通过 command 运行”+(后台入口同样交给命令服务装配，连接归单轮所有)。
             mcp_config_files=plugin_assembly.get("mcp_files") or [],
             approval_policy="require",
             permission_preset=controls["permission_preset"],
@@ -2939,11 +2985,11 @@ def create_core_agent_operations(
             ),
             state_path=Path(paths.data_dir) / "plugin-system.jsonc",
         )
-    # 说明：(启动路径里 base_agent 已经注册过同一份插件操作；跳过重复注册，避免 plugin.market.list 冲突导致后端退出)。
+    # user:“重启，我看”+(启动路径里 base_agent 已经注册过同一份插件操作；跳过重复注册，避免 plugin.market.list 冲突导致后端退出)。
     if "plugin.system.list" not in catalog.registered():
         register_plugin_system_operations(catalog, plugin_system_host)
 
-    # 说明：运行档的只读 RPC：
+    # user:“我们提供了 new chat 接口吗？或者 profile 接口？”+运行档的只读 RPC：
     # 插件和界面不再只能靠 CLI 或 import 宿主内部模块来发现/解析运行档。
     from dataclasses import asdict
     from lamtools_core.plugin_system import available_profiles, resolve_profile
@@ -2975,8 +3021,8 @@ def create_core_agent_operations(
     if not catalog.has("profile.resolve"):
         catalog.register("profile.resolve", profile_resolve, owner="profile")
 
-    # 说明：只读文档集经操作通道出。
-    # 说明：README 的目录结构随列表一起给出，UI 直接渲染层级。
+    # user:“wiki 内置进 library，作为第四项”+只读文档集经操作通道出。
+    # user:“建议以左侧以窄栏显示文件层级”+README 的目录结构随列表一起给出，UI 直接渲染层级。
     from lamtools_core.app.wiki_library import read_wiki_article, scan_wiki, wiki_tree
 
     async def library_wiki_list(request: OperationRequest) -> OperationResult:
@@ -3391,7 +3437,11 @@ def _runtime_options_from_request(
             spec.metadata.get("shallow_thinking_enabled"),
         )
     )
-    context_window_tokens = _optional_int(
+    from lamtools_core.cli_commands.config import active_gguf_context
+
+    # A previously persisted 8K limit (or an older UI's request) must not
+    # compact a live GGUF turn before its actual engine window fills.
+    context_window_tokens = active_gguf_context(model_id, work_root=work_root) or _optional_int(
         payload.get("context_window_tokens"),
         payload.get("contextWindowTokens"),
         payload.get("context_window"),
@@ -3437,6 +3487,8 @@ def _runtime_options_from_state(spec: CoreAgentSpec, state: Any, work_root: str 
     runtime_snapshot = metadata.get("runtime_snapshot")
     snapshot = runtime_snapshot if isinstance(runtime_snapshot, dict) else {}
     model_id = str(snapshot.get("model_id") or metadata.get("model_id") or spec.default_model or "")
+    from lamtools_core.cli_commands.config import active_gguf_context
+
     temperature = _optional_float(metadata.get("temperature"))
     reasoning_level = str(snapshot.get("reasoning_level") or metadata.get("reasoning_level") or "").strip()
     thinking_enabled = _optional_bool(
@@ -3465,7 +3517,7 @@ def _runtime_options_from_state(spec: CoreAgentSpec, state: Any, work_root: str 
                 spec.metadata.get("shallow_thinking_enabled"),
             )
         ),
-        context_window_tokens=_optional_int(
+        context_window_tokens=active_gguf_context(model_id, work_root=work_root) or _optional_int(
             snapshot.get("context_window_tokens"),
             metadata.get("context_window_tokens"),
             metadata.get("context_window"),
@@ -3539,7 +3591,7 @@ def _model_provider_for_runtime(
         maybe_provider = with_runtime_options(**options)
         if maybe_provider is not None:
             provider = maybe_provider
-    # 说明：(浅层思考包装器常驻，
+    # user:“模式、权限、思考强度在下一步生效（即时生效）”+(浅层思考包装器常驻，
     # 由 enabled 决定是否注入提示，这样运行中可以在步边界切换)。
     from lamtools_core.llm.shallow_thinking import ShallowThinkingClient
 
@@ -3565,7 +3617,7 @@ async def _persist_run_items(
 ) -> dict[str, Any] | None:
     if not run_items or db_session_factory is None or app_event_store is None or thread_snapshot_store is None:
         return None
-    # 说明：(登记先于投影，实时事件与最终落库保持一致)。
+    # user:“调整为自动检验输出的 绝对地址和项目相对地址”+(登记先于投影，实时事件与最终落库保持一致)。
     if artifact_store is not None and work_root is not None:
         for item in run_items:
             try:
@@ -3860,7 +3912,7 @@ async def _persist_core_event_live(
     run_items = core_events_to_run_items([event], thread_id=thread_id)
     if not run_items:
         return
-    # 说明：(登记先于投影，实时事件与最终落库保持一致)。
+    # user:“调整为自动检验输出的 绝对地址和项目相对地址”+(登记先于投影，实时事件与最终落库保持一致)。
     if artifact_store is not None and work_root is not None:
         for item in run_items:
             try:
@@ -3875,7 +3927,7 @@ async def _persist_core_event_live(
     )
 
     try:
-        # 说明：(实时事件落库仅返回并广播真正新写入的事件，防止重复 event_id 反复冲刷可靠通道)
+        # user:“check，事件通道压力过高：可靠通道 32/64；已丢弃 257 帧可丢进度；正在自动恢复，无需操作”+(实时事件落库仅返回并广播真正新写入的事件，防止重复 event_id 反复冲刷可靠通道)
         envelopes = await persistence.append_batch_atomic(
             run_item_events=run_items,
             only_new=True,
@@ -3907,7 +3959,7 @@ async def _persist_core_event_live(
 
 
 def _plugin_skill_provider(plugin_assembly):
-    # 说明：(目录、主代理、子代理和后台入口读取同一宿主的动态技能，不使用跨宿主全局状态)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(目录、主代理、子代理和后台入口读取同一宿主的动态技能，不使用跨宿主全局状态)。
     context = plugin_assembly.get("plugin_context")
     host = context.service("skill_extensions") if context is not None else None
     return host.snapshot if host is not None else None
@@ -3916,7 +3968,7 @@ def _plugin_skill_provider(plugin_assembly):
 def _plugin_toolbox_contributions(plugin_assembly: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize plugin tool declarations for main and child Agent toolboxes."""
 
-    # 说明：半声明补全已在 plugin_system.runtime 的装配里完成，
+    # user:“换芯声明”+半声明补全已在 plugin_system.runtime 的装配里完成，
     # 这里只做归并：声明工具 + 后端动态工具 + 模式表 + 可用性。
     specs = list(plugin_assembly.get("plugin_runtime_specs") or [])
 
@@ -3924,7 +3976,7 @@ def _plugin_toolbox_contributions(plugin_assembly: Mapping[str, Any]) -> dict[st
     plugin_context = plugin_assembly.get("plugin_context")
     providers = list(plugin_assembly.get("plugin_tool_providers") or [])
     if plugin_context is not None:
-        # 说明：(把宿主动态工具沿已有装配路径同时传入主代理与子代理)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(把宿主动态工具沿已有装配路径同时传入主代理与子代理)。
         tool_host = plugin_context.service("tool_extensions")
         if tool_host is not None and tool_host.provider not in providers:
             providers.append(tool_host.provider)
@@ -3981,7 +4033,7 @@ async def _build_core_runtime_toolbox(
     parent_guidance_sink: Callable[..., bool] | None = None,
     artifact_store: Any | None = None,
 ):
-    # 说明：(桌面会话原项目缺失时先失败，不能让工具箱构造器重建一个空项目冒充恢复)。
+    # user:“继续”+(桌面会话原项目缺失时先失败，不能让工具箱构造器重建一个空项目冒充恢复)。
     directory_context = getattr(operation_catalog, "plugin_context", None) if operation_catalog is not None else None
     if directory_context is not None and directory_context.service("working_directory") is not None:
         from lamtools_core.plugin_system.working_directory import directory_exists, WorkingDirectoryError
@@ -4084,7 +4136,8 @@ async def _build_core_runtime_toolbox(
     plugin_tool_providers = plugin_tooling["providers"]
     plugin_tool_handlers = plugin_tooling["handlers"]
     plugin_availability = plugin_tooling["availability"]
-    # 说明：不同启动路径（直接发送、队列、目标续跑、审批恢复）不一定携带
+    # user:“这种经常配置一会儿被读到，一会儿没被读到的原因是什么”
+    # +不同启动路径（直接发送、队列、目标续跑、审批恢复）不一定携带
     # imagegen_config；没传时回退到已保存配置，避免工具数组忽有忽无。
     imagegen_config = _effective_imagegen_config(imagegen_config, plugin_assembly)
     # generate_image 是否上传工具集：除 loadtools 模式白名单外，还受
@@ -4127,7 +4180,7 @@ async def _build_core_runtime_toolbox(
 
         skill_state_store = SkillStateStore(Path(data_dir) / "skill_state.json")
     if sub_agent_runner is not None:
-        # 说明：(主/子助手共享禁用状态，子工具箱不能只继承技能正文而遗漏调用限制)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(主/子助手共享禁用状态，子工具箱不能只继承技能正文而遗漏调用限制)。
         sub_agent_runner.skill_state_store = skill_state_store
     # 用户权限覆盖（E3 共识）：{data_dir}/tool_permissions.jsonc，
     # 形如 {"permissions": {"rag_search": "ask_user"}}；仅作用于没有
@@ -4154,7 +4207,7 @@ async def _build_core_runtime_toolbox(
                     overrides_path,
                     exc,
                 )
-    # 说明：”+(在普通工具箱内注册来源聊天只读查询，保留统一的工具执行和审批通道)。
+    # user:“做成真正的“主聊天助手””+(在普通工具箱内注册来源聊天只读查询，保留统一的工具执行和审批通道)。
     from .auxiliary_chat import auxiliary_tool_contributions, lock_auxiliary_toolbox
     auxiliary_specs, auxiliary_handlers = auxiliary_tool_contributions(runtime_snapshot, sub_agent_state_store)
     plugin_tool_specs = [*plugin_tool_specs, *auxiliary_specs]
@@ -4162,7 +4215,7 @@ async def _build_core_runtime_toolbox(
     toolbox = build_core_toolbox(
         work_root=work_root,
         approval_policy=normalized_policy,
-        # 说明：(新回合与审批恢复重建工具箱时传递完整权限模式)。
+        # user:“处于完全访问状态，但是它运行命令的时候弹审批了”+(新回合与审批恢复重建工具箱时传递完整权限模式)。
         permission_preset=permission_preset,
         loaded_skill_roots=skill_roots,
         skill_registry=skill_runtime.registry,
@@ -4171,7 +4224,7 @@ async def _build_core_runtime_toolbox(
         operation_executor=execute_operation if operation_catalog is not None else None,
         enable_goal_tool=enable_goal_tool,
         enable_arrange_tool=enable_arrange_tool,
-        # 说明：(主代理可搜索整机文件、
+        # user:“Sunday Agent 与用户使用同一套文件能力”+(主代理可搜索整机文件、
         # 按标签/评分筛选、收藏与入集合；文件写操作不在这里开放)。
         enable_library_tool=True,
         imagegen_config=runtime_imagegen_config,
@@ -4197,7 +4250,7 @@ async def _build_core_runtime_toolbox(
     )
     if (runtime_snapshot or {}).get("auxiliary_read_only") is True:
         lock_auxiliary_toolbox(toolbox)
-    # 说明：(统一工具箱构造路径接通主代理、恢复与审批重建后的目录读取)。
+    # user:“继续”+(统一工具箱构造路径接通主代理、恢复与审批重建后的目录读取)。
     directory_context = getattr(operation_catalog, "plugin_context", None) if operation_catalog is not None else None
     if directory_context is not None:
         from .plugin_working_directory import install_runtime_directory_source

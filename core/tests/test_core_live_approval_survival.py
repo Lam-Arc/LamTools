@@ -373,3 +373,117 @@ async def test_approval_transitions_processing_to_answered_and_publishes_ending(
         context.hub.unsubscribe(THREAD_ID, queue)
         registry.clear()
         await handle.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restart", [False, True])
+async def test_approval_preflight_failure_can_retry_without_replaying_tool(tmp_path, monkeypatch, restart):
+    from lamtools_core.app.core_session_store import CoreDbSessionStore
+
+    handle, context, llm, registry, work_root, request_id = await _park_turn_on_approval(
+        tmp_path, monkeypatch
+    )
+    store = CoreDbSessionStore(lambda: handle)
+    record = await store.get(THREAD_ID)
+    assert record is not None
+    await store.patch(THREAD_ID, metadata={**record.metadata, "runtime_preferences": {
+        "base_tier": "full_edit", "permission_preset": "ask",
+        "base_allow_access_outside_workdir": False,
+    }})
+    context.host.session_store = store
+    original_get = store.get
+
+    async def unavailable(thread_id):
+        raise OSError("injected preflight read failure")
+
+    params = {"thread_id": THREAD_ID, "request_id": request_id,
+              "decision": "approve_once", "guidance": ""}
+    try:
+        monkeypatch.setattr(store, "get", unavailable)
+        first = await asyncio.wait_for(context.host.execute(
+            "approval.respond", request_id=10, params=params, context=context
+        ), timeout=5)
+        assert "error" in first.response, first.response
+        assert "conversation settings" in first.response["error"]["message"]
+        assert not (work_root / "approved.md").exists()
+        assert len(llm.requests) == 1
+        assert await _snapshot_has_pending_request(handle)
+        jobs = await context.turn_store.list_jobs(THREAD_ID)
+        assert len(jobs) == 1
+        job_id = jobs[0]["job_id"]
+        assert jobs[0]["status"] == "preflight_failed"
+        assert not await context.turn_store.has_pending_jobs(THREAD_ID)
+        assert await context.turn_store.list_unfinished_jobs() == []
+        if restart:
+            registry.clear()
+            registry = RuntimeTaskRegistry()
+            context = _build_context(handle, llm, work_root=work_root,
+                                     hub=CoreAppEventHub(), registry=registry)
+            context.host.session_store = store
+            await recover_stale_active_turns(context=context)
+            assert await _snapshot_has_pending_request(handle)
+        monkeypatch.setattr(store, "get", original_get)
+        second = await asyncio.wait_for(context.host.execute(
+            "approval.respond", request_id=11, params=params, context=context
+        ), timeout=5)
+        assert "result" in second.response, second.response
+        await asyncio.wait_for(_await_continuation(registry), timeout=5)
+        for _ in range(200):
+            job = await context.turn_store.get_job(job_id)
+            if job["status"] == "completed":
+                break
+            await asyncio.sleep(.01)
+        assert job["status"] == "completed", job
+        assert job["attempts"] == 2
+        assert (work_root / "approved.md").read_text(encoding="utf-8") == "approved content\n"
+        assert len(llm.requests) == 2
+        assert not await _snapshot_has_pending_request(handle)
+        assert len(await context.turn_store.list_jobs(THREAD_ID)) == 1
+        duplicate = await asyncio.wait_for(context.host.execute(
+            "approval.respond", request_id=12, params=params, context=context
+        ), timeout=5)
+        assert "result" in duplicate.response
+        assert len(llm.requests) == 2
+    finally:
+        registry.clear()
+        await handle.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["failed", "cancelled"])
+async def test_terminal_approval_job_is_not_replayed_or_reported_accepted(tmp_path, monkeypatch, terminal):
+    from lamtools_core.app.live.continuations import _approval_job_key
+
+    handle, context, llm, registry, work_root, request_id = await _park_turn_on_approval(
+        tmp_path, monkeypatch
+    )
+    params = {"thread_id": THREAD_ID, "request_id": request_id,
+              "decision": "approve_once", "guidance": ""}
+    try:
+        state = await handle.runtime_state_store.get(THREAD_ID)
+        job = await context.turn_store.enqueue_job(
+            thread_id=THREAD_ID, turn_id=str(state.metadata.get("turn_id") or state.run_id),
+            run_id=state.run_id, kind="approval.respond", payload={"params": params},
+            idempotency_key=_approval_job_key(
+                thread_id=THREAD_ID, run_id=state.run_id, request_id=request_id,
+                decision="approve", guidance="",
+            ),
+        )
+        claimed = await context.turn_store.claim_job(job["job_id"])
+        assert await context.turn_store.finish_job(
+            job["job_id"], status=terminal, attempt=claimed["attempts"],
+            error="Execution state is uncertain",
+        )
+        # No cached result: a new live context loads only the persisted job.
+        result = await asyncio.wait_for(context.host.execute(
+            "approval.respond", request_id=43, params=params, context=context
+        ), timeout=5)
+        assert "error" in result.response, result.response
+        assert "uncertain" in result.response["error"]["message"]
+        assert not (work_root / "approved.md").exists()
+        assert len(llm.requests) == 1
+        saved = await context.turn_store.get_job(job["job_id"])
+        assert saved["status"] == terminal and saved["attempts"] == 1
+    finally:
+        registry.clear()
+        await handle.close()

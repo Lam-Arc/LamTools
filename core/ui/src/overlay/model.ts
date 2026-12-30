@@ -1,7 +1,7 @@
 /**
  * 交互层的纯几何与状态判定。
  *
- * 说明：
+ * user:“标记可跟随窗口和对象，用户能直接点击、圈选、批注，与 Agent 实时互动。”
  * +(标记按创建时的窗口原矩形存屏幕坐标；窗口移动或缩放后，渲染前按差值换算。
  * 这部分必须能脱离窗口和 DOM 单测，覆盖层组件只负责把结果画出来。)
  */
@@ -259,7 +259,7 @@ export function toPagePoint(
   overlay: { x: number; y: number; width: number; height: number },
   viewport: { width: number; height: number },
 ): [number, number] {
-  // 说明：(几何没取到时 overlay.width
+  // user:“对代码进行审查，不要出错或者低级漏洞或问题”+(几何没取到时 overlay.width
   // 是 0，比例变成 0 就会算出 Infinity/NaN，整层静默画不出来；这里退成 1)。
   const ratioX = overlay.width > 0 && viewport.width > 0 ? overlay.width / viewport.width : 1
   const ratioY = overlay.height > 0 && viewport.height > 0 ? overlay.height / viewport.height : 1

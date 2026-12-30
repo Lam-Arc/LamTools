@@ -1,6 +1,6 @@
 <template>
   <label><input v-model="empty" type="checkbox"> 无项目</label>
-  <!-- 说明：(在同一展项查看手机和 Pad 的宽度，不复制组件)。 -->
+  <!-- user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(在同一展项查看手机和 Pad 的宽度，不复制组件)。 -->
   <label><input v-model="tablet" type="checkbox"> 平板宽度</label>
   <div class="mobile-shell-preview" :class="{ 'mobile-shell-preview--tablet': tablet }">
     <MobileChatList
@@ -32,7 +32,7 @@ import MobileChatList from '@/components/MobileChatList.vue'
 import MobileContextPicker from '@/components/MobileContextPicker.vue'
 import MobileTopBar from '@/components/MobileTopBar.vue'
 
-// 说明：(展厅用真实控件预览手机首页和非空列表)。
+// user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(展厅用真实控件预览手机首页和非空列表)。
 const active = ref<MobileNavKey>('chat')
 const pageNames = { workspace: '工作区', task: '任务', settings: '设置' }
 const empty = ref(false)

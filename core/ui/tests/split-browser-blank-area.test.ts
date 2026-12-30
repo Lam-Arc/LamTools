@@ -22,7 +22,7 @@ vi.mock('@/helpers/openUrl', () => ({ openExternalUrl: vi.fn() }))
 
 afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks() })
 
-// 说明：
+// user:“输入地址之后网页区域无效/空白”+
 // (真机上这条问题有三种形态：网页没建出来、建出来但 visible=false、建出来但矩形为 0。
 //  这组测试盯的是后两种里“明明什么都没显示，界面却当作已经打开”的那一种 ——
 //  它必须同时满足两件事：原生侧收到的是 visible=false，且界面上有一句能照着做的话。

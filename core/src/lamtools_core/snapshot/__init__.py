@@ -107,7 +107,8 @@ def apply_run_item_event_in_place(state: dict[str, Any], event: RunItemEvent) ->
         return state
     if event.kind == "status":
         status = event.payload.get("status") or event.status
-        # 说明：(“等成员/成员收尾”只是给人看的标注，不是回合状态：回合产出最终答复后就是
+        # user:“父会话为什么会有等待态这一个意义不明的东西？正常走完成不就唤醒了吗？”
+        # +(“等成员/成员收尾”只是给人看的标注，不是回合状态：回合产出最终答复后就是
         # 终态，这条标注不能把它重新标成 running，否则唤醒守卫会以为会话永远在跑。
         # 事件里的 type 字段不落库，按稳定的 item_id 后缀识别。)
         annotation_only = str(event.item_id or "").endswith(":sub-agent-wait")
@@ -846,7 +847,7 @@ def recompute_thread_status(state: dict[str, Any]) -> None:
     if _latest_active_turn(state) is not None:
         state["status"] = "running"
         return
-    # 说明：(这里只需要最新的一轮，
+    # user:“发送耗时原则上不应随历史会话长度显著增长”+(这里只需要最新的一轮，
     # 排整个回合表是白花 O(n log n)；max 取第一个最大值，与稳定排序取首项等价)。
     turns = [
         turn for turn in (state.get("turns") or {}).values()

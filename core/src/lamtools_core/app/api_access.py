@@ -17,7 +17,7 @@ PLUGIN_ASSET_PREFIX = "/api/core/plugin-system/"
 # X-Frame-Options: SAMEORIGIN 会把整块预览拦成空白。这条只读接口按「显式要内联」
 # 的请求单独放开（?inline=1），其余请求仍走同源限制。
 PREVIEW_FILE_PATH = "/api/core/files/read-reference"
-# 说明：(TIF/TIFF 由后端转成 PNG 给图片查看器；
+# user:“除了Office类，别的都把它修好”+(TIF/TIFF 由后端转成 PNG 给图片查看器；
 # 这条也是只读预览内容，必须和 read-reference 一样允许跨源嵌入)。
 PREVIEW_RASTER_PATH = "/api/core/files/preview-image"
 PREVIEW_INLINE_PATHS = frozenset({PREVIEW_FILE_PATH, PREVIEW_RASTER_PATH})
@@ -34,7 +34,8 @@ def is_plugin_asset_path(path: str) -> bool:
 def is_inline_preview_request(path: str, query: str) -> bool:
     """预览器显式要求内联渲染的那一种请求（`/files/read-reference?inline=1`）。
 
-    说明：(预览器用 iframe 取本机文件字节，桌面 WebView 与
+    user:"必须实测 read-reference 的响应头…如果带出 Content-Disposition: attachment，
+    iframe 会变成下载而不是内联渲染"+(预览器用 iframe 取本机文件字节，桌面 WebView 与
     后台端口不同源；这条只读接口必须允许被嵌入式加载，否则 X-Frame-Options: SAMEORIGIN
     会把预览拦成空白。只放开显式声明 inline=1 的这一种请求，其余请求照旧同源限制。)
     """
@@ -64,7 +65,7 @@ def apply_response_security_headers(
         headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         # Module scripts are credential-free; a wildcard origin combined
         # with allow-credentials is invalid and some WebViews reject it.
-        # 说明：(Starlette 响应头不是 dict，删除跨域凭证头不能使插件资源请求崩溃)。
+        # user:“我看看界面什么的有没有 bug”+(Starlette 响应头不是 dict，删除跨域凭证头不能使插件资源请求崩溃)。
         if "access-control-allow-credentials" in headers:
             del headers["access-control-allow-credentials"]
         headers["Access-Control-Allow-Private-Network"] = "true"
@@ -86,7 +87,7 @@ def apply_response_security_headers(
         )
         headers.setdefault("Cross-Origin-Resource-Policy", "cross-origin")
     elif path.startswith(OVERLAY_ASSET_PREFIX):
-        # 说明：(表情包图片要被标注层页面跨源贴出来)。
+        # user:“图片表情包和 emoji 表情包实际可见”+(表情包图片要被标注层页面跨源贴出来)。
         headers.setdefault("Cross-Origin-Resource-Policy", "cross-origin")
     else:
         headers.setdefault("X-Frame-Options", "SAMEORIGIN")

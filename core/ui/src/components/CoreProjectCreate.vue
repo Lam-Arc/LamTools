@@ -61,7 +61,7 @@
             />
           </label>
 
-          <!-- 说明：(手机优先填名称，外观按需展开)。 -->
+          <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(手机优先填名称，外观按需展开)。 -->
           <fieldset class="core-project-visual-field">
             <legend>
               <button v-if="compact" type="button" class="core-project-visual-toggle" :aria-expanded="visualExpanded" @click="visualExpanded = !visualExpanded">
@@ -152,7 +152,7 @@ const showBrowser = ref(false)
 const dialogBackdropEl = ref<HTMLElement | null>(null)
 const dialogEl = ref<HTMLElement | null>(null)
 
-// 说明：(创建弹窗关闭后恢复原焦点，Tab 始终留在弹窗内)。
+// user:“确保视觉、功能和交互不退化”+(创建弹窗关闭后恢复原焦点，Tab 始终留在弹窗内)。
 let previousFocus: HTMLElement | null = null
 onMounted(() => {
   previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -187,7 +187,7 @@ async function openBrowser() {
   const nativePick = (window as any).__LAMTOOLS_PICK_DIRECTORY as
     | (() => Promise<string | null>)
     | undefined
-  // 说明：(展厅可关闭系统目录选择并使用本地示例数据)。
+  // user:“直接渲染项目真实组件”+(展厅可关闭系统目录选择并使用本地示例数据)。
   if (props.useNativePicker && nativePick) {
     const picked = await nativePick()
     if (picked) workRoot.value = picked
@@ -221,6 +221,7 @@ function onDirectorySelected(path: string) {
   overflow-y: auto;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 14%, transparent);
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background, #111111) 97%, var(--theme-main-text, #f2efeb) 3%);
   color: var(--theme-main-text, #f2efeb);
   box-shadow: var(--shadow-md);
@@ -307,6 +308,7 @@ function onDirectorySelected(path: string) {
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   outline: none;
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
@@ -339,6 +341,7 @@ function onDirectorySelected(path: string) {
   height: 36px;
   border: 0;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text, #f2efeb);
 }
@@ -383,6 +386,7 @@ function onDirectorySelected(path: string) {
   min-width: 84px;
   height: 38px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 16px;
   font: inherit;
   font-size: 13px;
@@ -424,6 +428,7 @@ function onDirectorySelected(path: string) {
   .core-project-dialog {
     max-height: calc(100dvh - 24px);
     border-radius: var(--radius);
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
   }
 
   .core-project-dialog-header {

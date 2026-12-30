@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(权限模式与信任撤销仅修改本地示例)。
+// user:“参数调整、变体对比及交互测试”+(权限模式与信任撤销仅修改本地示例)。
 describe('permission settings gallery', () => {
   it('switches permission presets and revokes an example trust', async () => {
     const wrapper = mount(Gallery)

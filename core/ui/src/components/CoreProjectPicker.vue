@@ -64,7 +64,7 @@ const emit = defineEmits<{
 
 const pickerBackdropEl = ref<HTMLElement | null>(null)
 const pickerEl = ref<HTMLElement | null>(null)
-// 说明：(项目选择弹窗接管键盘焦点，关闭后返回原位置)。
+// user:“确保视觉、功能和交互不退化”+(项目选择弹窗接管键盘焦点，关闭后返回原位置)。
 let previousFocus: HTMLElement | null = null
 onMounted(() => {
   previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -97,6 +97,7 @@ useOutsidePointerDismiss({
   overflow: auto;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--text);
   box-shadow: var(--shadow-md);
@@ -186,6 +187,7 @@ useOutsidePointerDismiss({
   min-height: 38px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
   color: var(--text);

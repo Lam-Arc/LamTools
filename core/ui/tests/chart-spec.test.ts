@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { parseChartSpec } from '@/helpers/chartSpec.ts'
 
 /**
- * 说明：(载荷先校验再画：坏数据要给出一句能照着改的
+ * user:“图表落地，柱状，折线，饼图都支持”+(载荷先校验再画：坏数据要给出一句能照着改的
  * 错误，而不是一块空画布。)
  */
 

@@ -8,7 +8,7 @@ import type { StudioDocument } from './schema.ts'
 /**
  * 启动时恢复已发布主题。
  *
- * 说明：
+ * user:“而且为什么这个点了发布之后 它的修改不生效啊”+
  * (发布只发生在编辑器里，应用启动时必须把本地存储里的已发布文档
  *  重新应用为正式样式，否则关闭编辑器后修改就“消失”了。
  *  读取、迁移、校验任何一步失败都保持默认外观，绝不写半份样式。)
@@ -57,7 +57,7 @@ function writeSafeFlag(on: boolean): void {
 /**
  * 是否处于安全模式。
  *
- * 说明：
+ * user:“提供与自定义主题无关的安全模式入口/启动参数或等价恢复方法”+
  * (主题把界面弄坏时，URL 参数和本地标记两条路都不依赖主题本身。)
  */
 export function isSafeThemeMode(options: SafeModeOptions = {}): boolean {
@@ -98,7 +98,7 @@ export interface RecoverOptions {
 /**
  * 一键恢复：清掉已发布主题与草稿，回到内置外观。
  *
- * 说明：
+ * user:“不可因自定义主题导致设置无法进入”+
  * (只删主题相关的存储键；历史保留，方便用户找回上一版。)
  */
 export function recoverThemeStorage(options: RecoverOptions = {}): void {

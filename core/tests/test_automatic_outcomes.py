@@ -24,13 +24,13 @@ async def test_final_output_collects_existing_files_links_and_turn_library_entri
         item = RunItemEvent(kind='message', thread_id='s', turn_id='t', item_id='answer', status='completed', payload={'type': 'agentMessage', 'content': f'report.md\n{outside.as_posix()}\nhttps://example.com/docs\nexample.com/docs\nmissing.txt\njavascript:alert(1)'})
         await db.artifact_store.ingest_run_item(item, project_id=project.id, work_root=root)
         artifacts = await db.artifact_store.list(project.id)
-        assert len(artifacts) == 3
-        assert {a.kind for a in artifacts} >= {'link'}
+        assert [a.artifact_id for a in artifacts] == [filed.artifact_id]
         assert len(item.artifacts) == 3
-        assert filed.artifact_id in {a['artifact_id'] for a in item.artifacts}
-        external = next(a for a in artifacts if a.name == 'outside.txt')
-        assert await db.artifact_store.current_content_path(external) == outside.resolve()
-        assert next(a for a in artifacts if a.kind == 'link').path == 'https://example.com/docs'
+        assert filed.artifact_id in {a.get('artifact_id') for a in item.artifacts}
+        external = next(a for a in item.artifacts if a['name'] == 'outside.txt')
+        assert external['path'] == outside.resolve().as_posix()
+        assert external['role'] == 'reference' and not external.get('artifact_id')
+        assert next(a for a in item.artifacts if a['kind'] == 'link')['path'] == 'https://example.com/docs'
     finally:
         await db.close()
 
@@ -71,7 +71,7 @@ async def test_actual_event_persistence_enriches_outcomes_before_projection(tmp_
         item = RunItemEvent(kind='message', thread_id='s', turn_id='t', item_id='final', status='completed', payload={'type': 'agentMessage', 'content': 'output.txt and example.com'})
         await _persist_run_items([item], db_session_factory=db.session_factory, app_event_store=db.event_store, thread_snapshot_store=db.snapshot_store, artifact_store=db.artifact_store, work_root=root)
         assert len(item.artifacts) == 2
-        assert len(await db.artifact_store.list(project.id)) == 2
+        assert await db.artifact_store.list(project.id) == []
         async with db.session_factory() as session:
             events = await db.event_store.list_after(session, thread_id='s', after_seq=0)
         assert len(events[0].payload['artifacts']) == 2
@@ -81,7 +81,7 @@ async def test_actual_event_persistence_enriches_outcomes_before_projection(tmp_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('live', [False, True])
-async def test_real_agent_final_reply_registers_and_publishes_file_and_link(tmp_path, live):
+async def test_real_agent_final_reply_publishes_file_and_link_references(tmp_path, live):
     from lamtools_core.app.default_agent import CoreAgentPaths, CoreAgentSpec, create_core_agent_operations
     from lamtools_core.app.live_hub import CoreAppEventHub
     from lamtools_core.llm import LLMStreamEvent
@@ -100,7 +100,7 @@ async def test_real_agent_final_reply_registers_and_publishes_file_and_link(tmp_
         operations = create_core_agent_operations(spec=CoreAgentSpec(), paths=CoreAgentPaths(data_dir=tmp_path / 'data', work_root=root), model_provider=Model(), db_session_factory=db.session_factory, app_event_store=db.event_store, thread_snapshot_store=db.snapshot_store, runtime_state_store=db.runtime_state_store, app_event_hub=CoreAppEventHub() if live else None)
         result = await operations.execute('turn.start', {'thread_id': 's', 'message': 'show outcomes'})
         assert result.status == 'ok'
-        assert len(await db.artifact_store.list(project.id)) == 2
+        assert await db.artifact_store.list(project.id) == []
         async with db.session_factory() as session:
             events = await db.event_store.list_after(session, thread_id='s', after_seq=0)
         assert any(len(event.payload.get('artifacts', [])) == 2 for event in events)

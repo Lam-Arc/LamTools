@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import MaterialsView from '../src/components/MaterialsView.vue'
 
 /**
- * 说明：
+ * user:“去找四个库中用户体验最差的点，处理掉”+
  * (资料库检索的验收：标签是主检索键，搜索必须匹配它；只出现一次的标签也要能点选；
  *  筛选没命中时说清楚“没有匹配”并给一键清除，不冒充空库、也不留白；
  *  在「文件夹」页签输入关键词时同样要给出文件结果。)

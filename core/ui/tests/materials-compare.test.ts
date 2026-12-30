@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import MaterialsView from '../src/components/MaterialsView.vue'
 
-/** 说明：(选中的候选并排摆开；卡片上能看出被用过几次)。 */
+/** user:“人只做观测和选用”+(选中的候选并排摆开；卡片上能看出被用过几次)。 */
 function artifact(id: string, name: string, extra: Record<string, unknown> = {}) {
   return {
     artifact_id: id,

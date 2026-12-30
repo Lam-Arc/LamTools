@@ -4,7 +4,7 @@ import MarksPanel from '../src/study/MarksPanel.vue'
 import { normalizeMark } from '../src/study/api'
 import { marks, selectionEvents } from '../src/study/annotations'
 
-// 说明：(标记面板可注入隔离数据和操作，不能改变真实会话标记)。
+// user:“交互测试”+(标记面板可注入隔离数据和操作，不能改变真实会话标记)。
 it('uses supplied marks and callbacks without changing shared marks', async () => {
   const mark = normalizeMark({ id: 'sample', anchor: { quote: '示例文本' }, explain: '解释', translate: '译文', thread: [] })
   const before = marks.value

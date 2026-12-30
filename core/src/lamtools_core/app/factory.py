@@ -125,7 +125,7 @@ def create_app(
     async def _check_request_origin(request: Request, call_next: Callable) -> Any:
         # Origin filtering supplements, rather than replaces, access control.
         origin = request.headers.get("origin")
-        # 说明：(分屏页在 Tauri 里用动态 import 从后台取 .mjs；
+        # user:“点击之后没反应”+(分屏页在 Tauri 里用动态 import 从后台取 .mjs；
         # 这是跨源脚本请求，会被下面的 Origin 栅栏拦成 403。插件静态资源是
         # 只读代码，单独放开并补 CORS，不能拿它去放宽其它 Core API。)
         is_plugin_system_asset = is_plugin_asset_path(request.url.path)
@@ -148,7 +148,7 @@ def create_app(
             request.url.path,
             response.headers,
             runtime_path=RUNTIME_PATH,
-            # 说明：(预览器 iframe 需要按 inline=1 单独放开帧宿先限制，其余请求照旧同源限制。)
+            # user:"必须实测 read-reference 的响应头"+(预览器 iframe 需要按 inline=1 单独放开帧宿先限制，其余请求照旧同源限制。)
             query=request.url.query,
         )
         return response
@@ -157,7 +157,7 @@ def create_app(
     # future routers or WebSockets bypass the listener's access policy.
     app.add_middleware(CoreApiAccessMiddleware, policy=policy)
 
-    # 说明：(独立交互页保留访问检查，仅自身允许被桌面窗口嵌入)。
+    # user:“Sunday也可以实现吗？去实现”+(独立交互页保留访问检查，仅自身允许被桌面窗口嵌入)。
     app.add_api_route(RUNTIME_PATH, runtime_response, methods=["GET"], include_in_schema=False)
 
     # --- Core routes ---
@@ -215,7 +215,7 @@ def add_spa_fallback(
     Every unmatched non-API GET returns ``index.html`` (or ``index-core.html``)
     so that Vue Router (history mode) can handle client-side navigation.
 
-    说明：返回页面前把插件覆盖合并进 import map，注入位置
+    user:“前端模块替换”+返回页面前把插件覆盖合并进 import map，注入位置
     在任何模块脚本之前；启停插件后整页重载即拿到新映射。
     """
     resolved = Path(frontend_dir).resolve()
@@ -250,7 +250,7 @@ def add_spa_fallback(
         return HTMLResponse(content=content, headers=NO_STORE_HEADERS)
 
 
-# 说明：“正常了”+(更新后窗口复用了缓存的
+# user:“这个打包版是最近打包过 刚更新的，就是你改完那一版”+“正常了”+(更新后窗口复用了缓存的
 # 入口 HTML，页面继续引用上一版的静态资源，界面和公式都停在旧版本，只有手动重载才恢复。
 # 入口 HTML 一律不缓存；带内容哈希的 /assets 才允许长期缓存。)
 NO_STORE_HEADERS = {

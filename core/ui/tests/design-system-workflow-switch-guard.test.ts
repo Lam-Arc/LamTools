@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import WorkflowSwitchGuard from '../../src/lamtools_core/plugins/bundled/workflow/ui/WorkflowSwitchGuard.vue'
 
-// 说明：(三种草稿操作保留且键盘焦点受控)。
+// user:“确保视觉、功能和交互不退化”+(三种草稿操作保留且键盘焦点受控)。
 describe('workflow draft switch guard', () => {
   it('focuses cancel, traps tab, restores focus and reports each choice', async () => {
     const opener = document.createElement('button'); document.body.append(opener); opener.focus()

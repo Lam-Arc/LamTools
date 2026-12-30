@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(真实搜索预览的焦点、键盘与主题)。
+// user:“确保视觉、功能和交互不退化”+(真实搜索预览的焦点、键盘与主题)。
 describe('search gallery browser', () => {
   it('keeps gallery focus and activates a local result in both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

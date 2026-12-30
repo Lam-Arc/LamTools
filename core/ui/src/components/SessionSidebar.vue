@@ -36,6 +36,7 @@
       </div>
       <slot name="toolbar-actions" />
     </div>
+    <SundayProtagonistEntry v-if="protagonist" :session="protagonist" :active="activeSessionId === protagonist.id" @open="emit('select-session', protagonist.id)" />
     <div v-if="!hasProjectData" class="sidebar-empty">
       <slot name="empty"><SundayStatusMark kind="empty" :size="16" /> {{ t("暂无内容，创建一个开始。") }}</slot>
     </div>
@@ -107,7 +108,7 @@
           @contextmenu="handleProjectContextMenu(section.id, group, $event)"
         >
           <ProjectVisualIcon :icon-key="group.iconKey" :color-key="group.colorKey" :size="22" :icon-size="14" />
-          <!-- 说明：
+          <!-- user:“我对项目名称进行了字号修改和文字颜色修改，但是并没有生效”+
                (文字在 strong 上有自己的字号/颜色规则，样式类型标识必须挂在文字节点本身，
                 否则外层规则只能被继承、永远压不过这里的显式样式。) -->
           <strong data-ui-template="template.project-name">{{ group.name }}</strong>
@@ -124,7 +125,7 @@
             @click.stop="toggleProjectMenu(section.id, group, $event)"
           ><MoreHorizontal :size="14" :stroke-width="1.8" aria-hidden="true" /></button>
         </div>
-        <!-- 说明：按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
+        <!-- user:“把“新建会话”按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
              (行内最右是该项目的“新建会话”图标，常驻可见；「···」浮层整体让在它左侧，
               悬停或菜单展开时才出现，不再压住新建入口。) -->
         <button
@@ -336,6 +337,7 @@
 </template>
 
 <script setup lang="ts">
+import SundayProtagonistEntry from '@/components/SundayProtagonistEntry.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { defaultUiText } from '@/i18n/index.ts'
 
@@ -353,7 +355,7 @@ import {
   PinOff,
   Search,
   Settings,
-  Trash2,
+  Trash2
 } from 'lucide-vue-next'
 import { motionEnterDirective } from '@/directives/motionEnter.ts'
 import { reorderMotionDirective as vReorderMotion } from '@/directives/reorderMotion.ts'
@@ -394,9 +396,12 @@ interface DragOverTarget {
 const props = withDefaults(
   defineProps<{
     projectGroups: ProjectGroup[]
+    protagonist?: { id: string; title?: string; status?: string }
     /** Whether real projects exist; separate from compatibility groups. */
     hasProjects?: boolean
     activeSessionId?: string
+    /** Optional desktop projection; never changes the underlying session status. */
+    unreadCompletionIds?: ReadonlySet<string>
     /** Max sessions visible per project before fold (0 = no limit) */
     projectSessionLimit?: number
     /** Show + button per project */
@@ -526,7 +531,7 @@ const projectSections = computed(() => {
   ].filter((section) => section.groups.length > 0)
 })
 
-/* 说明：(最近只显示会话标题，仍用原会话 ID 和项目数据定位)。 */
+/* user:“这里不再显示项目”+(最近只显示会话标题，仍用原会话 ID 和项目数据定位)。 */
 const RECENT_SESSION_LIMIT = 12
 const recentCollapsed = ref(false)
 
@@ -559,7 +564,7 @@ function isSectionCollapsed(sectionId: string): boolean {
   return Boolean(sectionCollapsed[sectionId])
 }
 
-// 说明：(排序动效和渲染共用已经算好的可见顺序)。
+// user:“再track目前最大卡顿因素是什么，然后修复”+(排序动效和渲染共用已经算好的可见顺序)。
 const renderedProjectSections = computed(() => projectSections.value.map(section => ({
   ...section,
   visibleGroups: isSectionCollapsed(section.id) ? [] : section.groups.map(group => ({
@@ -1316,8 +1321,8 @@ function statusClass(status: string): string {
 function shouldShowStatus(session: SessionItem): boolean {
   const status = session.status?.toLowerCase()
   return status === 'running'
-    || status === 'completed'
-    || status === 'done'
+    || ((status === 'completed' || status === 'done')
+      && (props.unreadCompletionIds?.has(session.id) ?? true))
     || status === 'waiting'
     || status === 'pending'
     || status === 'sub_agents'
@@ -1346,6 +1351,7 @@ function statusLabel(status: string): string {
   height: var(--sidebar-row-height);
   padding: 0 var(--space-2);
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--sidebar-text-muted);
   font-size: var(--sidebar-font);
@@ -1372,6 +1378,7 @@ function statusLabel(status: string): string {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-backdrop-text);
   font: inherit;

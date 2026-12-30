@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(输入区以本地示例验证引用补全与发送)。
+// user:“直接渲染项目真实组件…交互测试”+(输入区以本地示例验证引用补全与发送)。
 describe('composer gallery', () => {
   it('completes a reference without submitting and sends only the local draft', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

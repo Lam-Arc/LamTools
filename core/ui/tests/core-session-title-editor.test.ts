@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import CoreSessionTitleEditor from '../src/components/CoreSessionTitleEditor.vue'
 
-// 说明：
+// user:“会话标题需要先点击进入编辑才是正常文本”+
 // (默认只渲染不可选中的显示文本；点一下才挂上输入框，Esc/失焦再退回显示态)。
 async function startEditing(wrapper: ReturnType<typeof mount>) {
   await wrapper.get('[data-session-title-display]').trigger('click')

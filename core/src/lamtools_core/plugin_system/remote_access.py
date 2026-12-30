@@ -1,4 +1,4 @@
-"""说明：(仅列当前插件实际受管Remote方法，不伪造Peer权限决策)。"""
+"""user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(仅列当前插件实际受管Remote方法，不伪造Peer权限决策)。"""
 import copy
 
 from .capabilities import CapabilityError
@@ -45,27 +45,27 @@ class PluginRemoteAccess:
             row = next(item for item in manifest.raw["http"]["remote"]
                        if item["namespace"] == namespace and item["method"] == method)
             resource = row.get("resource")
-            # 说明：(不发布同操作资源门禁必然拒绝的别名)。
+            # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(不发布同操作资源门禁必然拒绝的别名)。
             if resource_guarded_operation(manifest, route.operation,
                                           admitted=("remote", resource) if resource is not None else None):
                 continue
-            # 说明：(只列原目录已挂载、同插件所有且无需交互审批的明确方法；资源授权仍由处理器负责)。
+            # user:“复用原宿主权威”+(只列原目录已挂载、同插件所有且无需交互审批的明确方法；资源授权仍由处理器负责)。
             if spec is not None and spec.permission == "auto_allow" and self._catalog.owner_of(route.operation) == "plugin:" + self._scope.owner and self._catalog.has(route.operation):
                 bindings[route.operation] = self._catalog.binding_token(route.operation)
                 result.append({"namespace": namespace, "method": method, "result_encoding": encoding})
         self._check()
         current = self._host.get(self._scope.owner)
-        # 说明：(读取期间声明被撤回时不发布旧方法清单)。
+        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(读取期间声明被撤回时不发布旧方法清单)。
         if current is None or current.raw != declaration:
             raise HostOperationError("host/changed", "Remote declaration changed during read")
-        # 说明：(外部操作文件的审批变化也必须撤回旧清单)。
+        # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(外部操作文件的审批变化也必须撤回旧清单)。
         try:
             if {spec.name: spec for spec in read_operations(current)} != specs:
                 raise HostOperationError("host/changed", "Remote operations changed during read")
         except (ValueError, TypeError, CapabilityError, UnicodeError, RecursionError):
             raise HostOperationError("host/changed", "Remote operations changed during read") from None
         self._check()
-        # 说明：(最终读取期间同名操作重注册不能发布旧名单)。
+        # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(最终读取期间同名操作重注册不能发布旧名单)。
         if any(token is None or self._catalog.binding_token(name) is not token
                or not self._catalog.has(name) or self._catalog.owner_of(name) != "plugin:" + self._scope.owner
                for name, token in bindings.items()):

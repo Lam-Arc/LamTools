@@ -11,7 +11,7 @@ defineProps<{
   runningMemberNames?: string[]; mainRunning?: boolean; memberStatuses?: Record<string, string>
   memberStatusRecords?: Record<string, CoreSubAgentDurableRecord>
 }>()
-// 说明：(声明并显式转发子组件事件：
+// user:“旧测试通过适配器断言 resize/close”+(声明并显式转发子组件事件：
 //  只靠 v-bind="$attrs" 时，子组件 emit 不会出现在适配器的 emitted 里；新加的页眉切换也走同一条转发)。
 const emit = defineEmits<{
   close: []

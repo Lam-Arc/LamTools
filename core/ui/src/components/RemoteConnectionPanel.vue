@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：(桌面设备页使用共享标题、面板与错误反馈)。 -->
+  <!-- user:“这个组内的 UI 设计与风格”+(桌面设备页使用共享标题、面板与错误反馈)。 -->
   <section class="device-page" :class="{ 'device-page--desktop': isDesktop, 'device-page--bento': isDesktop && desktopBento }" data-remote-connection>
     <header v-if="!isDesktop || !hideTitle" class="device-page__head" :class="{ 'sunday-page-heading': isDesktop }">
       <div class="device-page__intro">
@@ -14,7 +14,7 @@
       </button>
     </header>
 
-    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert"><SundayStatus kind="error">{{ isDesktop && !desktopMore ? t("操作未完成，可重试或在「更多」查看详情。") : error }}</SundayStatus></p>
+    <p v-if="error" :class="isDesktop ? 'sunday-page-status sunday-page-status--error' : 'device-page__error'" role="alert"><SundayStatus kind="error">{{ isDesktop && !desktopMore ? t("操作未完成，可重试或在「更多」查看详情。") : error }}</SundayStatus> <ErrorFeedback area="Device connection" :error="error" /></p>
 
     <!-- 手机：设备清单。切换就发生在这里，输入框上方不再有第二个入口。 -->
     <template v-if="!isDesktop">
@@ -77,7 +77,7 @@
         </li>
       </ul>
 
-      <!-- 说明：(扫码和手动粘贴使用电脑生成的同一张配对票)。 -->
+      <!-- user:“连接电脑用的不是二维码或长码吗”+(扫码和手动粘贴使用电脑生成的同一张配对票)。 -->
       <div class="device-page__actions">
         <button
           class="device-page__button is-primary"
@@ -123,7 +123,7 @@
         </button>
       </div>
 
-      <!-- 说明：(一个开关，不开就没有通知；
+      <!-- user:“优先保证连接的稳定，减少无故断连”+(一个开关，不开就没有通知；
            开了只把进程留在前台，连接本身仍由 Rust 宿主负责)。 -->
       <label class="device-page__toggle">
         <input
@@ -141,10 +141,10 @@
       </p>
     </template>
 
-    <!-- 说明：(优先显示唯一的下一步：出码、确认具体设备或查看配对结果)。 -->
+    <!-- user:“你让它尽可能的简化所有流程”+(优先显示唯一的下一步：出码、确认具体设备或查看配对结果)。 -->
     <template v-else>
       <div class="device-cards">
-        <!-- 说明：(亮本机码、密码和本机管理放在一起；添加、访问和管理其他设备独立成区)。 -->
+        <!-- user:“本机主要功能是被连接，其他设备是访问/管理”+(亮本机码、密码和本机管理放在一起；添加、访问和管理其他设备独立成区)。 -->
         <DeviceConnectionCard data-crossdesk-password-setup kind="computer" :local-label="t('本机设备')"
           :available="(hostCanAccept || (!remoteControlCandidate && hostPasswordConfigured)) && devicesKnown && !passwordSetupUnavailable && !protocolError && !serviceError" :name="localDeviceName || t('这台电脑')"
           :more-label="t('本机更多操作')" :expanded="desktopMore" @toggle-more="toggleDeviceMore(null)"
@@ -163,7 +163,7 @@
               sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"
               allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; fullscreen 'none'" />
           </template>
-          <!-- 说明：(本机控制入站服务；出站连接只由实际会话控制)。 -->
+          <!-- user:“为什么停止远控在本机卡片？远控操作不是对别的设备吗？”+(本机控制入站服务；出站连接只由实际会话控制)。 -->
           <template #more>
             <div class="device-cards__hosting">
               <SundaySwitch v-if="hostStatusKnown" data-host-access :model-value="running" :label="t('允许其他设备连接本机')"
@@ -232,6 +232,18 @@
                       :aria-label="t('允许此设备同步剪贴板')" data-device-clipboard-permission @change="changeClipboardPermission(card.trusted, $event)" />
                     {{ t('剪贴板') }}
                   </label>
+                  <template v-if="crossDeskRemotePermission && card.trusted && !card.trusted.remote_control">
+                    <div v-if="remoteGrantTarget === card.id" class="device-remote-grant" role="group" :aria-label="t('确认远控授权')">
+                      <span>{{ t('只允许这台设备远控本机。仍需验证连接密码，可随时撤回。') }}</span>
+                      <div class="device-remote-grant__actions">
+                        <button type="button" class="device-pill" :disabled="busy" @click="remoteGrantTarget = undefined">{{ t('取消') }}</button>
+                        <button type="button" class="device-pill device-pill--primary" :disabled="busy"
+                          data-device-confirm-remote-grant @click="grantCrossDeskControl(card.id)">{{ t('确认授权') }}</button>
+                      </div>
+                    </div>
+                    <button v-else type="button" class="device-pill" :disabled="busy"
+                      data-device-grant-remote-control @click="remoteGrantTarget = card.id">{{ t('允许远控') }}</button>
+                  </template>
                   <button v-if="card.trusted?.remote_control === true" class="device-pill" type="button" :disabled="busy"
                     data-device-revoke-remote-control @click="revokeControl(card.id)">{{ t('只撤回远控') }}</button>
                   <button v-if="card.trusted" class="device-pill device-pill--danger" type="button" :disabled="busy" data-device-revoke
@@ -244,7 +256,7 @@
           </div>
           <p v-else-if="devicesKnown" class="device-cards__empty"><SundayStatus kind="empty">{{ t('还没有其他已配对设备') }}</SundayStatus></p>
         </section>
-        <!-- 说明：(添加设备复用本机通行证；单独亮码仍无主动输入或代连)。 -->
+        <!-- user:“这里为什么不显示本机的码？”+(添加设备复用本机通行证；单独亮码仍无主动输入或代连)。 -->
         <dialog ref="pairingDialog" class="sunrise-host" :aria-label="showExtraPairing ? t('我的配对码') : t('添加设备')"
           @close="onPairingDialogClosed" @keydown.esc.stop>
           <DevicePairingSheet v-if="(showExtraPairing || showAddDevice) && !pending.length" ref="pairingSheet"
@@ -284,18 +296,18 @@
           close-label="返回设备连接" @close="fileTarget = ''" />
       </div>
       <template v-if="desktopMore">
-      <!-- 说明：(view=connected 才说连上；
+      <!-- user:"只有业务真正可用才显示「已连接电脑」"+(view=connected 才说连上；
            降级必须给一句话原因，不能继续显示正常)。 -->
       <div v-if="statusHint && !usable" class="device-page__note is-degraded" data-p2p-status-hint>{{ statusHint }}</div>
 
-      <!-- 说明：(状态通道坏了就摆出来，不让界面继续显示旧状态)。 -->
+      <!-- user:“解析失败即明确报错，不要静默”+(状态通道坏了就摆出来，不让界面继续显示旧状态)。 -->
       <p v-if="protocolError" class="device-page__error" data-p2p-protocol-error>
         {{ t("状态通道异常：{0}", { 0: protocolError }) }}
       </p>
       </template>
     </template>
 
-    <!-- 说明：
+    <!-- user:“真实路径显示：区分直连/中继，默认放在连接详情里，不占据主界面”+
          (主界面只说连上没连上；走直连还是经中继收进可展开的详情)。 -->
     <details v-if="connected && (!isDesktop || desktopMore)" class="device-page__details" data-p2p-path>
       <summary>{{ t("连接详情") }}</summary>
@@ -338,7 +350,7 @@
       <button v-if="isDesktop && crossDeskRevocation === 'failed'" type="button" :disabled="busy" data-crossdesk-retry @click="revoke(revocationDevice)">
         {{ t('重试暂停远控') }}
       </button>
-      <!-- 说明：(撤销之后那台设备不该还能连；这里把被撤销的列出来，可以重新允许) -->
+      <!-- user:“允许撤销授权”+(撤销之后那台设备不该还能连；这里把被撤销的列出来，可以重新允许) -->
       <ul v-if="revoked.length">
         <li v-for="device in revoked" :key="device.id">
           <span :title="device.id">{{ device.name || shortId(device.id) }} · {{ t("已撤销") }}</span>
@@ -347,7 +359,8 @@
       </ul>
     </details>
 
-    <!-- 说明：
+    <!-- user:“传输面板：在「远程连接」面板或文件屏里列出 transfers[]（方向、文件名、进度、
+         状态），支持取消；失败可重试；完成后可「打开所在文件夹」”+
          (设备页是互传的落脚点：正在传的、传完的、收到过的都在同一块里，不用去别处找)。 -->
     <component :is="isDesktop ? 'details' : 'div'" v-if="(isDesktop && desktopMore) || mobileFileSend" :class="{ 'device-page__details': isDesktop }">
       <summary v-if="isDesktop">{{ t('文件传输') }}</summary>
@@ -372,13 +385,14 @@
 </template>
 
 <script setup lang="ts">
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayAppDialog from '@/components/SundayAppDialog.vue'
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { FolderUp, Monitor, MonitorPlay, Plus, QrCode, RefreshCw, Smartphone } from 'lucide-vue-next'
+import { FolderUp, Monitor, MonitorPlay, Plus, QrCode, RefreshCw, Smartphone  } from 'lucide-vue-next'
 import type { RemoteConnectionServices } from '@/components/remoteConnectionServices.ts'
 import TransferPanel from '@/components/TransferPanel.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
@@ -403,7 +417,7 @@ import { explainStatus, isAwaitingApproval, isUsable } from '@/app/remoteReconne
 /**
  * 设备连接页。
  *
- * 说明：“设备连接页面你也要重做一遍，
+ * user:“工作环境的切换从输入框挪到设备连接那个页面”“设备连接页面你也要重做一遍，
  * 现在的样式太普通了，不易用”+(所以这一页的主体是设备清单：本机一行、每台配对过的
  * 电脑一行，行内直接切换；扫码与粘贴退到清单下面当“添加设备”，不再是首屏唯一动作)。
  *
@@ -420,7 +434,7 @@ const props = defineProps<{
   openDeviceDesktop?: (device: PairedDevice) => void
 }>()
 const localDeviceName = ref('')
-// 说明：(一张卡只显示自己的动作，null 为本机，undefined 为全部关闭)。
+// user:“更多操作去掉，放进‘。。。’”+(一张卡只显示自己的动作，null 为本机，undefined 为全部关闭)。
 const expandedDevice = ref<string | null>()
 const desktopMore = computed(() => expandedDevice.value === null)
 const hostStatusKnown = ref(false)
@@ -435,9 +449,12 @@ const cardActionNotice = ref('')
 const fileTargetName = computed(() => desktopCards.value.find(card => card.id === fileTarget.value)?.name)
 const fileManager = computed(() => remoteFileTransferService(fileTarget.value, { windowsOrdinary: true }))
 function toggleDeviceMore(device: string | null) {
+  remoteGrantTarget.value = undefined
   expandedDevice.value = expandedDevice.value === device ? undefined : device
+  if (device && expandedDevice.value === device && isDesktop.value &&
+      devices.value.some(item => item.id === device)) void refreshDesktopDevicePermissions()
 }
-// 说明：(设备页展厅的传输区不订阅真实位置或文件事件)。
+// user:“交互测试”+(设备页展厅的传输区不订阅真实位置或文件事件)。
 const transferPreview = { open: () => undefined }
 
 const ticket = ref('')
@@ -552,6 +569,8 @@ function confirmRevoke(id: string, name: string) {
     label: t('撤销配对'), action: () => { if (devices.value.some(device => device.id === id)) void revoke(id) } }
 }
 const remoteControlCandidate = ref(false)
+const crossDeskRemotePermission = ref(false)
+const remoteGrantTarget = ref<string>()
 const remoteControlRequests = ref(new Set<string>())
 const revoked = ref<Array<{ id: string; name: string }>>([])
 const crossDeskRevocation = ref<'paused' | 'failed'>()
@@ -594,7 +613,7 @@ let progressTimer: number | null = null
 
 const isDesktop = computed(() => (props.platform ?? 'desktop') === 'desktop')
 /**
- * 说明：(view==='connected' 才算可用；
+ * user:“只有业务真正可用才显示「已连接电脑」”+(view==='connected' 才算可用；
  * degraded / connecting / offline 一律不算，哪怕隧道还活着)。
  */
 // 空字符串表示「这个宿主没给 view」（旧宿主），必须传 undefined 才会回退到 connected。
@@ -602,7 +621,7 @@ const usable = computed(() => isUsable({ view: view.value || undefined, reason: 
 /**
  * 不可用时的一句话原因。
  *
- * 说明：(只有「本来连着、现在不成立」才提示；
+ * user:“对端 Core 挂掉时必须降级显示”+(只有「本来连着、现在不成立」才提示；
  * 桌面还没等到手机连的时候不该冒一句「还没有连接到电脑」)。
  */
 const statusHint = computed(() => {
@@ -614,7 +633,7 @@ const statusHint = computed(() => {
 /**
  * 界面此刻真正在用的工作环境（不是隧道状态）。
  *
- * 说明：(以前这里用 connected && peer 推断，隧道一连上就
+ * user:“我切到本机之后它又变回去了”+(以前这里用 connected && peer 推断，隧道一连上就
  * 认为当前是电脑，可界面走的是启动时选定的通道，两者能同时成立又互相矛盾)。
  * 启动流程会把实际选择写进 localStorage，这里照它显示。
  */
@@ -640,7 +659,7 @@ function onRowClick(id: string): void {
 }
 
 function host(): ((command: string, args?: Record<string, unknown>) => Promise<unknown>) | null {
-  // 说明：(隔离预览不连接或修改实际桌面设备)。
+  // user:“交互测试”+(隔离预览不连接或修改实际桌面设备)。
   if (props.services) return props.services.invoke
   const bridge = (window as unknown as {
     __TAURI_INTERNALS__?: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> }
@@ -673,7 +692,7 @@ function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id
 }
 
-// 说明：(重试原传输，始终交给宿主查找原接收设备)。
+// user:“全部处理并继续寻找”+(重试原传输，始终交给宿主查找原接收设备)。
 async function onTransferRetry(payload: { id: string }): Promise<void> {
   const invoke = host()
   if (!invoke) return
@@ -763,6 +782,34 @@ function onStatusPush(status: HostStatus): void {
   })
 }
 
+let deviceListRevision = 0
+
+async function readDeviceList(): Promise<void> {
+  const revision = ++deviceListRevision
+  const list = await call<{ devices?: TrustedDevice[]; revoked?: TrustedDevice[]; remoteControlCandidate?: boolean; crossDeskRemotePermission?: boolean }>('p2p_devices')
+  if (!mounted || revision !== deviceListRevision) return
+  devicesKnown.value = Array.isArray(list?.devices)
+  remoteControlCandidate.value = isDesktop.value && list?.remoteControlCandidate === true
+  crossDeskRemotePermission.value = isDesktop.value && list?.crossDeskRemotePermission === true
+  if (!crossDeskRemotePermission.value || !list?.devices?.some(item => item.id === remoteGrantTarget.value)) {
+    remoteGrantTarget.value = undefined
+  }
+  devices.value = list?.devices ?? []
+  revoked.value = list?.revoked ?? []
+}
+
+async function refreshDesktopDevicePermissions(): Promise<void> {
+  if (!mounted || !isDesktop.value || !running.value) return
+  const expectedRevision = deviceListRevision + 1
+  try {
+    await readDeviceList()
+  } catch {
+    if (!mounted || expectedRevision !== deviceListRevision) return
+    crossDeskRemotePermission.value = false
+    remoteGrantTarget.value = undefined
+  }
+}
+
 async function refresh(): Promise<void> {
   busy.value = true
   error.value = ''
@@ -770,11 +817,7 @@ async function refresh(): Promise<void> {
   try {
     await readStatus()
     loadPaired()
-    const list = await call<{ devices?: TrustedDevice[]; revoked?: TrustedDevice[]; remoteControlCandidate?: boolean }>('p2p_devices')
-    devicesKnown.value = Array.isArray(list?.devices)
-    remoteControlCandidate.value = isDesktop.value && list?.remoteControlCandidate === true
-    devices.value = list?.devices ?? []
-    revoked.value = list?.revoked ?? []
+    await readDeviceList()
   } catch (cause) {
     devicesKnown.value = false
     error.value = String(cause)
@@ -786,11 +829,11 @@ async function refresh(): Promise<void> {
 /**
  * 静默轮询连接状态。
  *
- * 说明：“我根本不知道卡在哪里了”+(手机连上或者断开，
+ * user:“连上了电脑，但是它弹了一个错误”“我根本不知道卡在哪里了”+(手机连上或者断开，
  * 电脑这边应当自己变，而不是让用户盯着二维码猜；断开之后也还留着上一台的残影)。
  */
 async function refreshQuiet(force = false): Promise<void> {
-  // 说明：(出票据后允许在忙碌状态内刷新有效期，普通轮询仍避开操作)。
+  // user:“确保视觉、功能和交互不退化”+(出票据后允许在忙碌状态内刷新有效期，普通轮询仍避开操作)。
   if (busy.value && !force) return
   try {
     await readStatus()
@@ -800,7 +843,7 @@ async function refreshQuiet(force = false): Promise<void> {
   }
 }
 
-// 说明：(配对码和过期时间一起更新，旧图片和复制反馈随旧码清掉)。
+// user:“三项全做”+(配对码和过期时间一起更新，旧图片和复制反馈随旧码清掉)。
 function setPairingCode(value: string, expiry: number, revision?: number, permanent = false): void {
   const changed = value !== ticket.value
   if (changed || expiry !== expiresAt.value || permanent !== persistentPairing.value) pairingRevision++
@@ -885,7 +928,7 @@ async function switchTo(id: string): Promise<void> {
   busy.value = true
   error.value = ''
   try {
-    // 说明：“要把后台退出
+    // user:“点了切换电脑，重启一遍核心之后进去还在手机，再点还是这样”“要把后台退出
     // 再重进才行”+(启动阶段那次自动切换会留一个去重标记防止重载打转，可它在
     // sessionStorage 里，重载并不清；用户第二次亲手点，就被自己上一次的记录挡住了。
     // 既然是人主动选的，就把标记清掉，让这一次自动切换重新生效)。
@@ -896,7 +939,7 @@ async function switchTo(id: string): Promise<void> {
     }
     if (id === 'local') {
       activateDevice(null)
-      // 说明：(只清票据不够：宿主里的隧道还连着，重开之后
+      // user:“我怎么从控制电脑切回手机”+(只清票据不够：宿主里的隧道还连着，重开之后
       // 又会按「已连接」走回电脑。切换必须先断掉现有隧道)。
       await call('p2p_disconnect').catch(() => undefined)
       void syncConnectionService()
@@ -905,7 +948,7 @@ async function switchTo(id: string): Promise<void> {
     }
     const device = readDevices().find((item) => item.id === id)
     if (!device) throw new Error(t('这台电脑不在配对列表里了'))
-    // 说明：(以前只存票据就重载，重载时通道还没通，界面
+    // user:“点了切换电脑…进去还在手机”+(以前只存票据就重载，重载时通道还没通，界面
     // 只能先落回本机，再赌后台拨号；拨号慢一点就一直停在本机。这里先连上再重载)。
     const name = isDesktop.value ? 'PC' : 'Phone'
     const result = await call<{ resume?: string; name?: string }>('p2p_connect', { ticket: device.ticket, name, timeoutMs: 45_000 })
@@ -920,7 +963,7 @@ async function switchTo(id: string): Promise<void> {
 }
 
 /**
- * 说明：(桌面这边勾上就落盘，
+ * user:“记住用户是否开启远程访问（持久化，不依赖临时状态）”+(桌面这边勾上就落盘，
  * 下次启动 Core 就绪后自动恢复传输；取消勾选等于下次不自动起)。
  */
 function onAutoConnectChange(event: Event): void {
@@ -991,7 +1034,7 @@ async function setHostAccess(allow: boolean): Promise<void> {
     label: t('停止接受连接'), action: () => { void stopHostAccess() } }
 }
 async function stopHostAccess(): Promise<void> {
-  if (!mounted || !running.value || busy.value) return
+  if (!mounted || !running.value || busy.value || savingAutoConnect.value || !hostStatusKnown.value || !isPairingForeground()) return
   busy.value = true
   error.value = ''
   try {
@@ -1058,7 +1101,7 @@ async function connect(): Promise<void> {
     connected.value = Boolean(result?.peer)
     peer.value = result?.peer ?? ''
     if (result?.peer) {
-      // 说明：(把当前票换成 sunday1 地址票；
+      // user:“配对成功后建立持久设备信任，下次自动连接”+(把当前票换成 sunday1 地址票；
       // sunday2 只有 5 分钟，不能当长期凭据。设备清单也用它，切换时才不用重扫)。
       saveConnectedDevice(ticketInput.value.trim(), result.resume ?? '', result.name || shortId(result.peer))
       void syncConnectionService()
@@ -1067,7 +1110,7 @@ async function connect(): Promise<void> {
     window.location.reload()
   } catch (cause) {
     const message = String(cause)
-    // 说明：(扫码后只是提出申请；明确告诉用户
+    // user:“电脑显示待确认设备，用户确认配对”+(扫码后只是提出申请；明确告诉用户
     // 去电脑上点确认，而不是把「还没确认」说成连接失败)。
     if (isAwaitingApproval(message)) {
       pendingApproval.value = true
@@ -1100,7 +1143,7 @@ function finishDesktopPairing(result: { peer?: string; name?: string; resume?: s
   desktopPairingMessage.value = t('已配对 {0}，可从远程桌面的设备列表连接。', { 0: name })
 }
 
-/** 说明：(每 2.5 秒用同一张票重试，确认后自动接上)。 */
+/** user:“电脑显示待确认设备，用户确认配对”+(每 2.5 秒用同一张票重试，确认后自动接上)。 */
 function startApprovalWait(ticket: string): void {
   if (approvalTimer !== null || !ticket) return
   const tick = async () => {
@@ -1205,6 +1248,24 @@ async function changeClipboardPermission(device: TrustedDevice, event: Event): P
   }
 }
 
+async function grantCrossDeskControl(id: string): Promise<void> {
+  if (!isDesktop.value || !crossDeskRemotePermission.value || busy.value ||
+      expandedDevice.value !== id || remoteGrantTarget.value !== id ||
+      !devices.value.some(device => device.id === id && device.remote_control !== true)) return
+  busy.value = true
+  error.value = ''
+  remoteGrantTarget.value = undefined
+  try {
+    const receipt = await call<{ ok?: boolean; allowed?: boolean }>('p2p_grant_remote_control', { id })
+    if (receipt?.ok !== true || receipt.allowed !== true) throw new Error(t('未能确认远控授权'))
+    deviceListRevision++
+    devices.value = devices.value.map(device => device.id === id ? { ...device, remote_control: true } : device)
+  } catch {
+    error.value = t('未能确认远控授权')
+  } finally {
+    busy.value = false
+  }
+}
 async function revokeControl(id: string): Promise<void> {
   if (busy.value) return
   busy.value = true
@@ -1212,6 +1273,7 @@ async function revokeControl(id: string): Promise<void> {
   try {
     const result = await call<{ ok?: boolean }>('p2p_revoke_remote_control', { id })
     if (result?.ok !== true) throw new Error(t("未确认撤回远控"))
+    deviceListRevision++
     devices.value = devices.value.map(device => device.id === id ? { ...device, remote_control: false, remote_clipboard: false } : device)
   } catch (cause) {
     error.value = String(cause)
@@ -1394,9 +1456,16 @@ watch(running, (isRunning) => {
   if (isRunning) {
     passwordSetupBootstrapReads = 0
     void refreshPasswordSetup()
+    // A restored tab can mount before the native broker reports readiness.
+    void refreshDesktopDevicePermissions()
   }
   else {
-      passwordSetupHasPassword.value = null
+    if (isDesktop.value) {
+      deviceListRevision++
+      crossDeskRemotePermission.value = false
+      remoteGrantTarget.value = undefined
+    }
+    passwordSetupHasPassword.value = null
     embeddedPasswordCard.value = false
     passwordOwnerGeneration = undefined
     passwordSetupSupported.value = false
@@ -1430,7 +1499,11 @@ const desktopStatusLabel = computed(() => {
   // p2p_devices.remoteControlCandidate describes the optional legacy native
   // feature, not CrossDesk Original's password or picture readiness.
   if (!remoteControlCandidate.value && hostPasswordConfigured.value) {
-    return devices.value.length ? t('已配对 · 远控密码已就绪') : t('等待手机配对')
+    if (!devices.value.length) return t('等待手机配对')
+    if (crossDeskRemotePermission.value && !devices.value.some(device => device.remote_control === true)) {
+      return t('已配对 · 尚未授权远控')
+    }
+    return t('已配对 · 远控密码已就绪')
   }
   if (passwordSetupUnsupported.value) return t('当前版本未提供远控密码服务')
   if (!devices.value.length) return t('等待手机配对')
@@ -1450,7 +1523,7 @@ async function enableHost() {
   if (!mounted || !running.value) return
   await refreshHome()
 }
-// 说明：(只在明确出示时读取原有邀请；返回时取下明文与二维码，不重启服务)。
+// user:“这个设计稿可以，做吧”+(只在明确出示时读取原有邀请；返回时取下明文与二维码，不重启服务)。
 async function openAddDevice() {
   const dialog = pairingDialog.value
   if (!dialog || dialog.open || pending.value.length) return
@@ -1562,7 +1635,7 @@ const pathLabel = computed(() => pathText(pathKind.value))
 /**
  * 多设备在线时切换当前连接。
  *
- * 说明：(先按宿主的答复当场改，再取一次完整
+ * user:“设备切换：多设备时切换当前连接，状态随之更新”+(先按宿主的答复当场改，再取一次完整
  * 状态对齐；这样不会出现「切换了但徽标/会话还挂在旧设备」)。
  */
 async function switchDevice(id: string): Promise<void> {
@@ -1602,7 +1675,7 @@ function keepHostListener(unlisten: () => void): void {
   else unlisten()
 }
 
-// 说明：(设备列表和出码页只复用本机缩略图，普通设置入口也可见)。
+// user:“这个用对应设备桌面壁纸”+(设备列表和出码页只复用本机缩略图，普通设置入口也可见)。
 watch([isDesktop, running, showExtraPairing], () => {
   if (!running.value || !isDesktop.value) {
     localWallpaperRevision++
@@ -1639,7 +1712,7 @@ onMounted(() => {
       keepHostListener(await listen<{ phase?: string; reason?: string }>('p2p-progress', (event) => {
         const phase = event.payload?.phase
         const why = event.payload?.reason || ''
-        // 说明：“配对/连接/恢复会话分阶段可见”+(阶段由宿主推过来，
+        // user:“扫码后立刻有反馈”“配对/连接/恢复会话分阶段可见”+(阶段由宿主推过来，
         // 界面不用等 3 秒轮询：等待对方 / 已配对 / 正在连 / 恢复会话 / 降级各有一句话)。
         if (phase === 'dialing') {
           if (!progressText.value) progressText.value = t('正在连接对方…')
@@ -1663,7 +1736,7 @@ onMounted(() => {
       // 进度事件只是提示，缺了不影响连接。
     }
     try {
-      // 说明：(宿主变了才推这一条：路径、在线设备、当前设备、会话)。
+      // user:“清理无效轮询与监听”+(宿主变了才推这一条：路径、在线设备、当前设备、会话)。
       keepHostListener(await listen<HostStatus>('p2p-state', (event) => {
         onStatusPush(event.payload)
       }))
@@ -1691,6 +1764,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.device-remote-grant {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  min-width: 0; width: 100%; gap: 8px 12px;
+  color: var(--theme-main-text); font-size: .875rem;
+}
+.device-remote-grant__actions {
+  display: flex; flex: none; gap: 6px; margin-inline-start: auto;
+}
 .device-password-embedded {
   display:block; width:min(256px,calc(100cqi - 36px)); height:96px;
   border:0; background:transparent; color-scheme:light dark;
@@ -1705,6 +1786,7 @@ onUnmounted(() => {
 .device-page__details {
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 8px 12px;
   font-size: 12px;
 }
@@ -1757,23 +1839,28 @@ onUnmounted(() => {
   margin: 4px 0 0;
   font-size: 12px;
   line-height: 1.6;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 
 .device-page__refresh {
   margin-left: auto;
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   padding: 6px 12px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
+
+.device-page__refresh > svg { flex: none; }
 
 .device-page__refresh:hover:not(:disabled) {
   background: color-mix(in srgb, var(--theme-main-text) 6%, transparent);
@@ -1798,6 +1885,7 @@ onUnmounted(() => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-text) 28%, transparent);
 }
 
@@ -1816,8 +1904,10 @@ onUnmounted(() => {
   margin: 0;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--red) 12%, transparent);
-  color: var(--red);
+  /* Keep meaningful failure copy readable on the light and dark surfaces. */
+  color: color-mix(in srgb, var(--red) 42%, var(--settings-main-text, var(--theme-main-text)));
   font-size: 12px;
   line-height: 1.6;
 }
@@ -1838,6 +1928,7 @@ onUnmounted(() => {
   padding: 14px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 2.5%, transparent);
   transition: border-color 0.18s ease, background 0.18s ease;
 }
@@ -1855,6 +1946,7 @@ onUnmounted(() => {
   height: 38px;
   flex: 0 0 auto;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 7%, transparent);
   opacity: 0.85;
 }
@@ -1874,23 +1966,34 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+/* This list is the mobile work-device selector. Distinct instance suffixes
+   must remain visible, rather than truncating two names to the same prefix. */
+.device-page:not(.device-page--desktop) .device-item__name {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
 .device-item__meta {
   font-size: 11.5px;
   line-height: 1.4;
-  opacity: 0.55;
+  opacity: 0.75;
 }
 
 .device-item__badge {
   flex: 0 0 auto;
   padding: 3px 10px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 11px;
   letter-spacing: 0.04em;
 }
 
 .device-item__badge.is-here {
   background: color-mix(in srgb, var(--green) 18%, transparent);
-  color: var(--green);
+  color: color-mix(in srgb, var(--green) 35%, var(--settings-main-text, var(--theme-main-text)));
 }
 
 .device-item__action {
@@ -1898,6 +2001,7 @@ onUnmounted(() => {
   padding: 8px 14px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 16%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1918,9 +2022,10 @@ onUnmounted(() => {
   padding: 18px 14px;
   border: 1px dashed color-mix(in srgb, var(--theme-main-text) 16%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   line-height: 1.7;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 
 /* ── 动作 ─────────────────────────────────────────────── */
@@ -1938,6 +2043,7 @@ onUnmounted(() => {
   padding: 10px 16px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1950,13 +2056,13 @@ onUnmounted(() => {
 }
 
 .device-page__button.is-primary {
-  background: var(--theme-control-solid, var(--theme-main-text));
+  background: var(--settings-control-solid, var(--theme-control-solid, var(--theme-main-text)));
   border-color: transparent;
-  color: var(--theme-control-solid-text, var(--theme-main-background));
+  color: var(--settings-control-text, var(--theme-control-text, var(--theme-main-background)));
   font-weight: 650;
 }
 
-/* 说明：(悬停保留主按钮的底色和文字反色配对)。 */
+/* user:“桌面端的通用 UI 也公式化过一遍”+(悬停保留主按钮的底色和文字反色配对)。 */
 .device-page__button.is-primary:hover:not(:disabled) {
   filter: brightness(.94);
 }
@@ -1994,6 +2100,7 @@ onUnmounted(() => {
   width: 100%;
   padding: 10px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent);
   background: color-mix(in srgb, var(--theme-main-text) 4%, transparent);
   color: inherit;
@@ -2061,6 +2168,7 @@ onUnmounted(() => {
   aspect-ratio: 1;
   padding: clamp(8px, 3vw, 12px);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #ffffff;
 }
 
@@ -2108,6 +2216,7 @@ onUnmounted(() => {
   padding: 8px 10px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 6%, transparent);
   color: inherit;
   text-align: left;
@@ -2129,6 +2238,7 @@ onUnmounted(() => {
   padding: 8px 10px;
   border: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--theme-main-solid, #20242c);
   color: inherit;
   font: inherit;
@@ -2178,6 +2288,7 @@ onUnmounted(() => {
 .device-page__trusted li button {
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   padding: 3px 10px;
@@ -2274,6 +2385,7 @@ onUnmounted(() => {
   inline-size: 44px;
   block-size: 44px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 .home-machine__body { min-inline-size: 0; }
@@ -2295,7 +2407,8 @@ onUnmounted(() => {
 }
 .home-machine p i {
   inline-size: 7px; block-size: 7px; flex: none;
-  border-radius: 50%; background: currentColor;
+  border-radius: 50%;
+  corner-shape: round; background: currentColor;
 }
 .home-machine p i.is-on { background: color-mix(in srgb, var(--green) 70%, var(--theme-main-text)); }
 .home-machine__actions, .home-more__actions {
@@ -2325,6 +2438,7 @@ onUnmounted(() => {
   gap: var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--space-2);
   color: color-mix(in srgb, var(--theme-main-text) 78%, transparent);
   background: transparent;
@@ -2359,6 +2473,7 @@ onUnmounted(() => {
   padding: 0;
   overflow: hidden;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .home-pair .pair-card__code {
   grid-template-columns: minmax(0, 1fr) var(--host-hit);
@@ -2416,7 +2531,7 @@ onUnmounted(() => {
 .device-page--bento .home-action__next { flex-basis: 100%; justify-content: flex-end; font-size: var(--type-sm); }
 .device-page--bento .home-feedback { display: contents; }
 .device-page--bento .home-feedback > * { min-inline-size: 0; }
-.device-page--bento .home-layout > .home-pair { min-inline-size: 0; padding: var(--space-4); border: 1px solid var(--theme-main-border); border-radius: var(--radius-lg, 14px); background: var(--theme-main-background); }
+.device-page--bento .home-layout > .home-pair { min-inline-size: 0; padding: var(--space-4); border: 1px solid var(--theme-main-border); border-radius: var(--radius-lg, 14px); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-background); }
 .device-page--bento .home-layout > .home-pair--quick { display: grid; gap: var(--space-3); padding: var(--space-5); }
 .home-pair__head { display: flex; align-items: center; justify-content: space-between; min-inline-size: 0; gap: var(--space-2); }
 .home-pair__head h4 { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.4; }
@@ -2426,14 +2541,14 @@ onUnmounted(() => {
 .device-page--bento .home-layout > .home-pair--code { grid-template-columns: 336px minmax(0, 1fr); grid-template-rows: auto minmax(128px, 1fr) auto; min-block-size: 336px; gap: 0; padding: 0; }
 .home-pair--code .home-pair__head { grid-column: 2; grid-row: 1; margin: 28px 32px 0; min-block-size: 44px; }
 .home-pair--code .pair-card { display: contents; }
-.home-pair--code .pair-card__qr { grid-column: 1; grid-row: 1 / 4; align-self: stretch; display: grid; place-items: center; box-sizing: border-box; inline-size: 100%; min-inline-size: 0; padding: 28px; border-inline-end: 1px solid var(--theme-main-border); border-radius: 0; border-start-start-radius: calc(var(--radius-lg, 14px) - 1px); border-end-start-radius: calc(var(--radius-lg, 14px) - 1px); }
+.home-pair--code .pair-card__qr { grid-column: 1; grid-row: 1 / 4; align-self: stretch; display: grid; place-items: center; box-sizing: border-box; inline-size: 100%; min-inline-size: 0; padding: 28px; border-inline-end: 1px solid var(--theme-main-border); border-radius: 0; border-start-start-radius: calc(var(--radius-lg, 14px) - 1px); corner-start-start-shape: var(--sunday-g2-corner, superellipse(2)); border-end-start-radius: calc(var(--radius-lg, 14px) - 1px); corner-end-start-shape: var(--sunday-g2-corner, superellipse(2)); }
 .home-pair--code .pair-card__qr :deep(svg) { display: block; inline-size: 280px; max-inline-size: 100%; block-size: auto; }
 .home-pair--code .pair-card__hint { grid-column: 1; grid-row: 1 / 4; align-self: center; margin: var(--space-4); text-align: center; }
 .home-pair--code .pair-card__details { display: block; grid-column: 2; grid-row: 2; align-self: center; min-inline-size: 0; margin: 16px 32px; }
 .home-pair--code .pair-card__label { display: block; margin-block-end: var(--space-1); font-size: var(--type-sm); line-height: 1.5; color: color-mix(in srgb, var(--theme-main-text) 64%, transparent); }
 .home-pair--code .pair-card__code { grid-template-columns: minmax(0, 1fr) var(--host-hit); inline-size: 100%; gap: var(--space-3); padding-block-end: var(--space-1); border-block-end: 1px solid var(--theme-main-border); }
 .home-pair--code .pair-card__ticket { min-inline-size: 0; padding: 0; border: 0; background: transparent; }
-.home-pair--code .pair-card__copy { border: 0; background: transparent; border-radius: var(--radius-sm); }
+.home-pair--code .pair-card__copy { border: 0; background: transparent; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .home-pair--code .pair-card__copy:hover { background: var(--theme-main-soft-background); }
 .home-pair--code .pair-card__input { padding-inline: 0; }
 .home-pair--code .home-pair__open { grid-column: 2; grid-row: 3; margin: 0 20px 24px; }
@@ -2478,7 +2593,7 @@ onUnmounted(() => {
 .home-pair--code .home-pair__close { background: var(--theme-main-background); }
 .device-page--bento .home-layout > .home-pair--code { grid-template-rows: minmax(0, 1fr) auto auto; min-block-size: 304px; }
 .home-pair--code .pair-card__qr { aspect-ratio: auto; padding-block: 12px; }
-.home-pair--code .pair-card__wallpaper { grid-column: 2; grid-row: 1; margin: 16px 18px 8px; min-inline-size: 0; min-block-size: 0; block-size: 168px; border-radius: var(--radius-sm); overflow: hidden; background: var(--theme-main-soft-background); }
+.home-pair--code .pair-card__wallpaper { grid-column: 2; grid-row: 1; margin: 16px 18px 8px; min-inline-size: 0; min-block-size: 0; block-size: 168px; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); overflow: hidden; background: var(--theme-main-soft-background); }
 .pair-card__wallpaper img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
 .pair-card__wallpaper-empty { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: var(--space-2); block-size: 100%; color: color-mix(in srgb, var(--theme-main-text) 70%, transparent); font-size: var(--type-sm); }
 .home-pair--code .pair-card__details { grid-row: 2; align-self: stretch; margin: 0 18px; }
@@ -2511,8 +2626,8 @@ onUnmounted(() => {
   gap:10px; min-height:40px; max-width:100%; font-size:14px;
 }
 .device-cards__hosting :deep(.sunday-switch__label) { min-width:0; white-space:normal; overflow-wrap:anywhere; margin:0; }
-.device-cards__hosting :deep(.sunday-switch__track) { border-radius:20px; }
-.device-cards__hosting :deep(.sunday-switch__thumb) { border-radius:50%; }
+.device-cards__hosting :deep(.sunday-switch__track) { border-radius:20px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.device-cards__hosting :deep(.sunday-switch__thumb) { border-radius:50%; corner-shape: round; }
 .device-cards__hosting .device-page__toggle {
   margin:0; min-height:40px; color:color-mix(in srgb,currentColor 78%,transparent); font-size:13px;
 }

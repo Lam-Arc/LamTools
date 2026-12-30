@@ -1,4 +1,4 @@
-// 说明：(下载的默认值、文件名与线路选择只有 Rust 后台一份实现)。
+// user:“修”+(下载的默认值、文件名与线路选择只有 Rust 后台一份实现)。
 use serde_json::{json, Value};
 pub fn normalize(mut p: Value) -> Result<Value, String> {
     let url = p["url"].as_str().ok_or("缺少下载地址")?.trim().to_string();
@@ -39,15 +39,15 @@ pub fn normalize(mut p: Value) -> Result<Value, String> {
     if p.get("sha256").is_some_and(|v| !v.is_string()) {
         return Err("SHA-256 必须是字符串".into());
     }
-    // 说明：(只接受三个请求头，禁止换行注入，总量有上限)。
+    // user:“接管时把 Cookie 和 User-Agent 传给 aria2”+(只接受三个请求头，禁止换行注入，总量有上限)。
     p["headers"] = normalize_headers(p.get("headers"))?;
     let source = match p.get("source") {
         None | Some(Value::Null) => "page".to_string(),
         Some(Value::String(value)) => value.trim().to_lowercase(),
         _ => return Err("来源必须是字符串".into()),
     };
-    if !matches!(source.as_str(), "page" | "tool" | "browser") {
-        return Err("来源只能是 page、tool 或 browser".into());
+    if !matches!(source.as_str(), "page" | "tool" | "browser" | "model") {
+        return Err("下载任务来源无效".into());
     }
     p["source"] = json!(source);
     Ok(p)
@@ -165,37 +165,7 @@ fn derive_filename(url: &reqwest::Url) -> String {
         name
     }
 }
-pub fn route(
-    p: &Value,
-    accelerator_port: Option<u16>,
-    proxy_running: bool,
-) -> Result<(&'static str, String), String> {
-    let mode = if let Some(value) = p.get("route") {
-        value.as_str().ok_or("下载线路无效")?
-    } else if let Some(value) = p.get("proxy") {
-        if value.as_bool().ok_or("proxy 必须是布尔值")? {
-            "proxy"
-        } else {
-            "direct"
-        }
-    } else {
-        "auto"
-    };
-    match mode {
-        "auto" => Ok((
-            "auto",
-            accelerator_port
-                .filter(|p| *p > 0)
-                .map(|p| format!("http://127.0.0.1:{p}"))
-                .unwrap_or_default(),
-        )),
-        "direct" => Ok(("direct", String::new())),
-        "proxy" if proxy_running => Ok(("proxy", "http://127.0.0.1:17890".into())),
-        "proxy" => Err("请先启动代理".into()),
-        _ => Err("下载线路应为 auto、direct 或 proxy".into()),
-    }
-}
-// 说明：(三个下载入口共用后台参数处理和线路决策)。
+// user:“修”+(三个下载入口共用后台参数处理和线路决策)。
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,7 +192,7 @@ mod tests {
     }
     #[test]
     fn download_headers_are_whitelisted_and_bounded() {
-        // 说明：(只认三个头，禁换行注入，超长整批拒绝)。
+        // user:“Cookie 只用于本次请求”+(只认三个头，禁换行注入，超长整批拒绝)。
         let ok = normalize(json!({
             "url":"https://example.com/a.zip",
             "headers":{"cookie":"session=ok","user-agent":"Sunday/1.0","Referer":"https://example.com/"}
@@ -239,33 +209,9 @@ mod tests {
         let lines = header_lines(&json!({"Cookie":"session=ok"}));
         assert_eq!(lines, vec!["Cookie: session=ok".to_string()]);
     }
-    #[test]
-    fn unified_download_route_obeys_explicit_choices_and_follows_acceleration() {
-        assert_eq!(
-            route(&json!({}), Some(49152), false).unwrap(),
-            ("auto", "http://127.0.0.1:49152".to_string())
-        );
-        assert_eq!(route(&json!({}), None, true).unwrap().1, "");
-        assert_eq!(
-            route(&json!({"route":"direct"}), Some(49152), true)
-                .unwrap()
-                .1,
-            ""
-        );
-        assert_eq!(
-            route(&json!({"proxy":false}), Some(49152), true).unwrap().1,
-            ""
-        );
-        assert_eq!(
-            route(&json!({"proxy":true}), Some(49152), true).unwrap().1,
-            "http://127.0.0.1:17890"
-        );
-        assert!(route(&json!({"route":"proxy"}), Some(49152), false).is_err());
-        assert!(route(&json!({"route":"invalid"}), None, false).is_err());
-    }
     #[tokio::test]
     async fn unified_download_status_and_list_share_metadata_and_recovery_state() {
-        // 说明：(同一任务快照在工具列表和页面状态中一致，且不暴露下载凭据)。
+        // user:“修”+(同一任务快照在工具列表和页面状态中一致，且不暴露下载凭据)。
         let dir = std::env::temp_dir().join(format!("unified-download-{}", uuid::Uuid::new_v4()));
         let mut controller = crate::state::Controller::new(dir.clone()).unwrap();
         controller.saved.downloads.push(json!({"gid":"test", "filename":"file.zip", "status":"waiting", "protected_request":"secret"}));

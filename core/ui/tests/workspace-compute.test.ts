@@ -9,7 +9,7 @@ import {
 import { areasOf, createWorkspace, normalizeWorkspace, type Area, type Rect, type SplitNode, type SurfaceRef, type WorkspaceModel } from '../src/workspace/model'
 import { splitArea } from '../src/workspace/ops'
 
-// 说明：
+// user:“任意树 × 任意视口 → 铺满 / 无重叠 / 每区 ≥ 下限 或 insufficient”+
 // (属性测试用固定种子的确定性 PRNG：引擎无随机，测试也不引入 Date/random)。
 
 const refs: SurfaceRef[] = [

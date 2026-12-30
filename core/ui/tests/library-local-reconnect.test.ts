@@ -36,7 +36,7 @@ it('shows one connection failure and retries the original search and locations',
   }
 })
 
-// 说明：(文件头栏、多选及本地增强筛选在同一入口工作。)
+// user:“把那些改动也全部处理了”+(文件头栏、多选及本地增强筛选在同一入口工作。)
 it('shares the host toolbar with advanced filters and keeps multi-select out of preview', async () => {
   const tools = document.createElement('div')
   document.body.appendChild(tools)

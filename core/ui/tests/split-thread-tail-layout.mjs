@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
-// 说明：(测量真实工作区和输入栏的边界)。
+// user:“分屏布局下，消息流尾部区域会低于输入框上沿，导致尾部消息被遮挡”+(测量真实工作区和输入栏的边界)。
 const entry = `
 import { createApp, h, ref } from 'vue'
 import WorkspaceShell from '/src/components/WorkspaceShell.vue'

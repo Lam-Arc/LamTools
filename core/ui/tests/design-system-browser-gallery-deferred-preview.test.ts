@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(真实浏览器验证延迟加载及直接搜索)。
+// user:“提高前端一致性与开发效率”+(真实浏览器验证延迟加载及直接搜索)。
 describe('gallery deferred previews browser', () => {
   it('loads a requested large specimen and searches another directly', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

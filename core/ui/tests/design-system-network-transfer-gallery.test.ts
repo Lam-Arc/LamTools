@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(下载页面只修改内存里的示例任务)。
+// user:“直接渲染项目真实组件…交互测试”+(下载页面只修改内存里的示例任务)。
 it('tests real download controls with isolated tasks', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })
@@ -26,7 +26,7 @@ it('tests real download controls with isolated tasks', async () => {
     await page.getByRole('button', { name: '1 MB/s', exact: true }).click()
     expect(await page.getByLabel('下载速度限制').innerText()).toContain('1 MB/s')
     expect(await page.locator('[data-local-network-action]').innerText()).toContain('1048576')
-    await page.getByRole('button', { name: /已完成/ }).click()
+    await page.getByRole('radio', { name: /已完成/ }).click()
     expect(await page.locator('[data-task="sample-complete"]').count()).toBe(1)
     expect(await row.count()).toBe(0)
     await page.getByLabel('下载链接').fill('https://example.test/sample.zip')

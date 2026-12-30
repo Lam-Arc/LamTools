@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <!-- 说明：先设计好引导流程然后再设计UI”+(先选服务，再显示所需字段，取密钥的入口与密钥输入放在一起。) -->
+    <!-- user:“你去重做“新人引导” 先设计好引导流程然后再设计UI”+(先选服务，再显示所需字段，取密钥的入口与密钥输入放在一起。) -->
     <div class="onboarding-overlay" :class="{ 'onboarding-overlay--first': firstRun }" :style="overlayStyle">
       <section
         ref="dialog"
@@ -14,15 +14,15 @@
         @keydown.esc.stop="!firstRun && skip()"
         @keydown.tab="trapDialogTab"
       >
-        <!-- 说明：(用入口图形和步骤轨道让两条路径一眼可辨。) -->
+        <!-- user:“左白色背景‘直接开始’，右黑色背景白色控件多步”+(用入口图形和步骤轨道让两条路径一眼可辨。) -->
         <div v-if="firstRun && !compactSetup" class="onboarding-direct">
           <span class="onboarding-wordmark">Sunday</span>
           <div class="onboarding-direct-content">
             <span class="onboarding-entry-icon" aria-hidden="true"><LogIn :size="56" :stroke-width="1.4" /></span>
             <h1><span lang="zh-Hans">直接开始</span><span class="onboarding-heading-en" lang="en">Start now</span></h1>
-            <!-- 说明：(按钮直接说明跳过配置，去掉重复的说明段落)。 -->
+            <!-- user:“稍后配置，直接开始”+(按钮直接说明跳过配置，去掉重复的说明段落)。 -->
             <div class="onboarding-language">
-              <!-- 说明：(非英文界面补上英文入口提示，不挤占下拉框宽度)。 -->
+              <!-- user:“这里，要再配一个英语”+(非英文界面补上英文入口提示，不挤占下拉框宽度)。 -->
               <span class="onboarding-language-label">
                 <Globe2 :size="15" aria-hidden="true" />
                 <span>{{ t("界面语言") }}<small v-if="uiLanguage !== 'en'" lang="en">Language</small></span>
@@ -41,11 +41,15 @@
             <button class="btn btn--primary" type="button" :disabled="saving || languageSaving" data-onboarding-direct @click="skip">
               {{ t("稍后配置，直接开始") }} <ArrowRight :size="17" aria-hidden="true" />
             </button>
+            <button v-if="voiceAvailable" type="button" class="btn btn--quiet onboarding-voice-entry"
+              data-onboarding-voice-entry :disabled="saving || languageSaving" @click="openVoice(false)">
+              <AudioLines :size="17" aria-hidden="true" />{{ t('语音设置') }}
+            </button>
           </div>
         </div>
-        <!-- 说明：(后续配置用完整宽度，保留圆形退出入口。) -->
+        <!-- user:“后续白屏缩小为一个‘快速开始’圆形按钮即可”+(后续配置用完整宽度，保留圆形退出入口。) -->
         <button
-          v-if="compactSetup"
+          v-if="compactSetup && !voiceOpen"
           class="btn btn--primary onboarding-quick-start"
           type="button"
           :disabled="saving"
@@ -56,14 +60,24 @@
         <div class="onboarding-setup">
           <div class="onboarding-setup-content">
             <ol v-if="firstRun" class="onboarding-steps" :aria-label="t('配置进度')">
-              <li :aria-current="!modelConfigured ? 'step' : undefined" :class="{ 'is-complete': modelConfigured }">
+              <li :aria-current="!modelConfigured && !voiceOpen ? 'step' : undefined" :class="{ 'is-complete': modelConfigured }">
                 <span><Check v-if="modelConfigured" :size="19" /><KeyRound v-else :size="19" /></span>{{ t("模型") }}
               </li>
-              <li :aria-current="modelConfigured ? 'step' : undefined">
+              <li :aria-current="modelConfigured && !voiceOpen ? 'step' : undefined">
                 <span><SlidersHorizontal :size="19" /></span>{{ t("偏好") }}
               </li>
+              <li v-if="voiceAvailable" :aria-current="voiceOpen ? 'step' : undefined">
+                <span><AudioLines :size="19" /></span>{{ t('语音') }}
+              </li>
             </ol>
-            <header class="onboarding-header" aria-live="polite">
+            <header v-if="voiceOpen" class="onboarding-header">
+              <span class="onboarding-icon" aria-hidden="true"><AudioLines :size="20" /></span>
+              <div>
+                <h2 ref="voiceHeading" tabindex="-1">{{ t('语音设置') }}</h2>
+                <p class="onboarding-hint">{{ t('下载语音模块，在本机听写和播报。也可以稍后在设置里下载。') }}</p>
+              </div>
+            </header>
+            <header v-else-if="!localOpen" class="onboarding-header" aria-live="polite">
               <span class="onboarding-icon" aria-hidden="true"><KeyRound :size="20" /></span>
               <div>
                 <h2 v-if="firstRun">
@@ -73,11 +87,22 @@
                 <h2 v-else>{{ t("配置聊天模型") }}</h2>
                 <p class="onboarding-hint">{{ modelConfigured
                   ? t("这些偏好适用于整个工作台，可随时在设置中调整。")
+                  : hasSplitNative() ? t("选择已有账号的服务，或在这台电脑上运行模型。")
                   : t("选择你已有账号的服务，或添加兼容 OpenAI 接口的服务。") }}</p>
               </div>
             </header>
 
-            <div v-if="readyLanding" class="onboarding-actions">
+            <!-- (首次使用可直接部署本地模型，再进入原有偏好设置。) -->
+            <template v-if="voiceOpen">
+              <OnboardingVoiceSetup />
+              <div class="onboarding-actions onboarding-voice-actions">
+                <button class="btn btn--quiet" type="button" @click="backFromVoice">{{ t('返回') }}</button>
+                <button class="btn btn--primary" type="button" data-onboarding-voice-finish @click="finishVoice">
+                  {{ t('开始使用') }} <ArrowRight :size="16" aria-hidden="true" />
+                </button>
+              </div>
+            </template>
+            <div v-else-if="readyLanding" class="onboarding-actions">
               <button
                 class="btn btn--primary"
                 type="button"
@@ -86,10 +111,13 @@
                 @click="setupStarted = true"
               >{{ t("继续配置") }} <ArrowRight :size="16" aria-hidden="true" /></button>
             </div>
+            <div v-else-if="!onPreferences && localOpen">
+              <DesktopLocalModels :first-run="firstRun" :save="saveLocal" @close="backToPresets" />
+            </div>
             <form v-else-if="!onPreferences" class="onboarding-form" @submit.prevent="submitProvider">
               <div class="field">
                 <span>{{ t("模型服务") }}</span>
-                <!-- 说明：(自定义服务和预设都在首行可见，切换回预设直接打开列表。) -->
+                <!-- user:“你自行优化吧”+(自定义服务和预设都在首行可见，切换回预设直接打开列表。) -->
                 <div class="onboarding-provider-choice" :class="{ 'onboarding-provider-choice--split': firstRun }">
                   <span v-if="firstRun && customService" class="onboarding-custom-service">
                     <Check :size="16" aria-hidden="true" />{{ t("自定义（兼容 OpenAI）") }}
@@ -127,6 +155,11 @@
                   ><Plus :size="15" aria-hidden="true" />{{ t("自定义服务") }}</button>
                 </div>
               </div>
+
+              <button
+                v-if="hasSplitNative()" class="btn btn--secondary" type="button" data-local-models
+                :disabled="saving || languageSaving" @click="setupStarted = true; localOpen = true"
+              ><Cpu :size="16" aria-hidden="true" />{{ t('本地模型') }}</button>
 
               <div v-if="editableService" class="onboarding-service-fields" :class="{ 'onboarding-service-fields--compact': customService && firstRun }">
                 <label class="field">{{ t("服务名称") }}
@@ -178,7 +211,7 @@
               </div>
             </form>
             <form v-else class="onboarding-form" data-onboarding-preferences @submit.prevent="finishPreferences">
-              <!-- 说明：(第二步调整代理和工作台的全局偏好。) -->
+              <!-- user:“不是针对第一个对话的设置”+(第二步调整代理和工作台的全局偏好。) -->
               <p v-if="preferencesLoading" class="onboarding-hint" role="status">{{ t("加载中…") }}</p>
               <template v-else-if="preferences">
                 <div class="field">
@@ -205,7 +238,7 @@
               <div class="onboarding-actions">
                 <button v-if="!preferences && preferenceError" class="btn btn--secondary" type="button" @click="readPreferences">{{ t("重试") }}</button>
                 <button v-else class="btn btn--primary" type="submit" :disabled="saving || !preferences">
-                  {{ saving ? t("保存中…") : t("完成配置") }} <ArrowRight :size="16" aria-hidden="true" />
+                  {{ saving ? t("保存中…") : (voiceAvailable ? t("下一步：语音") : t("完成配置")) }} <ArrowRight :size="16" aria-hidden="true" />
                 </button>
               </div>
             </form>
@@ -218,7 +251,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowRight, Check, ChevronDown, Globe2, KeyRound, LogIn, Plus, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowRight, AudioLines, Check, ChevronDown, Cpu, Globe2, KeyRound, LogIn, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import '@/styles/sunday-controls.css'
 import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 import { isUiLanguage, t, UI_LANGUAGES, uiLanguage, type UiLanguage } from '@/i18n/index.ts'
@@ -226,6 +259,9 @@ import { CORE_PERMISSION_PRESET_DESCRIPTIONS, CORE_PERMISSION_PRESET_LABELS, nor
 import { inferKnownModel, inferredModelExtra, presetWithDefaultModel, PROVIDER_PRESETS } from '@/data/provider-presets.ts'
 import { themeToCSSVars, type ThemeData } from '@/helpers/theme.ts'
 import { openExternalUrl } from '@/helpers/openUrl.ts'
+import DesktopLocalModels from '@/components/DesktopLocalModels.vue'
+import OnboardingVoiceSetup from '@/components/OnboardingVoiceSetup.vue'
+import { hasSplitNative } from '@/split/native'
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import type { FirstRunAgentPreferences } from '@/firstRun/agentPreferences.ts'
@@ -260,8 +296,16 @@ const apiKey = ref('')
 const saving = ref(false)
 const error = ref('')
 const modelSaved = ref(false)
+const localOpen = ref(false)
 const setupStarted = ref(false)
-const compactSetup = computed(() => props.firstRun && setupStarted.value)
+const voiceOpen = ref(false)
+const voiceHeading = ref<HTMLElement>()
+const voiceAvailable = computed(() => props.firstRun && hasSplitNative()
+  && typeof navigator !== 'undefined' && (/^Win/i.test(navigator.platform) || /Windows/i.test(navigator.userAgent))
+  && !/Android/i.test(navigator.userAgent))
+let voiceAfterPreferences = false
+let voiceOpener: HTMLElement | null = null
+const compactSetup = computed(() => props.firstRun && (setupStarted.value || voiceOpen.value))
 const modelConfigured = computed(() => props.firstRun && (modelSaved.value || props.modelReady))
 const readyLanding = computed(() => modelConfigured.value && !compactSetup.value)
 const onPreferences = computed(() => modelConfigured.value && compactSetup.value)
@@ -285,9 +329,9 @@ const presetOptions = computed(() => [
   ...providerBrowseOptions(PROVIDER_PRESETS),
 ])
 const selectedPreset = computed(() => PROVIDER_PRESETS.find(preset => preset.id === presetId.value))
-// 说明：(首屏可搜全部型号，没有精选时让用户主动选择。)
+// user:“优选一些模型启用，其他默认不启用”+(首屏可搜全部型号，没有精选时让用户主动选择。)
 const presetModelOptions = computed(() => providerModelOptions(selectedPreset.value))
-// 说明：(先选服务，只有自定义服务才需要填写模型 ID。)
+// user:“开局的引导体验极差且有bug”+(先选服务，只有自定义服务才需要填写模型 ID。)
 const customService = computed(() => presetId.value === 'custom')
 const editableService = computed(() => customService.value || selectedPreset.value?.baseUrlEditable
   || hasProviderUrlPlaceholder(selectedPreset.value?.baseUrl || ''))
@@ -328,7 +372,7 @@ async function returnToPresets() {
   trigger?.click()
 }
 
-// 说明：(不改表单就重试同一笔保存，改变内容后才生成新编号。)
+// user:“该修就修”+(不改表单就重试同一笔保存，改变内容后才生成新编号。)
 watch([presetId, presetModelId, providerName, providerBaseUrl, customModelId, apiKey, deploymentName, tenantValue, customApiType], () => {
   requestId = undefined
   error.value = ''
@@ -351,7 +395,7 @@ async function submitProvider() {
       preset.tenantField ? tenantValue.value : undefined,
     )
   } else {
-    // 说明：(按模型 ID 预填参数，原样保存用户输入的 ID。)
+    // user:“最好别看命名，去看 iD”+(按模型 ID 预填参数，原样保存用户输入的 ID。)
     const known = inferKnownModel(customModelId.value, providerBaseUrl.value)
     const manualProfile = explicitManualProfile(customApiType.value)
     if (manualProfile) payload.extra = manualProfileDefaults(customApiType.value, providerBaseUrl.value)
@@ -376,15 +420,33 @@ async function submitProvider() {
   saving.value = true
   try {
     await props.save(payload)
-    if (props.firstRun) {
-      modelSaved.value = true
-      apiKey.value = ''
-    } else emit('finish')
+    modelConnected()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
     saving.value = false
   }
+}
+
+function modelConnected() {
+  localOpen.value = false
+  if (props.firstRun) {
+    modelSaved.value = true
+    apiKey.value = ''
+  } else emit('finish')
+}
+
+async function saveLocal(payload: CoreSettingsProviderPayload & { onboarding_request_id?: string }) {
+  saving.value = true
+  try {
+    await props.save(payload)
+    modelConnected()
+  } finally { saving.value = false }
+}
+
+function backToPresets() {
+  localOpen.value = false
+  void nextTick(() => dialog.value?.querySelector<HTMLElement>('[data-local-models]')?.focus())
 }
 
 async function selectLanguage(value: string) {
@@ -407,7 +469,7 @@ async function readPreferences() {
   try {
     initialPreferences = props.loadPreferences
       ? await props.loadPreferences()
-      : { permissionPreset: 'ask', instructions: '', memoryEnabled: true }
+      : { permissionPreset: 'auto', instructions: '', memoryEnabled: true }
     preferences.value = { ...initialPreferences }
   } catch (cause) {
     preferenceError.value = cause instanceof Error ? cause.message : String(cause)
@@ -424,7 +486,8 @@ async function finishPreferences() {
   preferenceError.value = ''
   try {
     await props.savePreferences?.({ ...preferences.value }, initialPreferences)
-    emit('finish')
+    if (voiceAvailable.value) await openVoice(true)
+    else emit('finish')
   } catch (cause) {
     preferenceError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -433,6 +496,27 @@ async function finishPreferences() {
 }
 
 watch(onPreferences, (shown) => { if (shown) void readPreferences() }, { immediate: true })
+
+async function openVoice(afterPreferences: boolean) {
+  voiceAfterPreferences = afterPreferences
+  voiceOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  voiceOpen.value = true
+  await nextTick()
+  voiceHeading.value?.focus()
+}
+
+async function backFromVoice() {
+  voiceOpen.value = false
+  await nextTick()
+  if (voiceOpener?.isConnected) voiceOpener.focus()
+  else dialog.value?.querySelector<HTMLElement>(voiceAfterPreferences
+    ? '[data-onboarding-preferences] button[type=submit]' : '[data-onboarding-voice-entry]')?.focus()
+}
+
+function finishVoice() {
+  if (voiceAfterPreferences) emit('finish')
+  else skip()
+}
 
 function skip() {
   if (!saving.value) emit('skip')
@@ -468,6 +552,7 @@ onBeforeUnmount(() => {
   padding: var(--space-6);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--theme-main-text);
   box-shadow: var(--shadow-lg);
@@ -493,6 +578,7 @@ onBeforeUnmount(() => {
   width: var(--interaction-height-lg);
   height: var(--interaction-height-lg);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-solid);
   color: var(--theme-control-text);
 }
@@ -518,6 +604,7 @@ onBeforeUnmount(() => {
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   outline: none;
@@ -539,7 +626,7 @@ onBeforeUnmount(() => {
 }
 .onboarding-error { margin: 0; color: var(--red); font-size: 13px; overflow-wrap: anywhere; }
 
-/* 说明：(左单一入口，右用图标节点和白色控件表达配置路径。) */
+/* user:“假设完全没有文字/仅大字/少量小字的情况下，能不能大概猜到要干什么”+(左单一入口，右用图标节点和白色控件表达配置路径。) */
 .onboarding-overlay--first {
   padding: 0;
   background: #101010;
@@ -607,7 +694,7 @@ onBeforeUnmount(() => {
 
 .onboarding-direct-content {
   align-self: safe center;
-  /* 说明：(入口图形、标题和按钮围绕白栏自身的中心对齐。) */
+  /* user:“有没有都挤在一边或者挤在某一块儿”+(入口图形、标题和按钮围绕白栏自身的中心对齐。) */
   justify-self: center;
   width: min(100%, 296px);
   padding-block: calc(var(--space-6) + var(--space-4)) var(--space-3);
@@ -622,6 +709,7 @@ onBeforeUnmount(() => {
   margin: 0 auto var(--space-6);
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: var(--radius-xl);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .onboarding-direct h1 {
@@ -658,14 +746,15 @@ onBeforeUnmount(() => {
   gap: var(--space-3);
   padding-inline: var(--space-4);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-weight: 680;
 }
 
 .onboarding-card--first .onboarding-setup {
   display: grid;
   align-items: start;
-  /* 说明：(字段增减和切换步骤时，步骤轨道与标题留在同一条水平线上。) */
-  /* 说明：(满宽按钮增重后，两步共用稍抬高的起点。) */
+  /* user:“每一页都要按照这种方式处理一下”+(字段增减和切换步骤时，步骤轨道与标题留在同一条水平线上。) */
+  /* user:“还是要模糊化然后光学对齐”+(满宽按钮增重后，两步共用稍抬高的起点。) */
   padding-block-start: clamp(var(--space-6), 21vh, 224px);
   padding-block-end: var(--space-5);
   background: var(--onboarding-black);
@@ -695,11 +784,16 @@ onBeforeUnmount(() => {
   gap: var(--space-1);
   padding: 0 var(--space-1);
   border-radius: 50%;
+  corner-shape: round;
   font-size: 11px;
   line-height: 1.15;
   white-space: normal;
 }
 .onboarding-quick-start svg { flex: none; }
+.onboarding-voice-entry.btn { margin-top:var(--space-2); justify-content:center; }
+.onboarding-voice-actions { margin-top:var(--space-4); }
+.onboarding-header h2[tabindex="-1"]:focus { outline:none; }
+.onboarding-voice-actions [data-onboarding-voice-finish] { margin-inline-start:auto; }
 .onboarding-card--first .onboarding-icon { display: none; }
 .onboarding-card--first .onboarding-header h2 { font-size: clamp(26px, 3.8vw, 46px); line-height: 1.1; letter-spacing: -.045em; }
 .onboarding-card--first .onboarding-hint { margin-top: var(--space-3); }
@@ -722,17 +816,25 @@ onBeforeUnmount(() => {
   min-height: var(--interaction-height-lg);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 @container (min-width: 360px) {
-  /* 说明：(两项短字段并排，地址和验证按钮保持同一整行宽度。) */
+  /* user:“你自行优化吧”+(两项短字段并排，地址和验证按钮保持同一整行宽度。) */
   .onboarding-service-fields--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-3); }
   .onboarding-service-fields--compact .onboarding-service-address { grid-column: 1 / -1; }
 }
-.onboarding-card--first .onboarding-form :is(input, textarea) {
+/* Match layout.css's text-field selector specificity; first-run fields use
+   a fixed white surface regardless of the app theme. */
+.onboarding-card--first .onboarding-form :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]), textarea) {
   min-height: var(--interaction-height-lg);
   padding-inline: var(--space-3);
   background: var(--onboarding-white);
   color: var(--onboarding-black);
+  caret-color: currentColor;
+}
+.onboarding-card--first .onboarding-form :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]), textarea)::placeholder {
+  color: #626262;
+  opacity: 1;
 }
 .onboarding-card--first :deep(.ui-select-trigger) {
   min-height: var(--interaction-height-lg);
@@ -740,7 +842,7 @@ onBeforeUnmount(() => {
   color: var(--onboarding-black);
 }
 .onboarding-card--first .onboarding-actions .btn {
-  /* 说明：(底部按钮和上方表单共享两条对齐边。) */
+  /* user:“右下按钮铺满整行，不然不对称”+(底部按钮和上方表单共享两条对齐边。) */
   position: relative;
   width: 100%;
   padding-inline: var(--space-6);
@@ -779,6 +881,7 @@ onBeforeUnmount(() => {
   height: var(--interaction-height-lg);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .onboarding-steps li[aria-current],
@@ -801,7 +904,8 @@ onBeforeUnmount(() => {
     overflow-y: auto;
   }
   .onboarding-card--first:not(.onboarding-card--compact) > div { overflow: visible; }
-  .onboarding-card--first .onboarding-setup { padding-block-start: var(--space-6); }
+  /* (进入本地模型后留出快速开始入口高度，避免窄窗口遮住步骤。) */
+  .onboarding-card--first:not(.onboarding-card--compact) .onboarding-setup { padding-block-start: var(--space-6); }
   .onboarding-direct-content { padding-block: var(--space-6) 0; }
   .onboarding-entry-icon { width: 60px; height: 60px; margin-bottom: var(--space-3); }
   .onboarding-entry-icon svg { width: 36px; height: 36px; }

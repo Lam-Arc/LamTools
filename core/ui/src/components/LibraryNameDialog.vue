@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：(记忆与方案的命名表单共用结构，保留输入、忙碌和错误状态)。 -->
+  <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(记忆与方案的命名表单共用结构，保留输入、忙碌和错误状态)。 -->
   <div ref="backdropEl" class="dialog-dimmer" @click.self="onBackdropClick">
     <div ref="dialogEl" v-bind="$attrs" class="dialog-card" role="dialog" aria-modal="true" :aria-label="title" @keydown.tab="trapDialogTab" @keydown.esc.prevent.stop="$emit('cancel')">
       <div class="dialog-body">
@@ -9,7 +9,7 @@
           <input ref="inputEl" v-bind="inputAttrs" type="text" :value="modelValue" :placeholder="placeholder" @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="submit" />
         </label>
         <slot name="extra" />
-        <!-- 说明：(命名错误用图标和文本共同标识)。 -->
+        <!-- user:“选中、禁用、错误等状态是否仍能辨认”+(命名错误用图标和文本共同标识)。 -->
         <p v-if="error" class="dialog-error" role="alert"><CircleAlert :size="15" aria-hidden="true" /><span>{{ error }}</span></p>
       </div>
       <div class="dialog-actions">
@@ -32,11 +32,11 @@ const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: []; can
 const inputEl = ref<HTMLInputElement | null>(null)
 const backdropEl = ref<HTMLElement | null>(null)
 const dialogEl = ref<HTMLElement | null>(null)
-// 说明：(只在完整点击遮罩时关闭，卡内拖到遮罩不丢失编辑内容)。
+// user:“确保视觉、功能和交互不退化”+(只在完整点击遮罩时关闭，卡内拖到遮罩不丢失编辑内容)。
 useOutsidePointerDismiss({ overlay: backdropEl, card: dialogEl, onDismiss: () => emit('cancel') })
 function onBackdropClick(event: MouseEvent) { if (event.detail === 0) emit('cancel') }
-// 说明：(打开表单时聚焦名称输入，忙碌或空值时不能重复提交)。
-// 说明：(从任意对话框操作键按 Escape 可关闭，关闭后回到打开位置)。
+// user:“确保视觉、功能和交互不退化”+(打开表单时聚焦名称输入，忙碌或空值时不能重复提交)。
+// user:“确保视觉、功能和交互不退化”+(从任意对话框操作键按 Escape 可关闭，关闭后回到打开位置)。
 let previousFocus: HTMLElement | null = null
 onMounted(() => {
   previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null

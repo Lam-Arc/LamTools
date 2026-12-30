@@ -16,7 +16,8 @@ from lamtools_core.tool.permission import ASK_USER, AUTO_ALLOW
 OperationExecutor = Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[Any]]
 
 
-# 说明：(模型侧三种收口动作都收敛到 goal.update 的两个状态上)。
+# user:“如果这个 Agent 遇到什么极重大的问题必须停下来，那就标记成阻塞”
+# +(模型侧三种收口动作都收敛到 goal.update 的两个状态上)。
 _GOAL_ACTION_STATUS: dict[str, dict[str, str]] = {
     "complete": {"status": "archived", "status_reason": "completed by agent request"},
     "block": {"status": "blocked", "status_reason": "blocked by agent request"},
@@ -29,7 +30,8 @@ def durable_tool_specs(*, goal: bool, arrange: bool) -> list[ToolSpec]:
     if goal:
         specs.append(ToolSpec(
             name="goal",
-            # 说明：(先讲它是什么闸门，再讲三种收口方式，最后讲什么时候别用)。
+            # user:“任何一个人看见这个工具描述，能够在 5 秒内看懂并理解这是个什么、怎么操作”
+            # +(先讲它是什么闸门，再讲三种收口方式，最后讲什么时候别用)。
             description=(
                 "目标是一道防偷懒闸门：事情没完成，回合结束会被推回下一回合。"
                 "调用时机：用户要你完成一件需要多步、能自己判断做完没有的事，或要求你持续做到完成为止时，create 一个。\n"
@@ -133,7 +135,8 @@ def durable_tool_handlers(
         elif action in {"get", "complete", "block", "cancel"}:
             goal_id = str(args.get("goal_id") or "").strip()
             if not goal_id:
-                # 说明：(模型通常不知道目标 id，让它不必先 list 再猜；一个会话同时只有一个在跑的目标)。
+                # user:“complete/block/cancel 省略时作用于本会话当前目标”
+                # +(模型通常不知道目标 id，让它不必先 list 再猜；一个会话同时只有一个在跑的目标)。
                 goal_id, lookup_error = await _current_goal_id(
                     execute_operation, session_id, call
                 )
@@ -313,7 +316,7 @@ async def _current_goal_id(
 def _operation_metadata(call: ToolCall) -> dict[str, Any]:
     return {
         "source": "agent_tool",
-        # 说明：(操作层要靠它判断目标是否属于本会话，避免误改别人的目标)。
+        # user:“边界情况”+(操作层要靠它判断目标是否属于本会话，避免误改别人的目标)。
         "session_id": _session_id(call),
         "run_id": str(call.metadata.get("_runtime_run_id") or ""),
         "tool_call_id": call.id,

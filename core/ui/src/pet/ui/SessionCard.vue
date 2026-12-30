@@ -2,8 +2,8 @@
 /**
  * Ping 会话卡片：一个会话一张卡，行为与主内容区同源。
  *
- * 说明：
- * 说明：
+ * user:“它出来的那个对话卡片里面有没有复用我们主内容区的样式和行为？不应该自己新建一套”
+ * user:“全部都不要新建，样式待会单独说明，现在先去给其他的对齐”
  * +(检查结论：此前卡片里手写了审批映射、裸 textarea 输入区和 MessageView 简化装配，
  *   与主界面已经分叉。本轮全部替换为主界面同款实现——ChatThread 渲染消息
  *   （消息操作/过程展开/锁定集合同源）、ComposerBar + InlineFileComposer +
@@ -26,11 +26,11 @@ import { t } from '@/i18n/index.ts'
 import type { CoreInputItem, CoreMessage, CoreMessageEditRequest } from '@/types.ts'
 import type { CardState, PingRuntime } from '../ping/usePingRuntime.ts'
 
-// 说明：(输入参数组与主界面同一套控件：模型/思考/模式/权限，
+// user:“输入框缺东西”+(输入参数组与主界面同一套控件：模型/思考/模式/权限，
 // 由宿主提供共享的执行控制状态，卡片只负责放进 composer 的 tools 位。)
 type ExecutionControls = CoreExecutionControlsState<CoreExecutionModelSource, CoreExecutionProviderSource>
 
-// 说明：
+// user:"ping 环跟桌宠应当是解耦的，它们是两个独立的功能"+
 // (Ping 会话卡片只依赖 Ping 运行时（ping/），不引用桌宠运行时与宠物实例。)
 const props = defineProps<{
   ping: PingRuntime
@@ -41,7 +41,7 @@ const props = defineProps<{
   execution?: ExecutionControls | null
 }>()
 
-// 说明：(桌宠卡片也是选运行模式的
+// user:“把智能模式隐藏掉，从下个版本开始，仅聊天和工作模式”+(桌宠卡片也是选运行模式的
 // 地方，两个选项统一叫聊天/工作；旧名 consider/execute 仍能被归一，只是不再作为标签出现)。
 const modeOptions = computed(() => [
   { value: 'chat', get label() { return t('聊天') } },
@@ -60,7 +60,7 @@ const hasMoreHistory = computed(() => channel.value?.hasMoreHistory().value || f
 const draft = ref(props.card.draft)
 const sending = ref(false)
 const error = ref('')
-// 说明：(回退使用共享确认框，并在确认时再次检查会话状态)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(回退使用共享确认框，并在确认时再次检查会话状态)。
 const rollbackTarget = ref<{ turnId: string; sessionId: string } | null>(null)
 const rollbackBusy = ref(false)
 const scroller = ref<HTMLElement | null>(null)
@@ -139,7 +139,7 @@ async function send(): Promise<void> {
     const client = props.ping.client.value
     if (!client) throw new Error('会话通道未就绪')
     const items = attachments.map(upload => client.attachmentInput(upload))
-    // 说明：(与主界面同一套输入参数组：模型/思考/模式/权限随发送提交)
+    // user:“输入框缺东西”+(与主界面同一套输入参数组：模型/思考/模式/权限随发送提交)
     const result = await node.send(text, items, props.execution?.turnOptions() || {})
     draft.value = ''
     props.card.pendingAttachments = []
@@ -242,7 +242,7 @@ async function onEdit(payload: CoreMessageEditRequest): Promise<void> {
       return
     }
     try {
-      // 说明：(卡片附件和正文随原子替换发送，失败时保留原历史)。
+      // user:“全修”+(卡片附件和正文随原子替换发送，失败时保留原历史)。
       const items: CoreInputItem[] = (payload.attachments || []).map(attachment => ({
         type: 'attachment',
         attachment_id: attachment.id,
@@ -265,7 +265,7 @@ function scaleFactor(): number {
 }
 
 function startDrag(event: PointerEvent): void {
-  // 说明：(独立窗口模式拖标题栏就是拖窗口本身)
+  // user:“卡片即窗口，把 ping 和桌宠拆分开”+(独立窗口模式拖标题栏就是拖窗口本身)
   if (props.standalone) {
     void (async () => {
       try {
@@ -391,7 +391,7 @@ function endDrag(): void {
           @keydown="onEditorKeydown"
         />
       </template>
-      <!-- 说明：(输入参数组：附件入口、模式/权限、模型/思考，与主界面同款控件) -->
+      <!-- user:“输入框缺东西”+(输入参数组：附件入口、模式/权限、模型/思考，与主界面同款控件) -->
       <template v-if="execution" #tools>
         <CoreExecutionControls
           :model-value="execution.selectedModelId.value"
@@ -429,7 +429,7 @@ function endDrag(): void {
 
 <style scoped>
 .pet-card {
-  /* 说明：“复刻这个词用得不好，应该叫做复用”+(卡片窗口的聊天面板
+  /* user:“先原状复刻”+“复刻这个词用得不好，应该叫做复用”+(卡片窗口的聊天面板
      原样复用主界面主内容面板的样式来源：主区域底色/图片层/毛玻璃滤镜/边框/
      文字色全部读主题算好的变量，不另立一套。) */
   position: relative;
@@ -438,6 +438,7 @@ function endDrag(): void {
   width: 380px;
   max-height: 460px;
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
   background: var(--theme-main-background);
   background-image: var(--theme-main-image, none);
@@ -455,7 +456,7 @@ function endDrag(): void {
 
 /* 卡片即窗口：铺满整个窗口。外轮廓不再由页面画圆角，
    交给 Windows 给窗口的默认圆角（与 Sunday 主窗口一致）。
-   说明：*/
+   user:“里面的样式不需要带圆角，用窗口系统自带的圆角就行” */
 .pet-card--window {
   width: 100%;
   height: 100%;
@@ -463,7 +464,7 @@ function endDrag(): void {
   border-radius: 0;
 }
 
-/* 说明：(嵌入式输入栏的几何由托管方负责：沿用辅助对话
+/* user:“输入框的位置没对上”+(嵌入式输入栏的几何由托管方负责：沿用辅助对话
    托管 ComposerBar 的同一套规则——宽度交给容器、四周留出与消息区一致的外边距，
    输入卡不再贴住卡片边缘与圆角。) */
 .pet-card > .pet-card__composer {
@@ -488,7 +489,7 @@ function endDrag(): void {
   cursor: grabbing;
 }
 
-/* 说明：
+/* user:“我红框标的这一块，你把它改成标签页，并且把它的高度缩矮一点”+
    (标题区改成与分屏标签同款的小标签：选中底色、圆角、12px 字号；整条标题栏
    上下内边距收窄，高度随之变矮。) */
 .pet-card__tab {
@@ -499,6 +500,7 @@ function endDrag(): void {
   max-width: min(72%, 240px);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) var(--alpha-active), transparent);
   color: var(--text);
 }
@@ -508,6 +510,7 @@ function endDrag(): void {
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 35%, transparent);
 }
 
@@ -524,7 +527,7 @@ function endDrag(): void {
   font-weight: 600;
 }
 
-/* 说明：(右侧状态文字换成钉子图标；独立窗口
+/* user:“那个空闲也不用有了，改成一个钉子”+(右侧状态文字换成钉子图标；独立窗口
    本身就是固定卡片，用静态钉子表示。) */
 .pet-card__actions {
   margin-left: auto;
@@ -541,6 +544,7 @@ function endDrag(): void {
   cursor: pointer;
   padding: var(--space-1);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .pet-card__action:hover {
@@ -580,6 +584,7 @@ function endDrag(): void {
   gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
   font-size: var(--type-xs);
 }

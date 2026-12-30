@@ -1,6 +1,7 @@
 """Session-scoped composer input parameter group.
 
-说明：(每个会话记住自己的模式、权限、模型与思考档位；回合运行中改模式/权限/思考要在下一步生效，
+user:“架构调整，输入框的信息作为‘输入参数组’按会话持久化保存包括模式权限模型思考以及输入信息”
++(每个会话记住自己的模式、权限、模型与思考档位；回合运行中改模式/权限/思考要在下一步生效，
 模型仍按回合生效。这里只负责这组参数的规范化、读写与叠加，不持有任何运行时状态。)
 
 The block lives at the top level of session metadata instead of inside
@@ -23,7 +24,7 @@ from .runtime_permissions import (
 
 COMPOSER_STATE_KEY = "composer_state"
 
-# 说明：(三种运行模式；
+# user:“将现有的consider，excute迭代为 super Agent、chat、work”+(三种运行模式；
 # 旧名字仍然接受，统一归一到新名字，避免旧会话与旧配置读不出来)。
 COMPOSER_ACTIVE_MODES: tuple[str, ...] = ("chat", "work", "auto")
 DEFAULT_COMPOSER_ACTIVE_MODE = "work"
@@ -35,7 +36,7 @@ LEGACY_COMPOSER_ACTIVE_MODES: dict[str, str] = {
 
 # Keys a live run may apply at its next step.  ``model_id`` is intentionally
 # absent: the product keeps the model bound to the current turn.
-# 说明：(运行模式不在可热改的键里：建会话时定下，
+# user:“新建会话时选择好，就不可变动了”+(运行模式不在可热改的键里：建会话时定下，
 # 之后连正在跑的这一轮也不能改)。
 LIVE_COMPOSER_KEYS: tuple[str, ...] = (
     "reasoning_level",
@@ -136,7 +137,7 @@ def composer_state_from_metadata(metadata: object) -> dict[str, Any]:
 def stored_composer_active_mode(metadata: object) -> str | None:
     """Return the mode this session already fixed, or ``None`` if it never chose one.
 
-    说明：(只认显式存下来的模式：没有这一项说明会话还没
+    user:“新建会话时选择好，就不可变动了”+(只认显式存下来的模式：没有这一项说明会话还没
     定过模式，可以写入；有这一项就是终态，后续请求只能与它一致。)
     """
     raw_metadata = dict(metadata) if isinstance(metadata, Mapping) else {}
@@ -158,7 +159,7 @@ def with_composer_state(
     """Persist input settings without copying the canonical session permission into them."""
     result = dict(metadata) if isinstance(metadata, Mapping) else {}
     normalized = normalize_composer_state(state, fallback=composer_state_from_metadata(result))
-    # 说明：(模式只由第一条消息写入：没人显式给模式时
+    # user:“发送第一条消息时，定下该会话模式”+(模式只由第一条消息写入：没人显式给模式时
     # 就不把默认值存进会话，否则输入框随便动一下都会把模式提前锁成 work)。
     had_mode = _has_explicit_active_mode(state) or _has_explicit_active_mode(
         result.get(COMPOSER_STATE_KEY)

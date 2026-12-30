@@ -1,5 +1,6 @@
-/* 说明：(独立石墨色界面，以常用操作和真实数据为中心)。 */
-/* 说明：(插件页面接管主区时隐藏宿主标题条/工具栏与内边距)。 */
+@import "./redesign.css";
+/* user:“高级、简洁、现代…可交互式…不需要太专业”+(独立石墨色界面，以常用操作和真实数据为中心)。 */
+/* user:“能不能让自绘样式铺满整页？”+(插件页面接管主区时隐藏宿主标题条/工具栏与内边距)。 */
 .workspace-main.nx-plugin-full {
   padding: 0 !important;
 }
@@ -39,7 +40,7 @@
   min-height: 0 !important;
 }
 .nx-app {
-  /* 说明：(页面与宿主同文档，直接继承主题变量；没有变量时退回石墨绿)。
+  /* user:“把这个颜色跟 Sunday 本身主题内的那些颜色来接壤”+(页面与宿主同文档，直接继承主题变量；没有变量时退回石墨绿)。
      宿主主题色通过 --theme-main-* / --theme-main-border / --green / --font-* 暴露，
      插件不再自带一套互不相干的色板。 */
   --nx-bg: var(--theme-main-background, #111416);
@@ -162,6 +163,7 @@
   min-height: 53px;
   border: 0;
   border-radius: 11px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--nx-muted);
   transition:
@@ -187,6 +189,7 @@
   left: 0;
   width: 2px;
   border-radius: 2px;
+  corner-shape: round;
   background: var(--nx-accent);
 }
 .nx-nav-divider {
@@ -210,6 +213,7 @@
   display: inline-block;
   background: var(--nx-accent);
   border-radius: 50%;
+  corner-shape: round;
   flex: 0 0 auto;
 }
 .nx-live-dot.is-offline {
@@ -304,6 +308,7 @@
   overflow: hidden;
   border: 1px solid var(--nx-line);
   border-radius: 16px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--nx-panel);
 }
 .nx-stat {
@@ -348,6 +353,7 @@
   padding: 20px;
   border: 1px solid var(--nx-line);
   border-radius: 18px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--nx-panel);
   transition: border-color 0.18s ease;
 }
@@ -367,6 +373,7 @@
   height: 38px;
   flex: 0 0 38px;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--nx-input);
   color: var(--nx-muted);
 }
@@ -377,6 +384,7 @@
   height: 38px;
   flex: 0 0 38px;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--nx-accent) 12%, transparent);
   color: var(--nx-accent);
 }
@@ -400,6 +408,7 @@
   padding: 3px 8px;
   border: 1px solid var(--nx-line);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--nx-muted);
   font-size: 10px;
   white-space: nowrap;
@@ -461,12 +470,13 @@
   min-width: 0;
   min-height: 38px;
 }
-.nx-home-download > /* 说明：(颜色、状态与按压复用共享按钮；网络页只保留紧凑尺寸)。 */
+.nx-home-download > /* user:“通过参数、变体和组合保留必要差异”+(颜色、状态与按压复用共享按钮；网络页只保留紧凑尺寸)。 */
 .nx-button {
   gap: 7px;
   min-height: 34px;
   padding: 7px 12px;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   font-weight: 550;
   line-height: 1.4;
@@ -495,6 +505,7 @@
   margin: 0 30px 18px;
   padding: 10px 12px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--nx-accent) 9%, var(--nx-panel));
   color: var(--nx-text);
   font-size: 12px;
@@ -528,6 +539,7 @@
   height: 52px;
   flex: 0 0 52px;
   border-radius: 16px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--nx-accent) 10%, var(--nx-panel));
   color: var(--nx-muted);
 }
@@ -556,6 +568,7 @@
   padding: 2px 7px;
   border: 1px solid var(--nx-line);
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 10px;
   color: var(--nx-muted);
   font-weight: 450;
@@ -597,6 +610,7 @@
   padding: 6px 12px;
   border: 1px solid var(--nx-line);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--nx-muted);
   font-size: 11px;
@@ -642,6 +656,7 @@
   padding: 13px 8px;
   border: 0;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--nx-text);
   text-align: left;
@@ -660,6 +675,7 @@
   flex: 0 0 16px;
   border: 1px solid var(--nx-line);
   border-radius: 50%;
+  corner-shape: round;
   color: var(--nx-accent-ink);
 }
 .nx-line-row.is-selected .nx-line-radio {
@@ -674,7 +690,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 说明：(分组行旁边标出它当前真正走的节点，长名字省略，不挤掉延迟列)。 */
+/* user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(分组行旁边标出它当前真正走的节点，长名字省略，不挤掉延迟列)。 */
 .nx-line-exit {
   max-width: 34%;
   flex: 0 1 auto;
@@ -689,12 +705,14 @@
   flex: 0 0 120px;
   overflow: hidden;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--nx-line);
 }
 .nx-line-meter i {
   display: block;
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--nx-accent);
   transition: width 0.3s ease;
 }
@@ -734,6 +752,7 @@
   display: flex;
   align-items: center;
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   min-width: 0;
 }
 .nx-node:hover {
@@ -753,6 +772,7 @@
   text-align: left;
   border: 0;
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--nx-text);
 }
@@ -779,6 +799,7 @@
   place-items: center;
   border: 1px solid #4d5a52;
   border-radius: 50%;
+  corner-shape: round;
   flex-shrink: 0;
 }
 .is-selected .nx-radio-mark {
@@ -928,6 +949,7 @@
   padding: 10px 8px;
   background: transparent;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--nx-muted);
   text-align: left;
   min-width: 0;
@@ -960,6 +982,7 @@
   height: 13px;
   border: 1px solid #5c6c61;
   border-radius: 50%;
+  corner-shape: round;
   flex-shrink: 0;
 }
 .nx-mode[aria-checked="true"] .nx-mode-dot {
@@ -1017,6 +1040,7 @@
   padding: 9px 12px;
   border: 1px solid var(--nx-line);
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--nx-input);
   color: var(--nx-text);
   font-size: 12px;
@@ -1037,7 +1061,7 @@
   gap: 10px;
   min-width: 0;
 }
-/* 说明：(共享下拉在网络插件表单内保留原有弹性宽度)。 */
+/* user:“通过参数、变体和组合保留必要差异”+(共享下拉在网络插件表单内保留原有弹性宽度)。 */
 .nx-inline-form > .nx-shared-select { flex: 1; min-width: 0; }
 .nx-inline-form > .nx-input {
   flex: 1;
@@ -1087,7 +1111,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
-/* 说明：(共享下拉的字段容器沿用原表单布局)。 */
+/* user:“确保视觉、功能和交互不退化”+(共享下拉的字段容器沿用原表单布局)。 */
 .nx-form-grid > :is(label, .nx-form-field) {
   display: grid;
   gap: 7px;
@@ -1234,6 +1258,7 @@
   height: 40px;
   background: #28322b;
   border-radius: 11px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: #bfd0c4;
 }
 .nx-control-copy {
@@ -1287,6 +1312,7 @@
   overflow: hidden;
   border: 1px solid var(--nx-line);
   border-radius: 14px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--nx-panel);
 }
 .nx-download-stats > div {
@@ -1318,7 +1344,7 @@
   gap: 8px 18px;
   margin: 9px 0 4px;
 }
-/* 说明：(下载选项的共享下拉保留紧凑行布局)。 */
+/* user:“通过参数、变体和组合保留必要差异”+(下载选项的共享下拉保留紧凑行布局)。 */
 .nx-download-options > :is(label, .nx-download-option) {
   display: flex;
   align-items: center;
@@ -1331,6 +1357,7 @@
   padding: 4px 8px;
   border: 1px solid var(--nx-line);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--nx-input);
   color: var(--nx-text);
   font-size: 11px;
@@ -1371,6 +1398,7 @@
   padding: 6px 10px;
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--nx-muted);
   font-size: 12px;
@@ -1408,6 +1436,7 @@
   background: #29352c;
   color: #b3d5bd;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .nx-download-body {
   min-width: 0;
@@ -1434,6 +1463,7 @@
 .nx-progress-track {
   height: 4px;
   border-radius: 99px;
+  corner-shape: round;
   overflow: hidden;
   background: #313b34;
   margin: 10px 0 8px;
@@ -1443,6 +1473,7 @@
   display: block;
   background: var(--nx-accent);
   border-radius: inherit;
+  corner-shape: inherit;
   transition: width 0.25s ease;
 }
 .nx-task-meta {
@@ -1486,6 +1517,7 @@
   background: var(--nx-input);
   border: 1px solid var(--nx-line);
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--nx-text);
 }
 .nx-state-error {
@@ -1501,6 +1533,7 @@
   width: 49px;
   height: 49px;
   border-radius: 15px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #2a3d30;
   color: var(--nx-accent);
   margin: 0 auto 15px;
@@ -1555,6 +1588,7 @@
   background: #273f2f;
   color: var(--nx-accent);
   border-radius: 13px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .nx-result-icon.is-failure {
   color: var(--nx-warning);
@@ -1590,6 +1624,7 @@
   height: 18px;
   border: 1px solid #3f5b49;
   border-radius: 50%;
+  corner-shape: round;
   color: var(--nx-accent);
 }
 .nx-check-status.is-failure {
@@ -1630,6 +1665,7 @@
   padding: 12px;
   background: var(--nx-input);
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   min-width: 0;
 }
 .nx-check-evidence strong {
@@ -1695,6 +1731,7 @@
   background: linear-gradient(100deg, var(--nx-line) 20%, #303b33 45%, var(--nx-line) 70%);
   background-size: 220% 100%;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   animation: nx-loading-sheen 1.6s ease infinite;
 }
 .nx-skeleton-title {
@@ -1835,6 +1872,7 @@
   padding: 2px 5px;
   border: 1px solid #39433c;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .nx-connection-state {
   font-size: 11px;
@@ -1961,7 +1999,7 @@
   height: 100%;
 }
 .nx-quick-app {
-  /* 说明：(右侧栏已经是毛玻璃卡片；这里只叠半透明胶囊，
+  /* user:“这个卡片的深色是由卡片右侧栏本身提供的”+(右侧栏已经是毛玻璃卡片；这里只叠半透明胶囊，
      文字跟随 backdrop 主题，不再铺一层 --theme-main-background 的实心面板)。 */
   --nx-text: var(--theme-backdrop-text, var(--theme-main-text, #e8eeeb));
   --nx-muted: color-mix(in srgb, var(--nx-text) 60%, transparent);
@@ -1997,6 +2035,7 @@
   padding: 6px 8px 6px 10px;
   border: 1px solid color-mix(in srgb, var(--nx-text) 9%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--nx-text) 4%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nx-text) 5%, transparent);
   color: var(--nx-text);
@@ -2018,6 +2057,7 @@
   height: 30px;
   flex: 0 0 30px;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--nx-text) 6%, transparent);
   color: var(--nx-muted);
 }
@@ -2045,6 +2085,7 @@
   padding: 0;
   border: 1px solid var(--nx-line);
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: var(--nx-muted);
   transition:
@@ -2072,7 +2113,7 @@
   flex: 1;
   min-width: 0;
 }
-/* 说明：(共享下拉在快捷胶囊里沿用紧凑、透明的触发器)。 */
+/* user:“通过参数、变体和组合保留必要差异”+(共享下拉在快捷胶囊里沿用紧凑、透明的触发器)。 */
 .nx-quick-app .nx-node-wrap .ui-select { width: 100%; }
 .nx-quick-app .nx-node-wrap .ui-select-trigger {
   min-height: 32px;
@@ -2198,6 +2239,7 @@
     width: 44px;
     flex-basis: 44px;
     border-radius: 13px;
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
   }
   .nx-speed-values {
     gap: 19px;
@@ -2308,6 +2350,7 @@
     min-height: 47px;
     gap: 4px;
     border-radius: 9px;
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
   }
   .nx-nav-item span {
     font-size: 10px;
@@ -2424,6 +2467,7 @@
     width: 28px;
     height: 35px;
     border-radius: 8px;
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
   }
   .nx-file-icon > svg {
     width: 17px;
@@ -2559,7 +2603,7 @@
   }
 }
 
-/* 说明：(四视图导航、设置分区、互联入口与一键诊断的样式)。 */
+/* user:“概览、下载、互联、诊断四个视图，代理和高级设置收进设置页”+(四视图导航、设置分区、互联入口与一键诊断的样式)。 */
 .nx-status-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
@@ -2568,6 +2612,7 @@
   padding: 16px 20px;
   border: 1px solid var(--nx-line);
   border-radius: 16px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--nx-panel);
 }
 .nx-status-cell {
@@ -2612,6 +2657,7 @@
   padding: 14px 18px;
   border: 1px solid var(--nx-line);
   border-radius: 16px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--nx-panel);
   color: inherit;
   text-align: left;
@@ -2654,6 +2700,7 @@
   padding: 9px 11px;
   border: 1px solid transparent;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--nx-muted);
   font-size: 12px;
@@ -2759,7 +2806,7 @@
   padding: 0 18px 18px;
 }
 
-/* 说明：(订阅列表只占一行一组，不抢上面的主卡片)。 */
+/* user:“怎么切换订阅”+(订阅列表只占一行一组，不抢上面的主卡片)。 */
 .nx-subscribe-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2777,6 +2824,7 @@
   padding: 8px 10px;
   border: 1px solid var(--nx-line);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .nx-subscribe-host {
   flex: 1;
@@ -2792,3 +2840,116 @@
 .nx-form-field--wide > small {
   font-size: 11px;
 }
+
+/* user:“UI 也一起重做”+(共用主题和焦点状态，分屏宽度由插件容器决定) */
+.nx-mount:not(.nx-mount--quick) { container: easy / inline-size; }
+.nx2 .en-path { display:grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding:18px 0; border-block:1px solid var(--nx-line); gap:12px; }
+.nx2 .en-path > div { display:grid; gap:6px; padding-inline:16px; border-inline-start:2px solid var(--nx-line); }
+.nx2 .en-path > div:first-child { border-color:var(--nx-accent); }
+.nx2 .en-path span { color:var(--nx-muted); font-size:12px; }
+.nx2 .en-path strong { font-size:16px; font-weight:600; }
+.nx2 button.en-link { display:inline-flex; align-items:center; gap:6px; flex:1; color:var(--nx-text); font-weight:600; background:none; border:none; cursor:pointer; padding:5px 0; }
+.nx2 button.en-link:hover { text-decoration:underline; }
+.nx2 :is(button,input,select,textarea,a):focus-visible,.nx2 .sunday-switch:focus-within {outline:2px solid var(--nx-text);outline-offset:2px;}
+.nx2 .nx2-rail-item.is-active { background:var(--nx-panel); color:var(--nx-text); box-shadow:inset 3px 0 var(--nx-accent); }
+.nx2 .nx2-station-top { flex-wrap:wrap; }
+.nx2 .nx2-station-title { overflow-wrap:anywhere; min-width:0; }
+.nx2 .nx2-page { min-width:0; }
+.nx2 .nx2-station { min-width:0; }
+@container easy (max-width:900px) {
+ .nx-app.nx2:not(.nx2--direct) { grid-template: auto minmax(0,1fr) / minmax(0,1fr); }
+ .nx2 .nx2-rail { display:flex; flex-direction:row; align-items:center; padding:6px; gap:3px; }
+ .nx2 .nx2-brand { display:none; }
+ .nx2 .nx2-rail nav { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); flex:1; }
+ .nx2 .nx2-rail-item { display:flex; flex-direction:column; gap:3px; justify-content:center; align-items:center; font-size:11px; padding:7px 2px; margin:0; min-width:0; }
+ .nx2 .nx2-rail-settings { width:14%; }
+ .nx2 .nx2-rail-item.is-active {box-shadow:inset 0 -2px var(--nx-accent);}
+ .nx2 .nx2-settings {grid-template-columns:1fr; gap:12px;}
+ .nx2 .nx2-settings-tabs {display:flex;flex-flow:row wrap;position:static;}
+}
+@container easy (max-width:620px) {
+ .nx2 .nx2-stations { grid-template-columns:1fr; }
+ .nx2 .nx2-body {padding:12px;}
+ .nx2 .en-path {gap:4px;padding:12px 0;}
+ .nx2 .en-path > div {padding-inline:6px;}
+ .nx2 .en-path strong {font-size:13px;}
+ .nx2 .nx2-row {flex-wrap:wrap;overflow-wrap:anywhere;}
+}
+@media (prefers-reduced-motion:reduce) {
+ .nx2 *, .nx2 *::after, .nx2 *::before {animation:none!important;transition:none!important;}
+}
+
+.nx2:not([data-easynet-page="transfer"]):not(:has([data-page="transfer"].is-active)) .nx2-top h1 {
+  position:static; clip-path:none; width:auto; height:auto; overflow:visible; font-size:var(--type-3xl,22px); font-weight:650;
+}
+.nx2 .nx2-row-hint,.nx2 .nx2-station-state {color:color-mix(in srgb,var(--nx-text) 78%,var(--nx-bg));}
+.nx2 .nx2-rail-item:focus-visible { outline-offset:-2px; }
+.nx2 .nx2-rail-item { min-height:42px; }
+
+
+.nx-app.nx2 {
+  --nx-muted:color-mix(in srgb,var(--nx-text) 76%,var(--nx-bg));
+  --nx-faint:color-mix(in srgb,var(--nx-text) 69%,var(--nx-bg));
+  --nx-rail:color-mix(in srgb,var(--nx-text) 4%,var(--nx-bg));
+  --nx-panel:color-mix(in srgb,var(--nx-text) 5%,var(--nx-bg));
+  --nx-input:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg));
+}
+.nx2 .nx2-brand {color:var(--nx-text); font-size:15px;}
+.nx2 .nx2-rail-item {transition:none;}
+.nx2 .nx2-empty-line {color:var(--nx-muted);}
+.nx2 .nx2-body {scrollbar-gutter:stable;}
+.nx2 .nx2-rail-item.is-active {background:color-mix(in srgb,var(--nx-text) 9%,var(--nx-bg));}
+.nx2 .nx2-station-top .nx2-station-title {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;}
+
+/* user:“UI 重做也交给 codex 做”+(沿用下载工作台的按钮、文字层级和分隔线；保留宿主主题。) */
+.nx-app.nx2 {
+  --settings-main-text: var(--nx-text);
+  --settings-control-solid: var(--nx-accent);
+  --settings-control-text: var(--nx-accent-ink);
+  --space-1: 5px;
+  --alpha-hover: 8%;
+  --alpha-active: 12%;
+  font-family: var(--font-sans, Inter, "Segoe UI", "Microsoft YaHei", sans-serif);
+}
+.nx2 .en-heading { min-width:0; flex:1 1 260px; }
+.nx2 .en-heading p { margin:5px 0 0; color:var(--nx-muted); font-size:var(--type-sm,12px); line-height:1.5; }
+.nx2 .nx2-top .en-heading h1 { margin:0; line-height:1.25; letter-spacing:-.03em; }
+.nx2 .en-action { gap:5px; min-height:32px; padding:6px 11px; border-radius:var(--radius-sm,6px); corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size:13px; }
+.nx2 .en-action--large { min-height:38px; padding-inline:15px; }
+.nx2 .nx2-station:not([data-home-block]) {
+  background:transparent; border:0; border-bottom:1px solid var(--nx-line);
+  border-radius:0; padding:0 0 18px;
+}
+.nx2 .nx2-station-title .nx2-row-hint { display:block; flex-basis:100%; }
+.nx2 .nx2-station-state { font-size:12px; line-height:1.55; }
+.nx2 .nx2-station-icon { border-radius:var(--radius-sm,6px); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.nx2 .nx2-station:has(.nx-import) .nx-import { background:var(--nx-panel); padding:14px; border-radius:10px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.nx2 .nx2-top .nx2-top-live { margin-inline-start:auto; }
+.nx2 :is(button,input,textarea):focus-visible { outline:2px solid var(--nx-accent); outline-offset:2px; }
+@container easy (max-width:620px) {
+  .nx2 .nx2-top .en-heading { flex-basis:100%; }
+  .nx2 .nx2-top .nx2-top-live { width:100%; margin:0; }
+  .nx2 .nx2-top .nx2-top-live button { margin-inline-start:auto; }
+}
+
+/* Subscription task is one inline receipt; its state survives closing this pane. */
+.nx-sub-job {
+  margin-block: 12px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--nx-line);
+  border-radius: 12px; corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: var(--theme-main-subtle-background, var(--nx-surface));
+  color: var(--nx-text);
+  font-size: 14px;
+}
+.nx-sub-job__head,.nx-sub-job__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.nx-sub-job__head { justify-content: space-between; }
+.nx-sub-job__head strong { min-inline-size: 0; }
+.nx-sub-job__bytes { display: grid; gap: 3px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.nx-sub-progress { display: block; inline-size: 100%; block-size: 6px; accent-color: var(--theme-control-solid); }
+.nx-sub-job__detail { margin: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--nx-muted); }
+.nx-sub-job__detail[role="alert"] { color: var(--theme-main-danger, var(--nx-text)); }
+.px-subscriptions .nx-inline-form { flex-wrap: wrap; }
+.px-subscriptions .nx-input-with-action { min-inline-size: min(100%, 160px); }

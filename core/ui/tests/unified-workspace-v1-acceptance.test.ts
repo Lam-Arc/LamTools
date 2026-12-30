@@ -14,7 +14,7 @@ import { useWorkspace } from '../src/workspace/useWorkspace'
 import { computeYieldInsets } from '../src/workspace/compute'
 
 /**
- * 说明：
+ * user:“依旧不可见，你来完成新布局系统的开发工作：# Sunday UI 与统一工作区布局系统”+
  * (先写验收测试：
  *  1. Agent 在主区时 .ws2-root 与 .ws2-area--agent-main 必须透明且不拦截指针，绝不能盖住底层 .workspace-main；
  *  2. 浮层具备“主区”提升、主辅互换保留实例、切回 Agent 时 mainTab 归 null；

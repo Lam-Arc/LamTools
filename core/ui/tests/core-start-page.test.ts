@@ -39,7 +39,7 @@ describe('CoreStartPage', () => {
         recentProjects: [{
           id: 'project-1',
           name: 'LamTools',
-          workRoot: 'D:\\Example',
+          workRoot: 'E:\\LamTools',
           openedAt: new Date().toISOString(),
         }],
       },
@@ -47,7 +47,7 @@ describe('CoreStartPage', () => {
     const entry = wrapper.get('[data-recent-project="project-1"]')
 
     expect(entry.element.tagName).toBe('BUTTON')
-    expect(entry.attributes('title')).toBe('D:\\Example')
+    expect(entry.attributes('title')).toBe('E:\\LamTools')
     await entry.trigger('click')
 
     expect(wrapper.emitted('open-recent-project')).toEqual([['project-1']])

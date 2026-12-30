@@ -30,7 +30,7 @@ export function useComposerMenuMotion(root: Ref<HTMLElement | null>) {
   })
 
   function animatePrimaryCard(card: HTMLElement | null, itemSelector: string, onComplete?: () => void): void {
-    // 说明：(菜单动画结束后才能把键盘焦点交给真实可见的选项)。
+    // user:“确保视觉、功能和交互不退化”+(菜单动画结束后才能把键盘焦点交给真实可见的选项)。
     if (!card || !context || !motionEnabled) { onComplete?.(); return }
     primaryTimeline?.kill()
     const items = Array.from(card.querySelectorAll<HTMLElement>(itemSelector))
@@ -54,7 +54,7 @@ export function useComposerMenuMotion(root: Ref<HTMLElement | null>) {
   }
 
   function animateSubmenuCard(card: HTMLElement | null, side: SubmenuSide, itemSelector: string, onComplete?: () => void): void {
-    // 说明：(子菜单显示后再交付键盘焦点)。
+    // user:“确保视觉、功能和交互不退化”+(子菜单显示后再交付键盘焦点)。
     if (!card || !context || !motionEnabled) { onComplete?.(); return }
     submenuTimeline?.kill()
     const items = Array.from(card.querySelectorAll<HTMLElement>(itemSelector))

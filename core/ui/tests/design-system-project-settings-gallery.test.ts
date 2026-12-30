@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(项目设置预览只更改本地项目)。
+// user:“直接渲染项目真实组件…交互测试”+(项目设置预览只更改本地项目)。
 describe('project settings gallery', () => {
   it('edits project name and rules in isolated sample data', async () => {
     const wrapper = mount(Gallery)

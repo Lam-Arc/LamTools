@@ -11,7 +11,7 @@ import {
 } from '../src/app/remoteReconnect.ts'
 
 describe('remote reconnect policy', () => {
-  // 说明：(先快后慢，有上限：1s、2s、4s、8s→5s 封顶)。
+  // user:“自动恢复”+(先快后慢，有上限：1s、2s、4s、8s→5s 封顶)。
   it('backs off from one second and caps at five', () => {
     expect(retryDelayMs(1)).toBe(1_000)
     expect(retryDelayMs(2)).toBe(2_000)
@@ -21,7 +21,7 @@ describe('remote reconnect policy', () => {
     expect(retryDelayMs(0)).toBe(1_000)
   })
 
-  // 说明：(20 秒是阈值)。
+  // user:“短暂断线尽量无感（不弹提示），持续异常才轻量提示”+(20 秒是阈值)。
   it('stays silent for short outages and speaks up after the threshold', () => {
     expect(shouldNotify(3_000)).toBe(false)
     expect(shouldNotify(NOTICE_AFTER_MS - 1)).toBe(false)
@@ -33,7 +33,7 @@ describe('remote reconnect policy', () => {
     expect(MAX_RECONNECT_ATTEMPTS).toBeLessThanOrEqual(30)
   })
 
-  // 说明：(隧道在但 Core 挂了不算可用)。
+  // user:“只有业务真正可用才显示「已连接电脑」”+(隧道在但 Core 挂了不算可用)。
   it('treats a degraded tunnel as not usable', () => {
     expect(isUsable({ view: 'connected' })).toBe(true)
     expect(isUsable({ view: 'degraded', reason: 'core_unavailable' })).toBe(false)
@@ -49,7 +49,7 @@ describe('remote reconnect policy', () => {
     expect(isUsable({ connected: false })).toBe(false)
   })
 
-  // 说明：(每种原因都要有一句话)。
+  // user:“界面文案要能解释为什么不是已连接”+(每种原因都要有一句话)。
   it('explains every reason in one short sentence', () => {
     expect(explainStatus({ view: 'degraded', reason: 'core_unavailable' })).toContain('没有响应')
     expect(explainStatus({ view: 'degraded', reason: 'device_rejected' })).toContain('没有被电脑接受')
@@ -58,7 +58,7 @@ describe('remote reconnect policy', () => {
     expect(explainStatus(null)).toContain('还没有连接')
   })
 
-  // 说明：(待确认不是连接失败，界面要说清下一步)。
+  // user:“电脑显示待确认设备，用户确认配对”+(待确认不是连接失败，界面要说清下一步)。
   it('recognizes a device that is waiting for the computer to confirm', () => {
     expect(isAwaitingApproval('这台设备正在等待电脑确认：请在电脑的「设备连接」页点「确认」后再连接')).toBe(true)
     expect(isAwaitingApproval('[pairing_pending] 这台设备正在等待电脑确认')).toBe(true)

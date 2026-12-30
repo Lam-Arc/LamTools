@@ -8,6 +8,7 @@ import hashlib
 import asyncio
 import os
 import uuid
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -30,13 +31,16 @@ from lamtools_core.cli import (
 from lamtools_core.http import create_core_router
 from .crossdesk_pairing import CrossDeskPairingAuthority
 from lamtools_core.llm import LLMRequest
+from lamtools_core.llm.http_client import CoreHttpConnectionPool
 from lamtools_core.llm.helpers import folded_tool_call_repair_enabled
 from lamtools_core.llm.profiles import declared_reasoning_levels, reasoning_off_supported
 from lamtools_core.config import build_config_operation_catalog
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore, mask_api_key
+from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID, is_local, managed_identity, managed_endpoint, LocalModelUnavailableError
 from lamtools_core.config.root import fallback_project_root
 from lamtools_core.update.operations import build_update_operation_catalog
 from lamtools_core.attachment import CoreAttachmentStore
+from lamtools_core.attachment.http import attachment_download_response
 from lamtools_core.export import ConversationExportService, build_handoff_context
 from lamtools_core.attachment.service import MAX_ATTACHMENT_BYTES
 from lamtools_core.runtime import RuntimeTaskRegistry
@@ -86,7 +90,7 @@ class CoreConfigRoutingLLMClient:
     #: Marks the config-file-driven path: the turn host enforces the
     #: "no global default model" contract only for this client.
     uses_config_routing = True
-    # 说明：(本包装器实际委托原HTTP客户端，必须向SDK声明其扩展能力，不能误当未知客户端拒绝)。
+    # user:“如果不需要，就自己继续”+(本包装器实际委托原HTTP客户端，必须向SDK声明其扩展能力，不能误当未知客户端拒绝)。
     supports_request_extensions = True
 
     def __init__(
@@ -100,7 +104,9 @@ class CoreConfigRoutingLLMClient:
         max_tokens: int | None = None,
         temperature: float = 0.2,
         work_root: str | None = None,
+        http_pool: CoreHttpConnectionPool | None = None,
     ) -> None:
+        self._http_pool = http_pool
         self.default_model_ref = default_model_ref
         self.adapter_dirs = tuple(Path(item) for item in adapter_dirs)
         self.thinking_enabled = thinking_enabled
@@ -109,6 +115,7 @@ class CoreConfigRoutingLLMClient:
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.work_root = work_root
+        self._route_guard = None
 
     def with_runtime_options(
         self,
@@ -119,7 +126,7 @@ class CoreConfigRoutingLLMClient:
         reasoning_level: str | None = None,
         work_root: str | None = None,
     ) -> "CoreConfigRoutingLLMClient":
-        return CoreConfigRoutingLLMClient(
+        selected = CoreConfigRoutingLLMClient(
             default_model_ref=model_id or self.default_model_ref,
             adapter_dirs=self.adapter_dirs,
             thinking_enabled=self.thinking_enabled if thinking_enabled is None else thinking_enabled,
@@ -128,7 +135,16 @@ class CoreConfigRoutingLLMClient:
             max_tokens=self.max_tokens,
             temperature=self.temperature,
             work_root=self.work_root if work_root is None else work_root,
+            http_pool=self._http_pool,
         )
+        selected._route_guard = self._route_guard
+        return selected
+
+    def with_pinned_model(self, model_ref: str, guard) -> "CoreConfigRoutingLLMClient":
+        """Reuse normal model routing with a realtime session's destination/ownership guard."""
+        selected = self.with_runtime_options(model_id=model_ref)
+        selected._route_guard = guard
+        return selected
 
     async def complete(self, request: LLMRequest):
         config, client = self._client_for_request(request)
@@ -137,11 +153,12 @@ class CoreConfigRoutingLLMClient:
     async def stream(self, request: LLMRequest):
         config, client = self._client_for_request(request)
         repair = folded_tool_call_repair_enabled(config)
-        async for event in client.stream(replace(request, model=config.model_id)):
-            if event.kind == "tool_call_delta":
-                # 说明：(随工具调用传递本次路由解析出的开关)。
-                event = replace(event, metadata={**(event.metadata or {}), "folded_tool_call_repair": repair})
-            yield event
+        async with aclosing(client.stream(replace(request, model=config.model_id))) as stream:
+            async for event in stream:
+                if event.kind == "tool_call_delta":
+                    # user:“全修，但是不要过度工程化”+(随工具调用传递本次路由解析出的开关)。
+                    event = replace(event, metadata={**(event.metadata or {}), "folded_tool_call_repair": repair})
+                yield event
 
     def _client_for_request(self, request: LLMRequest) -> tuple[Any, CoreHttpLLMClient]:
         model_ref = str(request.model or self.default_model_ref or "").strip()
@@ -149,8 +166,10 @@ class CoreConfigRoutingLLMClient:
         # hide an invalid/misconfigured selection by silently switching to a
         # different default model; fatal config errors are already excluded
         # from the shared retry loop.
-        # 说明：(项目固定的插件调用沿用同一配置解析器，不能回到全局项目路由)。
+        # user:“继续，把 2 阶段都做完”+(项目固定的插件调用沿用同一配置解析器，不能回到全局项目路由)。
         config, profile = self.resolve_route(model_ref)
+        if self._route_guard is not None:
+            config = self._route_guard(config)
         metadata = request.metadata if isinstance(request.metadata, dict) else {}
         thinking_enabled = (
             metadata.get("thinking_enabled")
@@ -174,6 +193,7 @@ class CoreConfigRoutingLLMClient:
             reasoning_level=reasoning_level,
             max_tokens=self.max_tokens or config.max_output_tokens,
             temperature=self.temperature if self.temperature is not None else config.temperature,
+            http_pool=self._http_pool,
         )
 
     def resolve_route(
@@ -232,7 +252,7 @@ class _MemberDefaultsHooks(DefaultCoreLiveMemberHooks):
 def _arrange_max_active_jobs() -> int:
     """同时执行的任务上限。
 
-    说明：(上限必须可配、有安全默认值，
+    user:“全局并发限制（单实例运行）”+(上限必须可配、有安全默认值，
     改配置不能要求改代码)。
     """
     raw = str(os.environ.get("LAMTOOLS_ARRANGE_MAX_ACTIVE_JOBS") or "").strip()
@@ -248,7 +268,8 @@ def _arrange_max_active_jobs() -> int:
 def _arrange_job_timeout_seconds() -> float | None:
     """单次执行的最长时长，超时吊销执行并杀进程树。
 
-    说明：(默认 3600 秒；设成 0 表示关闭超时)。
+    user:“确保取消、超时、租约失效后，旧执行不能继续修改工作区”
+    +(默认 3600 秒；设成 0 表示关闭超时)。
     """
     raw = str(os.environ.get("LAMTOOLS_ARRANGE_JOB_TIMEOUT_SECONDS") or "").strip()
     if not raw:
@@ -263,7 +284,7 @@ def _arrange_job_timeout_seconds() -> float | None:
 def _runtime_health(app_state: dict[str, Any]) -> dict[str, Any]:
     """把后台循环的真实存活状态暴露到 /api/health。
 
-    说明：(ready / degraded / failed 必须能区分，
+    user:“后台调度器异常自愈及健康检查”+(ready / degraded / failed 必须能区分，
     并且能读到在跑数、容量、队列深度与最近错误)。
     """
     runner = app_state.get("arrange_runner")
@@ -287,7 +308,7 @@ def _runtime_health(app_state: dict[str, Any]) -> dict[str, Any]:
         else "unknown"
     )
     if startup_state == "running":
-        # 说明：(端口已经能服务，但上次中断的修复还在后台跑：
+        # user:“setup/constant 打不开了”+(端口已经能服务，但上次中断的修复还在后台跑：
         # 如实说“启动中”，既不谎报 ok，也不让调用方误以为调度循环死了)。
         status = "starting"
     elif lease_state == "held-by-another-process":
@@ -325,8 +346,19 @@ def create_core_agent_http_app(
     access_policy: CoreApiAccessPolicy | None = None,
     advertised_url: str | None = None,
     crossdesk_pairing: CrossDeskPairingAuthority | None = None,
+    library_catalog_roots: tuple[str, ...] | None = None,
 ) -> FastAPI:
-    # 说明：(原HTTP静态宿主的公开地址由启动者明确提供，不相信请求Host或推测Tauri端口)。
+    # (桌面启动时一次性接收独立令牌，避免命令工具或其他子进程继承控制权限。)
+    local_models_token = os.environ.pop("SUNDAY_LOCAL_MODELS_TOKEN", "")
+    local_models = None
+    realtime = None
+    if local_models_token:
+        from lamtools_core.local_models.router import DesktopModels, create_router as local_models_router
+        from lamtools_core.config.root import core_config_root
+        local_models = DesktopModels.for_desktop(core_config_root() / "local-models")
+        from lamtools_core.local_models.realtime import Realtime, create_realtime_router
+        realtime = Realtime(local_models)
+    # user:“给我把 2 阶段做完，前端除外”+(原HTTP静态宿主的公开地址由启动者明确提供，不相信请求Host或推测Tauri端口)。
     from lamtools_core.plugin_system.web_app import WebAppValues
     web_app_value = WebAppValues.from_url(advertised_url) if advertised_url is not None else None
     if web_app_value is not None and frontend_dir is None:
@@ -349,9 +381,10 @@ def create_core_agent_http_app(
     # Apply the stored power preference here, on the event-loop thread: the
     # ES_CONTINUOUS request is tied to the calling thread, and this is the one
     # that lives as long as the backend does.
-    from lamtools_core.runtime.power import apply_keep_awake
+    from lamtools_core.runtime.power import WorkDisplay, apply_keep_awake
 
     apply_keep_awake()
+    work_display = WorkDisplay()
     resolved_boot_model = ""
     try:
         configured_ref = configured_model_ref()
@@ -382,7 +415,7 @@ def create_core_agent_http_app(
             )
         config = LLMConfig(
             provider_name="",
-            # 说明：(统一补齐新版模型配置的必填身份；未配模型仍是合法启动状态，不伪造提供方)。
+            # user:“如果不需要，就自己继续”+(统一补齐新版模型配置的必填身份；未配模型仍是合法启动状态，不伪造提供方)。
             provider_id="",
             provider_api_type="openai",
             base_url="",
@@ -391,7 +424,9 @@ def create_core_agent_http_app(
             model_id=str(model_id or ""),
             display_name=str(model_id or ""),
         )
+    http_pool = CoreHttpConnectionPool()
     llm_client = CoreConfigRoutingLLMClient(
+        http_pool=http_pool,
         default_model_ref=model_id or config.model_record_id or config.model_id,
         thinking_enabled=thinking_enabled,
         thinking_budget=thinking_budget or config.thinking_budget,
@@ -479,7 +514,7 @@ def create_core_agent_http_app(
         session_plugin_roots.insert(0, core_plugins_root())
     if bundled_plugins_dir() not in session_plugin_roots:
         session_plugin_roots.append(bundled_plugins_dir())
-    # 说明：一个宿主一个账本，且与装配共享同一实例。
+    # user:“会话可见性读唯一账本”+一个宿主一个账本，且与装配共享同一实例。
     from lamtools_core.plugin_system import shared_host
 
     plugin_session_visibility = PluginSessionVisibility(
@@ -497,7 +532,82 @@ def create_core_agent_http_app(
     operations = OperationCatalog()
     app_state: dict[str, Any] = {}
     live_hub = CoreAppEventHub()
-    runtime_task_registry = RuntimeTaskRegistry()
+    runtime_task_registry = RuntimeTaskRegistry(track_work=work_display.track_task)
+    if realtime is not None:
+        realtime.hold_display = work_display.hold
+        from lamtools_core.local_models.realtime_agent import RealtimeMainAgent
+        from lamtools_core.config.realtime_preferences import realtime_constraints
+
+        realtime.main_agent_factory = (
+            lambda service, session: RealtimeMainAgent(service, session, runtime_task_registry,
+                                                       constraints=realtime_constraints)
+        )
+        from lamtools_core.local_models import realtime_model
+        from lamtools_core.local_models.realtime_model import OPENCODE_GO_URL, OPENCODE_REALTIME_OUTPUT_TOKENS
+        from lamtools_core.config.provider_store import (
+            ApiKeyValidationError, MASKED_API_KEY, validate_api_key_text,
+        )
+
+        def selected_realtime_model(model_record_id: str):
+            # The composer hands over a stored model-record ID, not a model alias,
+            # URL, key, hidden runtime preference, or another chat's history.
+            try:
+                config, _ = llm_client.resolve_route(model_record_id)
+            except ValueError:
+                raise HTTPException(409, "所选模型已不可用，请从模型选择器重新选择。") from None
+            from lamtools_core.config.model_store import ModelStore
+            model = ModelStore().get_by_id(model_record_id, work_root=resolved_work_root)
+            if model is None or not model.enabled or config.model_record_id != model_record_id:
+                raise HTTPException(409, "请选择普通模型列表中已启用、支持图像的模型。")
+            local = is_local(config.base_url, config.provider_extra)
+            external = not local
+            endpoint = None
+            if external:
+                if config.capability != "multimodal":
+                    raise HTTPException(409, "所选模型不支持图像。")
+                if (config.provider_id != "opencode-go" or config.provider_api_type != "openai"
+                        or config.base_url.rstrip("/") != OPENCODE_GO_URL):
+                    raise HTTPException(409, "当前实时屏幕支持已配置的 OpenCode Go 或支持图像的本地模型。")
+                try:
+                    key = validate_api_key_text(config.api_key)
+                except ApiKeyValidationError:
+                    raise HTTPException(409, "请在普通模型设置中检查 OpenCode Go 连接。") from None
+                if not key or key == MASKED_API_KEY:
+                    raise HTTPException(409, "请在普通模型设置中配置 OpenCode Go。")
+            elif config.provider_extra.get("local_runtime") == "external":
+                # Explicitly connected loopback services use their normal model
+                # declaration; unlike managed engines there is no owned Job.
+                if config.capability != "multimodal":
+                    raise HTTPException(409, "所选本地服务模型不支持图像。")
+            else:
+                endpoint = realtime.endpoint()
+                try:
+                    selected = managed_endpoint(config.base_url, config.provider_extra, config.model_id)
+                except LocalModelUnavailableError:
+                    selected = None
+                if selected is not endpoint:
+                    raise HTTPException(409, "请选择当前已启动、支持图像的本地模型记录。")
+
+            def check_route(next_config):
+                if next_config != config:
+                    raise ValueError("The selected realtime model configuration changed; reopen realtime")
+                if endpoint is not None and (
+                    realtime.models.endpoint is not endpoint
+                    or next_config.provider_extra.get("local_ref") != endpoint.ref
+                    or not endpoint.owned()
+                ):
+                    raise ValueError("The selected local model instance changed; reopen realtime")
+                # The exact owned instance, not a saved alias or old port,
+                # reports live visual capability.
+                return replace(next_config, capability="multimodal") if endpoint else next_config
+
+            return realtime_model.RealtimeSelectedModel(
+                model_record_id, config.model_id, config.display_name, external,
+                llm_client.with_pinned_model(model_record_id, check_route),
+                max_output_tokens=OPENCODE_REALTIME_OUTPUT_TOKENS if external else 1024,
+            )
+
+        realtime.selected_model_factory = selected_realtime_model
     session_store = CoreDbSessionStore(
         lambda: app_state["core_db"],
         session_visible=plugin_session_visibility,
@@ -569,6 +679,7 @@ def create_core_agent_http_app(
             name="MyProject",
             reconcile_once=True,
         )
+        await core_db_handle.project_store.ensure_protagonist(resolved_data_dir / "sunday-home")
         _logger.info("[startup] project reconciliation ready in %.3fs", perf_counter() - phase_started)
         phase_started = perf_counter()
         # Sub-agent lifecycle mirrors its durable sqlite record into the
@@ -639,13 +750,42 @@ def create_core_agent_http_app(
         from lamtools_core.plugin_system import await_plugin_backends
 
         app_state["plugin_runtimes"] = getattr(agent_operations, "plugin_runtimes", [])
+        def owned_download_runtime():
+            from lamtools_core.plugin_system.paths import bundled_plugins_dir
+
+            owned = (bundled_plugins_dir() / "network-exploration").resolve()
+            return next((handle for handle in app_state.get("plugin_runtimes", ())
+                         if handle.plugin.name == "easynet" and handle.started
+                         and handle.plugin.root.resolve() == owned), None)
+
+        if local_models is not None:
+            async def model_download(method: str, payload: dict):
+                handle = owned_download_runtime()
+                if handle is not None:
+                    return await handle.call(method, payload)
+                raise ValueError("统一下载服务未就绪。请确认 Easy Net 已启用后重试；不需要开启代理。")
+
+            from lamtools_core.local_models.pinned_transfers import PinnedTransfers
+
+            local_models.download_call = model_download
+            from lamtools_core.update.managed_download import resolve_persisted_update
+
+            def resolve_pinned_task(row):
+                return resolve_persisted_update(row) or local_models.resolve_pinned_task(row)
+
+            local_models.pinned_transfer_manager = PinnedTransfers(model_download, resolve=resolve_pinned_task)
+            app_state["pinned_transfer_manager"] = local_models.pinned_transfer_manager
+            market_host = getattr(agent_operations, "plugin_system_host", None)
+            if market_host is not None:
+                market_host._pinned_transfer_manager = local_models.pinned_transfer_manager
+            local_models.pinned_transfer_manager.start()
         _register_core_project_operations(agent_operations, project_store=core_db_handle.project_store)
         _register_core_artifact_operations(
             agent_operations,
             project_store=core_db_handle.project_store,
             artifact_store=core_db_handle.artifact_store,
         )
-        # 说明：(Library 本机文件与资产层挂在同一份
+        # user:“先记到方案，再完成这个PRD”+(Library 本机文件与资产层挂在同一份
         # Core 库里，走共享 live RPC；搜索复用本机 Everything，不建第二套索引)。
         from lamtools_core.library.operations import build_library_service, register_library_operations
 
@@ -653,6 +793,7 @@ def create_core_agent_http_app(
             session_factory=core_db_handle.session_factory,
             write_coordinator=core_db_handle.persistence.write_coordinator,
             data_dir=str(resolved_data_dir),
+            catalog_roots=library_catalog_roots,
         )
         register_library_operations(agent_operations, service=library_service)
         app_state["library_file_service"] = library_service
@@ -667,10 +808,19 @@ def create_core_agent_http_app(
             work_root=resolved_work_root,
             routing_client=llm_client,
         )
-        _register_missing_operations(agent_operations, build_config_operation_catalog(work_root=resolved_work_root, data_dir=resolved_data_dir))
-        _register_missing_operations(agent_operations, build_update_operation_catalog())
+        _register_missing_operations(agent_operations, build_config_operation_catalog(
+            work_root=resolved_work_root, data_dir=resolved_data_dir,
+            set_work_display=work_display.set_enabled,
+            publish_preference_change=lambda namespace: live_hub.broadcast({
+                "method": "settings/changed", "params": {"namespace": namespace},
+            }),
+        ))
+        _register_missing_operations(agent_operations, build_update_operation_catalog(
+            transfers=lambda: app_state.get("pinned_transfer_manager") if owned_download_runtime() else None,
+        ))
 
-        # 说明：(直调台复用模型/供应商配置与资料库，只新增 direct.* 这组 RPC，不另造配置体系。)
+        # user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
+        # +(直调台复用模型/供应商配置与资料库，只新增 direct.* 这组 RPC，不另造配置体系。)
         from lamtools_core.direct import DirectCallService, build_direct_operation_catalog
 
         direct_service = DirectCallService(data_dir=resolved_data_dir, work_root=resolved_work_root)
@@ -698,7 +848,7 @@ def create_core_agent_http_app(
         async def _record_superagent_result(job: Any, payload: dict[str, Any], result: Any) -> None:
             """把一次工单执行的结果写回工单。
 
-            说明：(执行完必须把结果落到工单上，
+            user:“监控、处理异常、恢复任务、验证成果并完成交付”+(执行完必须把结果落到工单上，
             否则用户看到的永远是一个停在 running 的工单；这里只做回写，不改执行本身)。
             """
             ticket_id = str(payload.get("superagent_ticket_id") or "").strip()
@@ -865,7 +1015,7 @@ def create_core_agent_http_app(
                     },
                 )
             except BaseException as exc:
-                # 说明：(执行抛异常也必须把
+                # user:“监控、处理异常、恢复任务、验证成果并完成交付”+(执行抛异常也必须把
                 # 失败写回工单：否则用户看到的是一个永远停在 running 的工单，连失败原因都没有)。
                 await _record_superagent_failure(job, payload, exc)
                 raise
@@ -875,7 +1025,7 @@ def create_core_agent_http_app(
         arrange_runner = ArrangeRunner(
             core_db_handle.arrange_store,
             execute_arranged_job,
-            # 说明：(同时最多跑几个任务，
+            # user:“全局并发限制（单实例运行）”+(同时最多跑几个任务，
             # 与每轮领取批量分开配置；默认 3，可用环境变量覆盖)。
             max_active_jobs=_arrange_max_active_jobs(),
             job_timeout_seconds=_arrange_job_timeout_seconds(),
@@ -887,7 +1037,7 @@ def create_core_agent_http_app(
             core_db_handle.arrange_store,
             data_dir=resolved_data_dir,
             wake_runner=arrange_runner.wake,
-            # 说明：(生命周期要持久化，
+            # user:“Observer 正常退出与失败重启策略”+(生命周期要持久化，
             # 否则重启 Sunday 之后正常退出的观察器又会被拉起来)。
             lifecycle_store=getattr(core_db_handle, "observer_lifecycle", None),
         )
@@ -904,7 +1054,8 @@ def create_core_agent_http_app(
             observer_rearm=observer_supervisor.rearm,
             arrange_health=arrange_runner.health,
         )
-        # 说明：(排期仍由 Arrange 负责：这里注入的 scheduler 就是 arrange_manager.create，
+        # user:“实现 Source、Policy、Eval、Ticket、Assignment、独立 Worktree 和可靠结果交付”
+        # +(排期仍由 Arrange 负责：这里注入的 scheduler 就是 arrange_manager.create，
         # 不另外造一套调度器；权限边界由宿主 env 决定，事件正文无法扩权)。
         from lamtools_core.superagent import (
             EffectOutbox,
@@ -933,7 +1084,8 @@ def create_core_agent_http_app(
                 return ""
 
         async def _schedule_superagent_ticket(ticket):
-            # 说明：(排期前先把执行现场备好：
+            # user:“让用户能够直接交付复杂目标，由 Super-agent 自主规划、拆解、委派、执行、
+            # 监控、处理异常、恢复任务、验证成果并完成交付”+(排期前先把执行现场备好：
             # 独立工作树、分支、指令；排期本身仍然交给 Arrange，不另造调度器)。
             model_id = await _superagent_model_id()
             plan = await superagent_service.begin_execution(
@@ -969,7 +1121,7 @@ def create_core_agent_http_app(
             arrange_runner.wake()
             return job.id
 
-        # 说明：(发布复用
+        # user:“将推送分支和创建 PR 变成可控、可追踪、可重试的确定性操作”+(发布复用
         # 同一个 superagent store 里的 effect outbox：幂等键与先查后建都在库里，
         # 认证交给本机 gh，不建第二套 GitHub 客户端)。
         superagent_store = getattr(core_db_handle, "superagent_store", None) or (
@@ -1007,7 +1159,7 @@ def create_core_agent_http_app(
 
         plugin_context = getattr(agent_operations, "plugin_context", None)
         if plugin_context is not None:
-            # 说明：(统一插件会话契约与旧频道接口，共用桌面 live 接收路径)。
+            # user:“宿主能力补齐和接口完善与文档更新”+(统一插件会话契约与旧频道接口，共用桌面 live 接收路径)。
             app_state["plugin_session_service"] = install_plugin_session_services(plugin_context, live_context)
             if web_app_value is not None:
                 plugin_context.set_service("web_app", web_app_value)
@@ -1019,15 +1171,16 @@ def create_core_agent_http_app(
         app_state["plugin_system_host"] = getattr(agent_operations, "plugin_system_host", None)
         app_state["arrange_runner"] = arrange_runner
         app_state["observer_supervisor"] = observer_supervisor
-        # 说明：(上次中断留下的修复不再挡在“服务就绪”前面：
+        # user:“setup/constant 打不开了”+(上次中断留下的修复不再挡在“服务就绪”前面：
         # 先把端口开起来，健康检查通过、界面先出来；释放残留所有权、恢复残留回合、
         # 重排未完成任务、对账子代理仍按原顺序在后台完成。顺序不能反：被死进程占着的
         # 会话若先被 reaper 看到，会被当成「别的进程还在跑」直接跳过，用户重试也起不来)。
         #
-        # 说明：(修复仍然要做，只是不再计入启动耗时；每一步失败都只降级，
+        # user:“服务器重启后，应能够识别已死亡的执行进程，安全释放旧任务占用，使用户
+        # 可以继续或重试”+(修复仍然要做，只是不再计入启动耗时；每一步失败都只降级，
         # 不阻止服务提供接口)。
         #
-        # 说明：(恢复 5 个残留回合要 26 秒；先把服务起起来，
+        # user:“启动有变的异常之久了”+(恢复 5 个残留回合要 26 秒；先把服务起起来，
         # 恢复放到后台，恢复事件写完后界面自然更新。)
         recovery_state: dict[str, Any] = {
             "state": "running",
@@ -1035,7 +1188,7 @@ def create_core_agent_http_app(
             "elapsed_seconds": 0.0,
         }
         app_state["startup_recovery"] = recovery_state
-        # 说明：(同一份数据目录只能有一个调度器在跑；
+        # user:“全局并发限制（单实例运行）”+(同一份数据目录只能有一个调度器在跑；
         # 第二个进程照常提供接口，但不再领任务，避免并发上限被进程数放大)。
         # 取锁只是文件操作，放在前台：健康检查要能立刻说清“谁在调度”。
         scheduler_lease = SchedulerLease(resolved_data_dir / "arrange-scheduler.lock")
@@ -1125,7 +1278,7 @@ def create_core_agent_http_app(
                     await memory_resume_supervisor.start()
                 except Exception:
                     _logger.exception("[startup] memory resume supervisor failed to start (non-fatal)")
-                # 说明：(回合结束是主路径，
+                # user:“Dreaming 负责…从新增会话中识别具有持续价值的信息”+(回合结束是主路径，
                 # 这个循环只在它没跑成时兜底，绝不阻塞启动)。
                 from lamtools_core.mem.dreaming import start_memory_dream_supervisor
 
@@ -1169,7 +1322,7 @@ def create_core_agent_http_app(
         # only the handles in app state so shutdown uses the same boundary.
         app_state["plugin_runtimes"] = getattr(agent_operations, "plugin_runtimes", [])
 
-        # 说明：(WAL 检查点从写事务里挪走：
+        # user:“发送耗时原则上不应随历史会话长度显著增长”+(WAL 检查点从写事务里挪走：
         # 写入路径只做兜底阈值，常态由这里在后台做 PASSIVE 检查点，避免长会话每次发送
         # 都被一次 0.6-1.0s 的同步检查点挡住)。
         from .sqlite_write import wal_maintenance_loop
@@ -1185,6 +1338,17 @@ def create_core_agent_http_app(
         )
 
     async def shutdown_core_agent() -> None:
+        work_display.close()
+        if realtime is not None:
+            await realtime.close()
+        if local_models is not None:
+            try:
+                await local_models.close()
+                pinned_transfers = app_state.get("pinned_transfer_manager")
+                if pinned_transfers is not None:
+                    await pinned_transfers.close()
+            except OSError:
+                _logger.warning("Local model cleanup could not remove temporary files")
         from lamtools_core.sub_agent_supervisor import (
             set_agent_run_store_factory,
             shutdown_sub_agent_supervisors,
@@ -1196,18 +1360,24 @@ def create_core_agent_http_app(
         plugin_context = getattr(app_state.get("operations"), "plugin_context", None)
         if plugin_context is not None and plugin_context.service("web_app") is app_state.get("plugin_web_app"):
             plugin_context.services.pop("web_app", None)
-        set_agent_run_store_factory(None)
-        for recovery_task in app_state.get("turn_recovery_tasks") or []:
-            recovery_task.cancel()
-        # 说明：(修复在后台跑，退出时必须先停它：
-        # 否则数据库已经关了，恢复任务还在写，关机变成半截状态)。
+        # Stop the producer first, so no new recovery task can appear after
+        # taking the shutdown snapshot. Await every cancelled DB-owning task:
+        # cancellation still runs asynchronous rollback/lease cleanup.
         startup_recovery_task = app_state.get("startup_recovery_task")
-        if startup_recovery_task is not None and not startup_recovery_task.done():
-            startup_recovery_task.cancel()
+        if startup_recovery_task is not None:
+            if not startup_recovery_task.done():
+                startup_recovery_task.cancel()
             await asyncio.gather(startup_recovery_task, return_exceptions=True)
+        recovery_tasks = list(app_state.get("turn_recovery_tasks") or [])
         wal_maintenance_task = app_state.get("wal_maintenance_task")
         if wal_maintenance_task is not None:
-            wal_maintenance_task.cancel()
+            recovery_tasks.append(wal_maintenance_task)
+        for task in recovery_tasks:
+            if not task.done():
+                task.cancel()
+        if recovery_tasks:
+            await asyncio.gather(*recovery_tasks, return_exceptions=True)
+        set_agent_run_store_factory(None)
         await shutdown_sub_agent_supervisors()
         await shutdown_plugin_backends(app_state.get("plugin_runtimes") or [])
         memory_resume_supervisor = app_state.get("memory_resume_supervisor")
@@ -1226,6 +1396,9 @@ def create_core_agent_http_app(
         if scheduler_lease is not None:
             scheduler_lease.release()
             app_state["scheduler_lease"] = None
+        library = app_state.get("library_file_service")
+        if library is not None:
+            await library.close()
         await runtime_task_registry.shutdown()
         core_db_handle = app_state.get("core_db")
         if core_db_handle is not None:
@@ -1253,7 +1426,7 @@ def create_core_agent_http_app(
                 llm_client=llm_client,
                 default_model_id=config.model_id,
                 session_store=session_store,
-                # 说明：(共享持久化目标状态以阻止过期续跑)。
+                # user:“在正常的目标终止之后，还会多发这条消息出去”+(共享持久化目标状态以阻止过期续跑)。
                 goal_manager=GoalManager(core_db_handle.goal_store),
                 sync_journal=core_db_handle.sync_journal,
                 session_actors=core_db_handle.session_actors,
@@ -1271,10 +1444,10 @@ def create_core_agent_http_app(
         # 只算一次：同一份运行时状态同时供 status / startup / runtime 使用。
         runtime_health = _runtime_health(app_state)
         return {
-            # 说明：(不能只看 HTTP 是否活着：
+            # user:“后台调度器异常自愈及健康检查”+(不能只看 HTTP 是否活着：
             # 调度循环死掉时接口必须自己说出来)。
             "status": runtime_health["status"],
-            # 说明：(启动阶段可被外部观察：界面/巡检能区分
+            # user:“setup/constant 打不开了”+(启动阶段可被外部观察：界面/巡检能区分
             # “还在恢复残留”和“调度循环真的挂了”，不用再靠固定超时猜)。
             "startup": runtime_health.get("startup", {}),
             "runtime": runtime_health,
@@ -1309,7 +1482,26 @@ def create_core_agent_http_app(
         on_startup=[startup_core_agent, *([startup_crossdesk_owner] if crossdesk_owner else [])],
         on_shutdown=[*([shutdown_crossdesk_owner] if crossdesk_owner else []), shutdown_core_agent],
     )
-    # 说明：(写入复用真实 turn 的路径：runItem 事件
+    app_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan_with_http_pool(application):
+        # Initialize the installation key before a shell client discovers it.
+        # Failure must not prevent the existing desktop UI from starting.
+        port = os.environ.get("SUNDAY_CORE_PORT") or os.environ.get("LAMCORE_PORT")
+        endpoint = advertised_url or os.environ.get("SUNDAY_CAPABILITY_BASE_URL") or (f"http://127.0.0.1:{port}" if port and port.isdigit() and 0 < int(port) < 65536 else "")
+        from .sunday_api import bind_shell_manifest
+
+        with bind_shell_manifest(application.state.sunday_api_key, endpoint):
+            async with http_pool, app_lifespan(application) as state:
+                try:
+                    yield state
+                finally:
+                    if application.state.sunday_wav_jobs is not None:
+                        await application.state.sunday_wav_jobs.close()
+
+    app.router.lifespan_context = lifespan_with_http_pool
+    # user:“新增 item 写入端点（推荐）”+(写入复用真实 turn 的路径：runItem 事件
     # → AppPersistenceHost 的事务内投影（core.items + item_order）→ live hub 广播。
     # 这里只做接线，校验、id 派生和事件形状都在 app/session_items.py 里。)
     async def write_thread_items(thread_id: str, body: Any) -> dict[str, Any]:
@@ -1346,7 +1538,93 @@ def create_core_agent_http_app(
         ),
         prefix="/api/core",
     )
+    from .quick_tools import quick_tool_router
+    def quick_model_ref():
+        # T inherits the user's existing chat model selection, not a fabricated
+        # global default. Read only; this does not mutate scene memory.
+        from lamtools_core.config.model_selection import SCENE_CHAT, ModelResolutionError, resolve_scene_model
+        try:
+            return resolve_scene_model(SCENE_CHAT).model_id
+        except ModelResolutionError:
+            # The boot config already resolved a stable model record ID.
+            # Do not reinterpret a missing/disabled record as another provider's alias.
+            return resolved_boot_model
+
+    app.include_router(quick_tool_router(llm_client, lambda: app_state["direct_call_service"].catalog()["models"], quick_model_ref), prefix="/api/core")
+    app.state.local_realtime = realtime
     app.include_router(create_core_live_router(live_context), prefix="/api/core")
+
+    # The external Shell API calls the same running operation catalog and
+    # desktop service. It does not create a second Core or bypass plugin consent.
+    from .sunday_api import SundayApiKey, create_sunday_router
+    from lamtools_core.config.root import core_config_root as sunday_api_config_root
+    from lamtools_core.local_models.speech_download import managed_speech_scope
+
+    sunday_key = SundayApiKey(sunday_api_config_root() / "sunday-api.key")
+
+    async def sunday_desktop_action(body):
+        with managed_speech_scope(app_state.get("pinned_transfer_manager")):
+            return await local_models.action(body)
+
+    from .sunday_model_gateway import create_model_gateway
+    from .sunday_native_bridge import NativeCapabilityBridge
+    from lamtools_core.local_models.wav_jobs import WavJobs
+
+    desktop_action = sunday_desktop_action if local_models is not None else None
+    app.state.sunday_wav_jobs = WavJobs(desktop_action, history=resolved_data_dir / "sunday-wav-jobs") if desktop_action else None
+    sunday_native_bridge = NativeCapabilityBridge.from_env()
+    app.include_router(create_sunday_router(
+        key=sunday_key, context=live_context, desktop=desktop_action,
+        wav_jobs=app.state.sunday_wav_jobs, native=sunday_native_bridge,
+        mailbox_path=resolved_data_dir / "sub_agents.sqlite3",
+    ))
+    app.include_router(create_model_gateway(
+        key=sunday_key, service=lambda: app_state.get("direct_call_service"),
+        client=llm_client, project_store=lambda: app_state["core_db"].project_store,
+    ))
+    app.state.sunday_api_key = sunday_key
+
+    if local_models_token:
+        @app.post("/api/core/native-usage-drain")
+        async def native_usage_drain(request: Request):
+            import hmac
+            supplied = request.headers.get("X-Sunday-Models", "")
+            if not hmac.compare_digest(supplied.encode(), local_models_token.encode()):
+                raise HTTPException(status_code=401, detail="Native desktop authorization required")
+            # Stop realtime before draining so no completed calls are left in
+            # the queue when the Windows host terminates the sidecar.
+            if realtime is not None:
+                await realtime.close()
+            await http_pool.drain_usage()
+            return {"ok": True}
+
+        @app.post("/api/core/sunday-api-settings")
+        async def sunday_api_settings(request: Request, body: dict):
+            import hmac
+            supplied = request.headers.get("X-Sunday-Models", "")
+            if not hmac.compare_digest(supplied.encode(), local_models_token.encode()):
+                raise HTTPException(status_code=401, detail="Native desktop authorization required")
+            action = body.get("action")
+            if action == "status":
+                return {"ready": True, "key_file": str(sunday_key.path)}
+            if action == "reveal":
+                return {"api_key": sunday_key.read()}
+            if action == "rotate":
+                return {"api_key": sunday_key.rotate()}
+            if action == "export_skills":
+                import base64
+                from .sunday_api import capability_rows
+                from .sunday_capability_docs import skill_bundle
+                rows = capability_rows(live_context(), desktop_available=desktop_action is not None,
+                                       native_available=sunday_native_bridge is not None)
+                return {"zip_base64": base64.b64encode(skill_bundle(rows)).decode("ascii")}
+            raise HTTPException(status_code=422, detail="Invalid API settings action")
+
+    if local_models is not None:
+        app.include_router(local_models_router(
+            local_models, local_models_token, speech_transfers=lambda: app_state.get("pinned_transfer_manager"),
+        ), prefix="/api/core")
+        app.include_router(create_realtime_router(realtime, native_token=local_models_token), prefix="/api/core")
     from ..file_library.http import create_file_library_router
     app.include_router(
         create_file_library_router(
@@ -1354,12 +1632,12 @@ def create_core_agent_http_app(
         ), prefix="/api/core",
     )
 
-    # 说明：(沿现有 Core 请求通道接收，日志保存在电脑本地)。
+    # user:“让连接上自动在电脑端更新手机端日志，能做到吗？方便排查”+(沿现有 Core 请求通道接收，日志保存在电脑本地)。
     from .mobile_connection_diagnostics import create_mobile_diagnostics_router
 
     app.include_router(create_mobile_diagnostics_router(resolved_data_dir), prefix="/api/core")
 
-    # 说明：(正式 Core 启动时注册原生媒体路由，复用已验证 QA 开关)。
+    # user:“把你审查出的问题给处理掉”+(正式 Core 启动时注册原生媒体路由，复用已验证 QA 开关)。
     if crossdesk_pairing is not None or os.environ.get("SUNDAY_ENABLE_NATIVE_MEDIA_CANDIDATE") == "1":
         from .native_media_windows import configured_host
         from .native_remote_desktop import create_router as create_native_remote_desktop_router
@@ -1386,10 +1664,10 @@ def create_core_agent_http_app(
                 prefix="/api/core",
             )
 
-    # 说明：(独立插件窗口走同一操作目录与后端状态)。
+    # user:“该调的模块就是该写的东西”+(独立插件窗口走同一操作目录与后端状态)。
     from lamtools_core.plugin_system.http import create_plugin_router
     app.include_router(create_plugin_router(lambda: app_state.get("plugin_system_host"), lambda: app_state.get("operations")), prefix="/api/core")
-    # 说明：(插件声明的 webhook/OAuth 回调由宿主统一鉴权和分发)。
+    # user:“该做就做”+(插件声明的 webhook/OAuth 回调由宿主统一鉴权和分发)。
     from lamtools_core.plugin_system.plugin_http import create_plugin_http_router
     app.include_router(
         create_plugin_http_router(lambda: app_state.get("plugin_system_host"), lambda: app_state.get("operations")),
@@ -1458,7 +1736,7 @@ def create_core_agent_http_app(
 
     @app.post("/api/core/sessions/{session_id}/attachments/reference")
     async def reference_attachment(session_id: str, request: Request, project_id: str | None = Query(default=None)) -> dict[str, Any]:
-        # 说明：(桌面原件只登记，不经 multipart 复制)。
+        # user:“若此附件真实存在于计算机则添加绝对路径”+(桌面原件只登记，不经 multipart 复制)。
         payload = await request.json()
         attachments = attachment_store()
         persist, indexed = await attachment_registration(attachments, project_id)
@@ -1470,7 +1748,7 @@ def create_core_agent_http_app(
 
     @app.get("/api/core/projects/{project_id}/references")
     async def search_file_references(project_id: str, q: str = "") -> dict[str, Any]:
-        # 说明：(文件补全来自真实工作区和 Library，扫描有明确数量上限)。
+        # user:“比如空格加/@#触发”+(文件补全来自真实工作区和 Library，扫描有明确数量上限)。
         import os
         project = await app_state["core_db"].project_store.get(project_id)
         if project is None:
@@ -1512,17 +1790,18 @@ def create_core_agent_http_app(
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise HTTPException(status_code=404, detail="原文件不存在") from exc
 
-    # 说明：(显示、读取与打开统一使用经过文件存在性检查的实际地址)。
+    # user:“引用的地址可能不对”+(显示、读取与打开统一使用经过文件存在性检查的实际地址)。
     @app.get("/api/core/files/resolve-reference")
     async def resolve_reference(path: str, work_root: str | None = None) -> dict[str, str]:
         return {"path": (await actual_reference(path, work_root)).as_posix()}
 
     @app.get("/api/core/files/read-reference")
     async def read_file_reference(path: str, work_root: str | None = None, inline: int = 0) -> FileResponse:
-        # 说明：(恢复后的消息仍可按原路径预览，不依赖旧 UI 附件状态)。
+        # user:“‘@文件名’实际为一个 绝对地址”+(恢复后的消息仍可按原路径预览，不依赖旧 UI 附件状态)。
         import mimetypes
         candidate = await actual_reference(path, work_root)
-        # 说明：
+        # user:“必须实测 read-reference 的响应头…如果 FileResponse(..., filename=...) 带出
+        # Content-Disposition: attachment，iframe 会变成下载而不是内联渲染”+
         # (实测确实带 attachment：Starlette 的 FileResponse 默认 content_disposition_type='attachment'。
         # 预览器用 iframe 走这个接口取字节，浏览器见到 attachment 会转成下载，所以这里按
         # `inline=1` 显式切成 inline；默认仍是 attachment，不改其他调用方看到的响应头，
@@ -1538,7 +1817,8 @@ def create_core_agent_http_app(
     async def library_raw(path: str) -> FileResponse:
         """Library 预览取流：本机任意文件，内联返回，绝不触发下载。
 
-        说明：(预览器只读这个口子；它就是 Library 搜索结果背后的那个文件，不做拷贝)。
+        user:“图片：缩略图、缩放、全屏；视频：播放；音频：播放；PDF：页面预览”
+        +(预览器只读这个口子；它就是 Library 搜索结果背后的那个文件，不做拷贝)。
         """
         import mimetypes
 
@@ -1554,7 +1834,7 @@ def create_core_agent_http_app(
             media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream",
             filename=target.name,
             content_disposition_type="inline",
-            # 说明：(桌面预览可核对 PDF 分段返回的实际范围)。
+            # user:“完善文件预览功能”+(桌面预览可核对 PDF 分段返回的实际范围)。
             headers={"Access-Control-Expose-Headers": "Content-Range, ETag"},
         )
 
@@ -1571,7 +1851,7 @@ def create_core_agent_http_app(
 
     @app.get("/api/core/files/list")
     async def list_directory(path: str, work_root: str | None = None, limit: int = 500) -> dict[str, Any]:
-        # 说明：(同目录同类的文件要能前后翻：只读一层目录，按名字排序，
+        # user:“灯箱加上切换用的左右键”+(同目录同类的文件要能前后翻：只读一层目录，按名字排序，
         # 由前端按预览族过滤，不在这里判断「哪个类型能翻」)。
         import asyncio
 
@@ -1600,7 +1880,7 @@ def create_core_agent_http_app(
 
     @app.get("/api/core/files/preview-image")
     async def preview_image_reference(path: str, work_root: str | None = None) -> Response:
-        # 说明：(浏览器认不了的位图（TIF/TIFF）不该只能交给默认应用：
+        # user:“除了Office类，别的都把它修好”+(浏览器认不了的位图（TIF/TIFF）不该只能交给默认应用：
         # 后端本机用 Pillow 转成 PNG 再给预览器看，图片查看器、标注、复制都照常工作。)
         import asyncio
         import io
@@ -1624,14 +1904,14 @@ def create_core_agent_http_app(
 
     @app.post("/api/core/files/open-reference")
     async def open_file_reference(request: Request) -> dict[str, Any]:
-        # 说明：(桌面文件操作统一走真实绝对路径)。
+        # user:“使用默认应用打开文件、打开文件夹、复制路径”+(桌面文件操作统一走真实绝对路径)。
         import asyncio
         from lamtools_core.attachment.files import open_with_default_app
         payload = await request.json()
         path = await actual_reference(str(payload.get("path") or ""), payload.get("work_root"))
         target = path.parent if payload.get("reveal") else path
         try:
-            # 说明：
+            # user:“‘以默认应用打开’后窗口不再最上层，还要单独翻任务栏”+
             # (把置前的真实结局带回界面：到前台 / 只闪了任务栏 / 失败。界面与自证脚本
             # 因此能看出到底成没成，而不是一律收到一个 opened)。
             foreground = await asyncio.to_thread(open_with_default_app, target)
@@ -1643,7 +1923,7 @@ def create_core_agent_http_app(
             result["foreground"] = describe()
         return result
 
-    # 说明：
+    # user:“给现有 search_files 能力一个可见入口”+
     # (检索内核早就在 tool/workspace_files.py 里：glob + 内容匹配 + 扫描预算。
     # 这里只把它接出来给界面用，不新写一套索引，也不改匹配与预算。)
     @app.get("/api/core/files/search")
@@ -1654,7 +1934,7 @@ def create_core_agent_http_app(
         limit: int = Query(default=50),
         work_root: str | None = Query(default=None),
     ) -> dict[str, Any]:
-        # 说明：
+        # user:“给现有 search_files 能力一个可见入口”+
         # (匹配与扫描预算都在 tool/workspace_files.py；整形与「扫全了没有」的判定在
         # tool/workspace_search.py。内层已把同步扫描放进线程，这里只解析请求与翻译失败。)
         from lamtools_core.tool.workspace_search import search_workspace
@@ -1667,7 +1947,7 @@ def create_core_agent_http_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # 说明：
+    # user:“转换（复用现有 document_normalize.py 的 docx/pdf/xlsx → Markdown）”+
     # (转换是「一个文档 → 一个条目」的完整动作，逻辑在 artifact/convert.py；
     # 这里只解析请求与把失败翻译成明确错误，不再出现第二份实现。)
     @app.post("/api/core/files/convert")
@@ -1725,18 +2005,13 @@ def create_core_agent_http_app(
 
     @app.get("/api/core/attachments/{attachment_id}/download")
     async def download_attachment(attachment_id: str) -> FileResponse:
-        record = await attachment_store().get(attachment_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail="Attachment not found")
-        path = Path(record.storage_path)
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="Attachment file missing")
-        return FileResponse(path, media_type=record.mime_type, filename=record.filename)
+        return await attachment_download_response(attachment_store(), attachment_id)
 
     @app.get("/api/core/projects/{project_id}/artifacts/{artifact_id}/file")
     async def artifact_file(
         project_id: str,
         artifact_id: str,
+        request: Request,
         path: str | None = Query(default=None),
         thumb: bool = Query(default=False),
     ) -> Response:
@@ -1765,20 +2040,20 @@ def create_core_agent_http_app(
         if target is None:
             raise HTTPException(status_code=404, detail="Artifact file missing")
         if thumb:
-            # 说明：(整面墙只该取几十 KB 的封面：解码与缩放留在服务端，
+            # user:“桌面端出字卡卡的”+(整面墙只该取几十 KB 的封面：解码与缩放留在服务端，
             # 机械盘上的原视频不再整份跨进程搬运)。
             rendered = await build_thumbnail(target, mime_type=record.mime_type or "")
             if rendered is None:
                 raise HTTPException(status_code=415, detail="Thumbnail not available")
             media_type, payload = rendered
-            return Response(
-                content=payload,
-                media_type=media_type,
-                headers={
-                    "Cache-Control": "private, max-age=86400",
-                    "ETag": '"%s"' % hashlib.sha1(payload).hexdigest()[:16],
-                },
-            )
+            etag = '"%s"' % hashlib.sha1(payload).hexdigest()[:16]
+            headers = {"Cache-Control": "private, no-cache", "ETag": etag}
+            # A stable artifact ID points at the current file, not an immutable revision.
+            # Revalidate it, returning no bytes when the cached thumbnail still matches.
+            validators = {value.strip().removeprefix("W/") for value in request.headers.get("if-none-match", "").split(",")}
+            if etag in validators or "*" in validators:
+                return Response(status_code=304, headers=headers)
+            return Response(content=payload, media_type=media_type, headers=headers)
         return FileResponse(target, media_type=record.mime_type or None, filename=record.name)
 
     async def attachment_registration(attachments: CoreAttachmentStore, project_id: str | None):
@@ -1816,7 +2091,10 @@ def create_core_agent_http_app(
 
     @app.get("/api/core/sessions/{session_id}/attachments")
     async def list_attachments(session_id: str) -> dict[str, Any]:
-        return {"attachments": await attachment_store().list(session_id)}
+        try:
+            return {"attachments": await attachment_store().list(session_id)}
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/core/attachments/{attachment_id}/preview")
     async def preview_attachment(attachment_id: str) -> dict[str, Any]:
@@ -1831,6 +2109,8 @@ def create_core_agent_http_app(
             return await attachment_store().open(attachment_id)
         except (LookupError, FileNotFoundError) as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     app.state.core_agent_app_state = app_state
     app.state.core_agent_runtime_task_registry = runtime_task_registry
@@ -1899,7 +2179,7 @@ def _register_core_project_operations(catalog: OperationCatalog, *, project_stor
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(
             name=request.name,
-            # 说明：(返回原事务判定的新建状态，避免并发时根据读取猜测)。
+            # user:“复用原宿主权威”+(返回原事务判定的新建状态，避免并发时根据读取猜测)。
             payload={"project": project.to_dict(), "session": session.to_dict(), "created": created},
         )
 
@@ -1910,7 +2190,7 @@ def _register_core_project_operations(catalog: OperationCatalog, *, project_stor
         return OperationResult(name=request.name, payload={"project": project.to_dict()})
 
     async def project_resolve(request: OperationRequest) -> OperationResult:
-        # 说明：(复用原项目数据库读取规范根，缺失不创建目录或项目)。
+        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(复用原项目数据库读取规范根，缺失不创建目录或项目)。
         root = request.payload.get("work_root")
         if type(root) is not str or not root or len(root) > 4096 or "\x00" in root or not Path(root).is_absolute():
             return OperationResult(name=request.name, status="error", payload={"error": "Invalid project root"})
@@ -1923,7 +2203,7 @@ def _register_core_project_operations(catalog: OperationCatalog, *, project_stor
     async def project_update(request: OperationRequest) -> OperationResult:
         payload = request.payload
         expected_revision = payload.get("expected_revision")
-        # 说明：(可选原项目修订直接传给原CAS，旧调用保持原有行为)。
+        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(可选原项目修订直接传给原CAS，旧调用保持原有行为)。
         if expected_revision is not None and (type(expected_revision) is not int or expected_revision < 1):
             return OperationResult(name=request.name, status="error", payload={"error": "Invalid project revision"})
         try:
@@ -1977,12 +2257,12 @@ def _register_core_project_operations(catalog: OperationCatalog, *, project_stor
         )
 
     async def project_session_get(request: OperationRequest) -> OperationResult:
-        # 说明：(单次会话查询沿用原项目归属及可见性)。
+        # user:“复用原宿主权威”+(单次会话查询沿用原项目归属及可见性)。
         session = await project_store.get_session(_project_id(request), str(request.payload.get("session_id") or ""))
         return OperationResult(name=request.name, payload={"session": session.to_dict() if session else None})
 
     async def project_sessions_pin(request: OperationRequest) -> OperationResult:
-        # 说明：(置顶状态通过原CoreProjectStore事务持久化，不使用插件私有状态)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(置顶状态通过原CoreProjectStore事务持久化，不使用插件私有状态)。
         project_id = _project_id(request)
         session_ids = await project_store.pin_session(project_id, str(request.payload.get("session_id") or ""))
         if session_ids is None:
@@ -2098,14 +2378,39 @@ def _register_core_session_operations(
 
     async def session_delete(request: OperationRequest) -> OperationResult:
         sid = str(request.payload.get("session_id") or request.payload.get("sessionId") or request.payload.get("id") or "")
+        from .session_architecture import is_protagonist_session
+        if is_protagonist_session(sid):
+            return OperationResult(name=request.name, status="error", payload={"error": "Sunday protagonist cannot be deleted"})
+        from .persistence_host import RevisionConflictError
         from lamtools_core.sub_agent_supervisor import shutdown_parent_sub_agents
+        from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
 
+        current = await session_store.get_readonly_revision(sid)
+        if current is None:
+            return OperationResult(name=request.name, status="error", payload={"error": "Session not found"})
+        record, revision = current
+        if str(record.status).lower() in {"running", "waiting", "interrupting"}:
+            return OperationResult(name=request.name, status="error",
+                                   payload={"error": "Stop the active session before deleting it"})
+        old_desktop = owned_desktop(sid)
+        # Stop child agents before removing their persisted records. Only
+        # report success, and clean up persistent processes, after a real delete.
         await shutdown_parent_sub_agents(sid)
-        if background_process_registry is not None and sid:
+        try:
+            deleted = await session_store.delete(sid, expected_revision=revision)
+        except RevisionConflictError:
+            return OperationResult(name=request.name, status="error",
+                                   payload={"error": "Session changed; refresh before deleting"})
+        if not deleted:
+            return OperationResult(name=request.name, status="error", payload={"error": "Session not found"})
+        if background_process_registry is not None:
             # Deleting a session also ends its long-lived processes; force
             # cleanup is what exempts nothing (ordinary records die anyway).
-            background_process_registry.cleanup_session(sid, force=True)
-        await session_store.delete(sid)
+            await asyncio.to_thread(background_process_registry.cleanup_session, sid, force=True)
+        await stop_desktop(old_desktop, "会话已删除")
+        runtime = getattr(session_store, "_persistent_program_runtime", None)
+        if runtime is not None:
+            runtime.reset(sid)
         return OperationResult(name="session.delete", payload={"deleted": sid})
 
     for name, handler in [("session.list", session_list), ("session.get", session_get), ("session.delete", session_delete)]:
@@ -2132,7 +2437,7 @@ def _register_core_artifact_operations(
         return project
 
     async def artifact_list(request: OperationRequest) -> OperationResult:
-        # 说明：(all_projects 让库一次列出所有项目的资料；
+        # user:“库本身的全局与项目划分也仅是一个文件划分”+(all_projects 让库一次列出所有项目的资料；
         # 项目只是条目的归属，不再要求先选中项目才能看库)。
         project_id = None
         if not request.payload.get("all_projects"):
@@ -2224,15 +2529,20 @@ def _register_core_artifact_operations(
             return OperationResult(name=request.name, status="error", payload={"error": "Artifact path not found"})
         if artifact_path.startswith("attachment://"):
             return OperationResult(name=request.name, status="error", payload={"error": "Attachment-backed artifacts must use attachment.open"})
-        root = Path(project.work_root).resolve()
-        candidate = (root / artifact_path.removeprefix("workspace://")).resolve()
-        try:
+
+        work_root = project.work_root
+        def open_artifact() -> None:
+            root = Path(work_root).resolve()
+            candidate = (root / artifact_path.removeprefix("workspace://")).resolve()
             if record is None:
                 candidate.relative_to(root)
             if not candidate.is_file():
                 raise FileNotFoundError(candidate)
             from lamtools_core.attachment import open_with_default_app
             open_with_default_app(candidate)
+
+        try:
+            await asyncio.to_thread(open_artifact)
         except (FileNotFoundError, OSError, ValueError) as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(name=request.name, payload={"status": "opened", "path": artifact_path})
@@ -2435,7 +2745,7 @@ def _register_core_config_operations(
         for scene in SCENES:
             recent = scene_recent_models(scene)
             scene_models[scene] = recent[0] if recent else ""
-        # 说明：(目录 API 返回当前后台偏好。)
+        # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+(目录 API 返回当前后台偏好。)
         scene_models[SCENE_BACKGROUND] = background_model_preference()
         # ``default_model_id`` is kept as an (always empty) compatibility key:
         # a global default no longer exists, so the UI must not read it.
@@ -2626,7 +2936,7 @@ def _register_model_operations(
     work_root: Path | str | None = None,
 ) -> None:
     from lamtools_core.config.model_group_store import ModelGroupStore
-    from lamtools_core.config.model_store import ModelConfig, ModelStore, normalize_pricing, make_model_record_id
+    from lamtools_core.config.model_store import ModelConfig, ModelStore, normalize_pricing, make_model_record_id, retain_managed_catalog_preference
     from lamtools_core.config.provider_store import ProviderStore
 
     def _store() -> ModelStore:
@@ -2638,7 +2948,7 @@ def _register_model_operations(
         """Resolve a provider display name from the jsonc provider store."""
         if fallback or not provider_id:
             return fallback
-        provider = ProviderStore().get_sync(provider_id)
+        provider = ProviderStore().get_by_id(provider_id)
         return provider.name if provider is not None else fallback
 
     def _payload_model_config(record_id: str, payload: dict[str, Any]) -> ModelConfig:
@@ -2678,7 +2988,7 @@ def _register_model_operations(
             provider_id=provider_id,
             context_window=int(payload.get("context_window") or 0),
             max_output_tokens=int(payload.get("max_output_tokens") or 4096),
-            # 说明：(0 是合法值，不能被默认值吞掉。)
+            # user:“温度/推理预算填 0 要能保存”+(0 是合法值，不能被默认值吞掉。)
             temperature=(
                 0.2 if payload.get("temperature") in (None, "") else float(payload.get("temperature"))
             ),
@@ -2729,6 +3039,7 @@ def _register_model_operations(
                     record_id = f"{base_id[:124]}-{suffix}"
                     suffix += 1
             model = _payload_model_config(record_id, payload)
+            retain_managed_catalog_preference(model, original, payload.get("enabled"), root)
             selected = payload.get("is_default")
             path = store.write_managed(
                 model, scope=scope, work_root=root, original=original,
@@ -3119,7 +3430,7 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
 
     relations_vault = MarkdownVault()
 
-    # 说明：(在当前记忆范围复用笔记的双链解析，索引不改变原文)。
+    # user:“记忆重视联结/易读摘要”+(在当前记忆范围复用笔记的双链解析，索引不改变原文)。
     def _connections(scope: str, root: str | None, path: str) -> dict[str, Any]:
         if not path.lower().endswith((".md", ".markdown")):
             return {}
@@ -3257,7 +3568,7 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
         def action() -> dict[str, Any]:
             from lamtools_core.mem import dreaming as memory_dreaming
 
-            # 说明：(界面删除同样记墓碑)。
+            # user:“用户要求忘记…不被自动整理机制重新恢复”+(界面删除同样记墓碑)。
             title = ""
             try:
                 first = memory.read_memory(scope, root or None, path).strip().splitlines()
@@ -3335,7 +3646,7 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
     async def memory_core_get(request: OperationRequest) -> OperationResult:
         """memory.core.get — the L1 cognition document of one tier.
 
-        说明：(编辑、版本
+        user:“用户应能够查看当前 memory.md / 查看最近一次自动整理时间”+(编辑、版本
         与整理状态一次取回，记忆页不必再拆成三个请求)。
         """
         from lamtools_core.mem import dreaming as memory_dreaming
@@ -3557,6 +3868,9 @@ def _list_llm_provider_configs() -> list[dict[str, Any]]:
             "base_url": provider.base_url,
             "api_key": mask_api_key(provider.api_key),
             "has_api_key": bool(provider.api_key),
+            # (启动与刷新返回同一免填标记，防止首次引导反复弹出。)
+            **({"key_optional": True} if is_local(provider.base_url, provider.extra) else {}),
+            **({"catalog_provider_id": MANAGED_PROVIDER_ID} if managed_identity(provider.base_url, provider.extra) else {}),
             "is_default": provider.is_default,
             "extra": dict(provider.extra),
         }

@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { createServer, type ViteDevServer } from 'vite'
 import { expect, it } from 'vitest'
 
-// 说明：(对设备列表与详情同屏布局做无字、模糊和灰度检查)。
+// user:“桌面端界面参考”+(对设备列表与详情同屏布局做无字、模糊和灰度检查)。
 it('keeps the desktop device list and its selected detail clear', async () => {
   function configureServer(server: ViteDevServer) {
     server.middlewares.use('/remote-desktop-test', async (_req, res, next) => {

@@ -3,8 +3,8 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：
-// 说明：
+// user:“灯箱应该配套缩放UI，支持Ctrl滚轮，提供复制/外部打开键，默认大小自适应，左键可拖动”+
+// user:“支持修改标注…『引用』，直接将已标注/未标注则为原图直接加入输入框”+
 // (展厅里跑真实灯箱与真实查看器：自适应、Ctrl+滚轮、拖动、标注与“复制标注图”都走真手势)。
 it('zooms, pans, annotates and copies the lightbox image', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
@@ -34,7 +34,7 @@ it('zooms, pans, annotates and copies the lightbox image', async () => {
     const stageBox = (await stage.boundingBox())!
     const center = { x: stageBox.x + stageBox.width / 2, y: stageBox.y + stageBox.height / 2 }
 
-    // 说明：(滚轮直接缩放，不再需要按 Ctrl)。
+    // user:“把ctrl加滚轮改成滚轮控制”+(滚轮直接缩放，不再需要按 Ctrl)。
     await page.mouse.move(center.x, center.y)
     await page.mouse.wheel(0, -500)
     await expect.poll(async () => Number.parseInt(await percent.innerText(), 10)).toBeGreaterThan(Number.parseInt(initial, 10))
@@ -76,7 +76,7 @@ it('zooms, pans, annotates and copies the lightbox image', async () => {
     await dialog.getByRole('button', { name: '复制', exact: true }).click()
     await expect.poll(() => page.locator('[data-preview-hint]').innerText()).toContain('已复制标注图')
 
-    // 说明：(标注后走的是“合成图上传”这条链路：引用必须真的交出
+    // user:“标注后无法引用”+(标注后走的是“合成图上传”这条链路：引用必须真的交出
     // 一张能解码的 PNG，而不是原图或空文件；交出后灯箱自行关闭)。
     await dialog.getByRole('button', { name: '引用', exact: true }).click()
     const receipt = page.locator('[data-gallery-reference]')

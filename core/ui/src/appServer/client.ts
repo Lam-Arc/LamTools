@@ -85,7 +85,7 @@ export class CoreAppServerClosedError extends Error {
 /**
  * The server refused a business call because this connection never completed
  * the initialize handshake, and one automatic re-handshake did not fix it.
- * 说明：(不要把英文协议原句丢给用户：
+ * user:"界面出现 Connection is not initialized"+(不要把英文协议原句丢给用户：
  * 面向用户的文案只说清「连接正在重连、稍后再试」，技术原因留在 code 里)。
  */
 export class CoreAppServerNotReadyError extends Error {
@@ -172,7 +172,7 @@ export class CoreAppServerClient {
     try {
       return await this.performRequest(method, params, timeoutMs)
     } catch (error) {
-      // 说明：(服务器这条可重试错误是唯一的
+      // user:"界面出现 Connection is not initialized"+(服务器这条可重试错误是唯一的
       // 自愈信号：说明当前 socket 换过、但客户端还认为握过手。把标记重置后在当前连接上
       // 补一次 initialize，再重试一次；否则按秒轮询会永远静默地撞在同一个拒绝上。)
       if (method === 'initialize' || !isNotInitializedError(error)) throw error
@@ -212,7 +212,7 @@ export class CoreAppServerClient {
     const waiter = { method, threadId, clientId, resolve }
     this.acceptanceWaiters.add(waiter)
     const acknowledgement = this.requestRaw(method, params, timeoutMs, abort.signal).catch(async (error) => {
-      // 说明：(请求超时只读回执，直接断线则交给重连处理，均不自动重发)。
+      // user:“全修”+(请求超时只读回执，直接断线则交给重连处理，均不自动重发)。
       if (error instanceof TransportRequestTimeoutError) {
         try {
           const response = await this.requestRaw('thread/writeReceipts', {

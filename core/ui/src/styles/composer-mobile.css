@@ -1,0 +1,169 @@
+/* Mobile chat: one continuous G2 pill until the actual editor wraps.
+   The expanded layout restores the regular full-width editor and toolbar. */
+.workspace-shell--mobile-chat-detail .composer-bar--floating.composer-bar--mobile-adaptive {
+  /* Equal horizontal and vertical radii: never scale the corner with a
+     tall approval/preamble or the whole outline becomes an elongated ellipse. */
+  border-radius: 26px;
+  corner-shape: superellipse(1.4);
+  overflow: visible;
+}
+.workspace-shell--mobile-chat-detail .composer-bar--mobile-adaptive.composer-bar--mobile-expanded {
+  border-radius: 24px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
+/* A takeover is a tall card, not the radius of the single-line input.
+   Preamble is a sibling of the editor and can grow independently of it. */
+.workspace-shell--mobile-chat-detail .composer-bar--mobile-adaptive:has(> [data-pending-decision-panel]) {
+  border-radius: 26px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
+/* A long pending decision must stay inside the visible viewport, including
+   the keyboard inset. Keep the surface stationary and scroll the panel,
+   rather than moving the entire fixed composer above the screen. */
+.workspace-shell--mobile-chat-detail .composer-bar--mobile-adaptive > [data-pending-decision-panel] {
+  max-height: max(44px, calc(100dvh - var(--composer-bottom-offset, 0px) - var(--composer-rest-bottom, 16px) - 116px));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  margin-inline: auto;
+}
+.workspace-shell--mobile-chat-detail [data-pending-decision-panel] .pending-decision__details[open] {
+  max-height: max(64px, min(25dvh, 160px, calc(100dvh - var(--composer-bottom-offset, 0px) - var(--composer-rest-bottom, 16px) - 240px)));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+}
+.composer-mobile-card {
+  --mobile-composer-side: 44px;
+  --mobile-composer-gap: 4px;
+  padding: 4px 8px;
+}
+.composer-mobile-preamble:empty,
+.composer-mobile-preamble > :empty {
+  display: none;
+}
+.composer-mobile-primary {
+  display: grid;
+  grid-template-columns: var(--mobile-composer-side) minmax(0, 1fr) var(--mobile-composer-side);
+  align-items: end;
+  min-height: 44px;
+  gap: var(--mobile-composer-gap);
+}
+.composer-mobile-attach,
+.composer-mobile-send {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.composer-mobile-card .composer-attachment-button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.composer-mobile-card .core-send-stop-button {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  flex-basis: 36px;
+}
+/* Match glyph weight to the 36px action surface, on both real touch
+   devices and narrow desktop previews. Keep send/stop/resume silhouettes distinct. */
+.composer-mobile-card .core-send-stop-button[data-state="send"]::before {
+  width: 20px;
+  height: 20px;
+}
+.composer-mobile-card .core-send-stop-button[data-state="resume"]::before {
+  width: 18px;
+  height: 18px;
+}
+.composer-mobile-card .core-send-stop-button[data-state="stop"]::before {
+  width: 14px;
+  height: 14px;
+}
+.composer-mobile-card .core-send-stop-button__hold-hint {
+  left: auto;
+  right: 0;
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform: none;
+}
+.composer-mobile-editor {
+  min-width: 0;
+  align-self: center;
+}
+.composer-mobile-editor .inline-file-composer {
+  padding: 0;
+}
+.composer-mobile-editor .cm-content {
+  min-height: 0;
+  padding: 0;
+}
+.composer-mobile-editor .cm-placeholder {
+  display: inline-block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.composer-mobile-editor > textarea {
+  field-sizing: content;
+  min-height: 0;
+  padding: 0;
+  overflow: auto;
+}
+.composer-mobile-secondary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 2px;
+}
+.composer-mobile-secondary[style*="display: none"] { display: none; }
+.composer-mobile-card:not(.is-expanded):not(.has-options) .composer-mobile-secondary {
+  display: none;
+}
+/* As soon as the compact row would wrap, restore the normal arrangement:
+   a full-width editor, then the original actions across the bottom. */
+.composer-mobile-card.is-expanded {
+  display: grid;
+  grid-template-columns: var(--mobile-composer-side) minmax(0, 1fr) var(--mobile-composer-side);
+  column-gap: var(--mobile-composer-gap);
+  align-items: center;
+}
+.composer-mobile-card.is-expanded .composer-mobile-preamble {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.composer-mobile-card.is-expanded .composer-mobile-primary { display: contents; }
+.composer-mobile-card.is-expanded .composer-mobile-editor {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding: 6px 12px 2px;
+}
+.composer-mobile-card.is-expanded .composer-mobile-attach { grid-column: 1; grid-row: 3; }
+.composer-mobile-card.is-expanded .composer-mobile-secondary { grid-column: 2; grid-row: 3; }
+.composer-mobile-card.is-expanded .composer-mobile-send { grid-column: 3; grid-row: 3; }
+
+/* A decision takeover must keep its full width instead of appearing as a
+   narrow text column. The action remains available below it. */
+.composer-mobile-card:not(.is-expanded) .composer-mobile-primary:not(:has(.cm-content, textarea)) .composer-mobile-editor {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.composer-mobile-card:not(.is-expanded) .composer-mobile-primary:not(:has(.cm-content, textarea)) .composer-mobile-attach { grid-column: 1; grid-row: 2; }
+.composer-mobile-card:not(.is-expanded) .composer-mobile-primary:not(:has(.cm-content, textarea)) .composer-mobile-send { grid-column: 3; grid-row: 2; }
+
+/* The regular eight-line cap can still exceed a small phone's visible area
+   while the IME is open. Keep the editor and send row on-screen, and scroll
+   the draft itself. The CodeMirror cap is also set inline by its component. */
+.workspace-shell--mobile-chat-detail .composer-bar--mobile-adaptive {
+  --mobile-composer-editor-space: max(44px, calc(100dvh - var(--composer-bottom-offset, 0px) - var(--composer-rest-bottom, 16px) - 116px));
+}
+.workspace-shell--mobile-chat-detail .composer-mobile-editor > textarea {
+  max-height: min(190px, var(--mobile-composer-editor-space));
+}
+.workspace-shell--mobile-chat-detail .composer-mobile-editor .inline-file-composer .cm-scroller {
+  max-height: min(var(--composer-editor-max-height, calc(8 * 1.6em + 16px)), var(--mobile-composer-editor-space)) !important;
+  overflow-y: auto;
+}

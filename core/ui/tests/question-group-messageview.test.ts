@@ -5,7 +5,7 @@ import MessageView from '@/components/MessageView.vue'
 import type { CoreMessage, MessagePart } from '@/types.ts'
 
 /**
- * 说明：(投影与组件都已验证，若界面仍空白，只剩 MessageView 的
+ * user:“连纯文本都没有”+(投影与组件都已验证，若界面仍空白，只剩 MessageView 的
  * 模板分支没命中。这个测试直接挂载会话气泡，喂一条带 questionGroup 分片的消息。)
  */
 
@@ -53,7 +53,7 @@ describe('MessageView question group render', () => {
   })
 
   /**
-   * 说明：(不会被：提问卡固定在消息主体里渲染，
+   * user:“这个东西是否会被折叠进过程行？”+(不会被：提问卡固定在消息主体里渲染，
    * 过程流的折叠只管它自己内部的推理/工具行。这条测试盯住两件事——完成态过程区
    * 收起时卡片照样在；展开过程区时卡片也不属于过程流。)
    */
@@ -91,7 +91,7 @@ describe('MessageView question group render', () => {
   })
 
   /**
-   * 说明：
+   * user:“question 出现时是否将其它的东西都折叠起来了？能否按正常位置出现？”
    * +(卡片曾经被顶到消息最前面，正文反而落在它后面。现在按被问到的位置跟在正文后。)
    */
   it('places the question card after the answer, where it was asked', () => {
@@ -118,7 +118,7 @@ describe('MessageView question group render', () => {
   })
 
   /**
-   * 说明：(回合状态随消息下发，
+   * user:“暂停不折东西，只有正常完成才折，中断也不折”+(回合状态随消息下发，
    * 过程区按它决定折叠：paused / interrupted 保持展开，completed 才收起。)
    */
   it('folds the process stream only when the turn completed normally', () => {
@@ -149,7 +149,7 @@ describe('MessageView question group render', () => {
   })
 
   /**
-   * 说明：
+   * user:“这个询问框始终被挂在最下，而不是它的正确位置即对应步的最下方”
    * +(卡片跟着它在分片序列里的位置走：问在正文之前就排正文前，问在正文之后就排正文后，
    * 回合恢复后续写的正文不会再把卡片挤到最下面。)
    */

@@ -90,6 +90,8 @@ export interface CoreApiMapper<TRaw, TCore> {
 // ---------------------------------------------------------------------------
 
 export interface CoreSessionListItem {
+  /** Identity of the latest completed turn for the unread sidebar mark. */
+  completionId?: string;
   id: string;
   title: string;
   createdAt: string;
@@ -299,13 +301,13 @@ export interface CoreMessage {
   metadata?: Record<string, unknown>;
 }
 
-/** 说明：(历史编辑绑定打开时显示的会话与版本)。 */
+/** user:“全修”+(历史编辑绑定打开时显示的会话与版本)。 */
 export interface CoreMessageEditBasis {
   threadId: string
   revision: number
 }
 
-/** 说明：(只有替换被接收后才收起编辑草稿)。 */
+/** user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(只有替换被接收后才收起编辑草稿)。 */
 export interface CoreMessageEditRequest {
   turnId: string
   content: string
@@ -372,7 +374,7 @@ export interface CoreRuntimeEvent {
 export type CoreAttachmentStatus = 'uploading' | 'uploaded' | 'failed';
 
 export interface CoreAttachment {
-  // 说明：(文件引用保留真实位置)。
+  // user:“实际为一个 绝对地址”+(文件引用保留真实位置)。
   path?: string;
   id: string;
   filename: string;

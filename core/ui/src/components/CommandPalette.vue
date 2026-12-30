@@ -73,7 +73,7 @@ watch(
   () => props.activeIndex,
   () => {
     void nextTick(() => {
-      // 说明：(多个输入区同时显示建议时只滚动当前菜单)。
+      // user:“确保视觉、功能和交互不退化”+(多个输入区同时显示建议时只滚动当前菜单)。
       const active = listEl.value?.querySelector('.command-item.active')
       active?.scrollIntoView({ block: 'nearest' })
     })
@@ -96,7 +96,7 @@ function commandSourceLabel(command: CoreCommandCatalogItem): string {
 
 function commandLabel(command: CoreCommandCatalogItem): string {
   const detail = command.description || command.title || command.name
-  // 说明：(读屏标签与实际文件 / 上下文触发符一致)。
+  // user:“确保视觉、功能和交互不退化”+(读屏标签与实际文件 / 上下文触发符一致)。
   const prefix = command.metadata?.reference_path ? (command.metadata.context ? '#' : '@') : '/'
   return `${prefix}${command.name}: ${detail}`
 }
@@ -113,6 +113,7 @@ function commandLabel(command: CoreCommandCatalogItem): string {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-background);
   color: var(--text);
   box-shadow: var(--shadow-md);
@@ -149,6 +150,7 @@ function commandLabel(command: CoreCommandCatalogItem): string {
   min-height: 40px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--space-2);
   background: transparent;
   color: var(--text);
@@ -182,6 +184,7 @@ function commandLabel(command: CoreCommandCatalogItem): string {
   height: var(--space-6);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 72%, transparent);
 }
@@ -244,6 +247,7 @@ function commandLabel(command: CoreCommandCatalogItem): string {
   min-width: 20px;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 1px var(--space-1);
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: color-mix(in srgb, var(--text) 65%, transparent);

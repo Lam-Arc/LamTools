@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { classifyLink, opensInBrowser, wantsInternalBrowser } from '../src/browser/linkRouting'
 
-// 说明：
+// user:“只对 http(s) 生效；本地文件引用仍走预览器/编辑器”+
 // (分类规则只有一份：这里把四条去处的边界钉死，入口实现只读结论)。
 describe('browser link routing', () => {
   it('routes http(s) links into the built-in browser', () => {

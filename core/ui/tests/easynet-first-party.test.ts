@@ -12,7 +12,7 @@ vi.mock('@/split/native', async (importOriginal) => ({
   browserDownloadTakeover: vi.fn(async (ready: boolean) => ready),
 }))
 
-// 说明：(正式入口继续复用旧标签，下载详情不会打开第二个 EasyNet)。
+// user:“同时将easy net从插件变成正式功能”+(正式入口继续复用旧标签，下载详情不会打开第二个 EasyNet)。
 it('recognizes the saved EasyNet tab and reuses its original instance', () => {
   const workspace = useWorkspace(ref('easynet-first-party'), undefined, undefined, { persist: false })
   const old = workspace.openBrowserTab('plugin', '["easynet","network"]', 'EasyNet')!

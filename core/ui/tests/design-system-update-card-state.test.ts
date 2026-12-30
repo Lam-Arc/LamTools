@@ -4,7 +4,7 @@ import CoreUpdateCard from '../src/components/CoreUpdateCard.vue'
 describe('update modal control states', () => {
   it('keeps a running install locked while a downloaded update can be closed', async () => {
     const wrapper = mount(CoreUpdateCard, { props: { state: 'downloaded' }, global: { stubs: { Teleport: true } } })
-    // 说明：(已下载只是“等着装”，
+    // user:“更新时可以后台下载。再次点更新键后的卡片继承进度”+(已下载只是“等着装”，
     // 卡片可以关掉；安装包已经校验好，下次打开还能点「立即安装」)。
     expect(wrapper.get('[data-update-confirm]').text()).toBe('立即安装')
     expect((wrapper.get('[data-update-dismiss]').element as HTMLButtonElement).disabled).toBe(false)

@@ -3,7 +3,7 @@ import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
-import { Bookmark, Languages, Lightbulb, MessageCircle, Send, X } from 'lucide-vue-next'
+import { Bookmark, Languages, Lightbulb, MessageCircle, Send, X  } from 'lucide-vue-next'
 import { useAuxiliaryWorkspace } from '@/auxiliary/workspace'
 import { useCorePluginModeContext } from '@/plugins/context.ts'
 import { registerTextSelectionMenuContributor } from '@/components/context-menu/index.ts'
@@ -40,7 +40,7 @@ const decorations = new Map<string, HTMLSpanElement>()
 const content = computed(() => selected.value?.[action.value === 'ask' ? 'explain' : action.value] || '')
 const titles: Record<DisplayAction, string> = { explain: '解释', translate: '翻译', ask: '询问' }
 const visibleTitles = computed(() => auxiliary ? { explain: titles.explain, translate: titles.translate } : titles)
-// 说明：(快速结果保留轻量预览，多轮讨论统一交给辅助对话，并带入已有问答)。
+// user:“询问、翻译、解释这些功能你也看情况重构”+(快速结果保留轻量预览，多轮讨论统一交给辅助对话，并带入已有问答)。
 function continueInPane(mark = selected.value) {
   if (!mark || !auxiliary) return
   if (auxiliary.open({ anchor: mark.anchor, mark })) close()
@@ -197,7 +197,7 @@ function hit(event: MouseEvent): StudyMark | undefined {
   }
 }
 function click(event: MouseEvent) {
-  // 说明：(加载时按钮可能被移除，仍按原始事件路径识别弹层内点击)。
+  // user:“确保视觉、功能和交互不退化”+(加载时按钮可能被移除，仍按原始事件路径识别弹层内点击)。
   if (card.value && event.composedPath().includes(card.value)) return
   if ((event.target as Element)?.closest('.selection-card,[data-context-menu-panel],.study-mark-icon')) return
   if (window.getSelection()?.toString().trim()) return
@@ -288,7 +288,7 @@ onMounted(() => {
   observer.observe(document.body, { subtree: true, childList: true, characterData: true })
 })
 onBeforeUnmount(() => {
-  // 说明：(卸载时取消未完成请求并忽略迟到结果)。
+  // user:“确保视觉、功能和交互不退化”+(卸载时取消未完成请求并忽略迟到结果)。
   close()
   disposed = true; observer?.disconnect(); clearTimeout(timer); clearTimeout(hoverTimer)
   releaseSelectionMenu?.()
@@ -377,7 +377,7 @@ onBeforeUnmount(() => {
 .study-mark-icon--light { --study-mark-color: var(--study-mark-light); }
 .study-mark-icon--dark { --study-mark-color: var(--study-mark-dark); }
 .study-mark-icon { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-inline-end: 3px; vertical-align: -.16em; color: var(--study-mark-color); pointer-events: none; }
-.selection-card { --text: var(--theme-main-text); position: fixed; z-index: var(--z-popover); width: min(360px, calc(100vw - 24px)); max-height: min(60dvh, 440px); display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius); color: var(--text); padding: var(--space-3); font-size: 13px; line-height: 1.35; }
+.selection-card { --text: var(--theme-main-text); position: fixed; z-index: var(--z-popover); width: min(360px, calc(100vw - 24px)); max-height: min(60dvh, 440px); display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); color: var(--text); padding: var(--space-3); font-size: 13px; line-height: 1.35; }
 .selection-card header, .selection-card form { display: flex; gap: var(--space-1); align-items: center; }
 .selection-card .selection-close { margin-left: auto; }
 .selection-card button[aria-pressed=true] { background: color-mix(in srgb, var(--theme-main-text) var(--alpha-active), transparent); color: var(--theme-main-text); }
@@ -400,6 +400,6 @@ onBeforeUnmount(() => {
 .selection-answer .markdown-body :is(ul, ol) { padding-left: var(--space-4); }
 .selection-answer .markdown-body li { margin: 0; }
 .selection-card form { margin-top: var(--space-2); }
-.selection-card textarea { flex: 1; width: 100%; min-width: 0; resize: none; max-height: 7.25em; overflow: auto; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); padding: var(--space-2); background: var(--theme-composer-soft-background); color: var(--theme-composer-text); font: inherit; line-height: 1.45; outline: none; }
+.selection-card textarea { flex: 1; width: 100%; min-width: 0; resize: none; max-height: 7.25em; overflow: auto; border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: var(--space-2); background: var(--theme-composer-soft-background); color: var(--theme-composer-text); font: inherit; line-height: 1.45; outline: none; }
 .selection-card button:disabled { opacity: .45; }
 </style>

@@ -86,13 +86,13 @@ export { default as CoreRuntimeMenu } from '@/components/CoreRuntimeMenu.vue';
 export { default as CoreWorkspaceMenu } from '@/components/CoreWorkspaceMenu.vue';
 export { default as CoreModelThinkingMenu } from '@/components/CoreModelThinkingMenu.vue';
 export { default as CoreSubAgentPanel } from '@/components/CoreSubAgentPanel.vue';
-// 说明：(公开通用分屏宿主与独立的子代理内容)。
-// 说明：(对话面板与分屏入口可复用，保持独立的小模块)。
+// user:“CoreSubAgentPane，rename to **Split Pane**  分屏”+(公开通用分屏宿主与独立的子代理内容)。
+// user:“辅助对话”+(对话面板与分屏入口可复用，保持独立的小模块)。
 export { default as CoreAuxiliaryChat } from '@/components/CoreAuxiliaryChat.vue';
 export { createAuxiliaryWorkspace, AuxiliaryWorkspaceKey, type AuxiliaryContext, type AuxiliaryEnvironment } from '@/auxiliary/workspace';
 export { default as CoreSubAgentView } from '@/components/CoreSubAgentView.vue';
 export { useWorkspace } from '@/workspace/useWorkspace';
-// 说明：(插件作者和宿主共用分屏自绘页面的类型契约)。
+// user:“支持一下”+(插件作者和宿主共用分屏自绘页面的类型契约)。
 export type { PluginPageEntry, PluginPageContext, PluginPageModule, PluginPageScope } from '@/plugins/pages';
 export type { SplitTab, SplitContent, SurfaceMode, SurfaceFrame } from '@/workspace/types';
 export { default as CoreSubAgentDialog } from '@/components/CoreSubAgentDialog.vue';

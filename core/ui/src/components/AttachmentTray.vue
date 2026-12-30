@@ -132,7 +132,7 @@ const emit = defineEmits<{
 function onContextMenu(event: MouseEvent, item: CoreAttachment): void {
   if (isNativeContextTarget(event.target)) return;
   const failed = item.status === 'failed'
-  // 说明：(上传未完成时右键菜单与不可预览按钮保持一致)。
+  // user:“确保视觉、功能和交互不退化”+(上传未完成时右键菜单与不可预览按钮保持一致)。
   const items: ContextMenuEntry[] = item.status === 'uploading'
     ? [{ id: 'remove', get label() { return t("移除") }, icon: Trash2, destructive: true, action: () => emit('remove', item.id) }]
     : failed
@@ -162,7 +162,7 @@ function extension(item: CoreAttachment): string {
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv', 'avi'])
 
-// 说明：(输入框上方的待发附件里，图片和视频直接铺大缩略图；
+// user:“图片和视频附件以大缩略显示”+(输入框上方的待发附件里，图片和视频直接铺大缩略图；
 // 文档类使用“中号胶囊”，图标 + 文件名 + 类型，避免一排大卡片挤满输入区)。
 function isDisplayImage(item: CoreAttachment): boolean {
   return item.status !== 'failed' && (item.preview_type === 'image' || item.mime_type.startsWith('image/'))
@@ -177,7 +177,7 @@ function isDisplayMedia(item: CoreAttachment): boolean {
   return isDisplayImage(item) || isDisplayVideo(item)
 }
 
-// 说明：
+// user:“假如输入框就只有一个胶囊呢，也要被叠到像是三行那么高的位置吗”+
 // (没有图片/视频时，胶囊列高度跟随内容；只有存在媒体卡片时，胶囊列才撑到
 // 三行高度，让连续小附件像一列夹在媒体卡片之间)。
 const hasMedia = computed(() => props.attachments.some(item => isDisplayMedia(item)))
@@ -195,7 +195,7 @@ interface TrayColumn {
 /** Media cards are as tall as three compact pills; keep that rule in one place. */
 const STACK_CAPACITY = 3
 
-// 说明：
+// user:“那三个附件纵向堆叠起来，夹在图片和视频的中间”+
 // (保持上传顺序：媒体各自占一列；连续的小附件按 3 个一列纵向叠放，
 // 第 4 个另起一列但仍留在原来的位置。例如 图片+4附件+视频+1附件+视频 →
 // 图片 / 3附件 / 1附件 / 视频 / 1附件 / 视频。)
@@ -330,6 +330,7 @@ watch(
   gap: var(--space-1);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 26px 0 5px;
   background: color-mix(in srgb, var(--theme-composer-soft-background) 82%, transparent);
   color: var(--text);
@@ -376,6 +377,7 @@ watch(
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0;
   background: color-mix(in srgb, var(--theme-composer-soft-background) 80%, transparent);
   color: var(--text);
@@ -428,6 +430,7 @@ watch(
   height: 20px;
   place-items: center;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, #000 48%, transparent);
   color: #fff;
 }
@@ -471,6 +474,7 @@ watch(
   position: absolute;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: color-mix(in srgb, var(--text) 62%, transparent);
 }
@@ -500,6 +504,7 @@ watch(
   height: 22px;
   padding: 0 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 10px;
   font-weight: 700;
   transform: translateY(-50%);

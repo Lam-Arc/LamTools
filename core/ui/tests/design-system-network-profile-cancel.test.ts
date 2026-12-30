@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import ImportProfile from '../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ImportProfile.vue'
 
-// 说明：(订阅操作取消时保留输入，不继续后续操作或假装保存成功)。
+// user:“确保视觉、功能和交互不退化”+(订阅操作取消时保留输入，不继续后续操作或假装保存成功)。
 it.each(['stop', 'config'])('keeps the draft when %s is cancelled', async phase => {
   const run = vi.fn(async (method: string) => method === `proxy.${phase}` ? { cancelled: true } : {})
   const session = { state: { proxy: { running: true } }, accelerated: false, busy: '', notice: '', run, loadProxy: vi.fn(), toggleAcceleration: vi.fn() }

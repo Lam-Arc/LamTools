@@ -96,14 +96,14 @@
 
 <script setup lang="ts">
 import SundayStatus from '@/components/SundayStatus.vue'
-// 说明：(进程刷新使用共享旋转反馈)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(进程刷新使用共享旋转反馈)。
 import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
-// 说明：(进程日志标签使用共享键盘导航)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(进程日志标签使用共享键盘导航)。
 import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { RotateCw, Square, X } from 'lucide-vue-next'
+import { RotateCw, Square, X  } from 'lucide-vue-next'
 import type { RightSidebarRpc } from '@/right-sidebar/types.ts'
 
 interface BackgroundProcessItem {
@@ -255,7 +255,7 @@ async function selectLogStream(stream: 'stdout' | 'stderr'): Promise<void> {
 async function fetchLog(process: BackgroundProcessItem, stream: 'stdout' | 'stderr'): Promise<void> {
   const requestRpc = props.requestRpc
   if (!requestRpc || !props.sessionId) return
-  // 说明：(切换进程或日志时只显示当前请求的结果，旧响应不能覆盖新选择)。
+  // user:“确保视觉、功能和交互不退化”+(切换进程或日志时只显示当前请求的结果，旧响应不能覆盖新选择)。
   const revision = ++logRevision
   logState.value = { content: '', truncated: false, missing: false }
   try {
@@ -354,7 +354,7 @@ watch(() => props.processSignal, (event) => {
   void fetchProcesses()
 })
 
-// 说明：(后台进程页在隐藏标签中暂停轮询，返回时更新)。
+// user:“右侧栏上方所有项均收进broswer”+(后台进程页在隐藏标签中暂停轮询，返回时更新)。
 function syncPolling() {
   if (pollTimer) clearInterval(pollTimer)
   if (tickTimer) clearInterval(tickTimer)
@@ -407,6 +407,7 @@ defineExpose({ fetchProcesses })
   color: color-mix(in srgb, var(--text) 58%, transparent);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 
@@ -473,6 +474,7 @@ defineExpose({ fetchProcesses })
     transform var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 
@@ -489,6 +491,7 @@ defineExpose({ fetchProcesses })
   width: .625rem;
   height: .625rem;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 24%, transparent);
 }
 
@@ -590,6 +593,7 @@ defineExpose({ fetchProcesses })
   min-height: 22px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 55%, transparent);
   padding: 0 var(--space-2);
@@ -614,6 +618,7 @@ defineExpose({ fetchProcesses })
   margin: 0;
   padding: var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-sunken-background, transparent) 88%, transparent);
   color: color-mix(in srgb, var(--text) 82%, transparent);
   font-family: var(--font-mono);

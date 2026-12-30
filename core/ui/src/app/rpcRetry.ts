@@ -1,7 +1,7 @@
 import { TransportRpcError, TransportRequestTimeoutError } from '@/transport/types.ts'
 
 /**
- * 说明：(一次「参数不被接受」被
+ * user:“虽然消息发出去了，但是显示输入参数保存失败这个报错”+(一次「参数不被接受」被
  * 当成网络抖动重试了六次，界面等了三秒多才弹红字；服务器已经明确拒绝的请求，重试
  * 不会让答案变对，只会把一条错误放大成六条日志)。
  *

@@ -19,9 +19,9 @@
         </button>
       </header>
 
-      <!-- 说明：(这张面板只说“在哪台设备上跑”；
+      <!-- user:“项目不应该和环境放在一个选项内”+(这张面板只说“在哪台设备上跑”；
            项目是会话列表里可折叠的父级，不再和这里混在一起)。 -->
-      <!-- 说明：(当前设备是状态行，只有连接行可以点击)。 -->
+      <!-- user:“不需要的入口该删就删，M 的 UI 你全权负责做主”+(当前设备是状态行，只有连接行可以点击)。 -->
       <div class="mobile-context__row is-active" aria-current="true" data-mobile-context-env>
         <MonitorSmartphone :size="18" :stroke-width="1.8" aria-hidden="true" />
         <span class="mobile-context__row-body">
@@ -30,7 +30,7 @@
         </span>
         <Check :size="16" :stroke-width="2.2" aria-hidden="true" />
       </div>
-      <!-- 说明：
+      <!-- user:“连接的入口在哪里？点击选择环境应该提供入口，这样才够直觉”+
            (选环境的面板里直接给一条可点的「连接电脑」：扫码/粘贴票据 → 设置里的设备连接页；已连上时同一行改成「管理连接」)。 -->
       <button
         type="button"
@@ -54,7 +54,7 @@ import { Check, ChevronRight, Link2, MonitorSmartphone, X } from 'lucide-vue-nex
 import { t } from '@/i18n/index.ts'
 
 /**
- * 说明：→“项目不应该和环境放在一个选项内”+
+ * user:“点击后打开环境与项目选择面板”→“项目不应该和环境放在一个选项内”+
  * (这里只负责运行环境：目前只有本机 Android，远程电脑接入后在同一面板里列出；
  *  项目与会话在列表里以可折叠分组呈现，不在这张面板里选)。
  */
@@ -90,7 +90,7 @@ const emit = defineEmits<{
 }
 
 .mobile-context__sheet {
-  /* 说明：(横屏底部面板按内容限宽，背景仍挡住整屏)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(横屏底部面板按内容限宽，背景仍挡住整屏)。 */
   box-sizing: border-box;
   inline-size: min(100%, 560px);
   margin-inline: auto;
@@ -98,7 +98,7 @@ const emit = defineEmits<{
   z-index: 1;
   max-height: 78vh;
   overflow-y: auto;
-  /* 说明：(这张面板在 .workspace-shell 之外，拿不到壳里定义的
+  /* user:“这里中间没有对齐，改一下”+(这张面板在 .workspace-shell 之外，拿不到壳里定义的
      --safe-area-bottom；整个 padding 简写会因为一个未定义变量被判无效、全部退成 0，
      标题于是贴着屏幕左缘被裁掉。这里给每个变量兜底，底部再多留一档避开系统手势条)。 */
   padding: var(--space-3) var(--space-4) calc(var(--space-5) + var(--safe-area-bottom, 0px));

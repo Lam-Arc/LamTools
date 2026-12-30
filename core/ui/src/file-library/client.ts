@@ -28,6 +28,34 @@ export interface LibraryReceipt {
 export interface ProjectFileEntry { name: string; type: 'directory' | 'file'; size: number }
 export interface ProjectText { content: string; path: string; revision: string }
 export interface ProjectRename { from: string; path: string; name: string; warning?: string }
+export interface ProjectActionResult { ok: number; failed: number; skipped?: number; items?: unknown }
+
+// Copy is not idempotent (the Core uses conflict: rename). Only an exact source
+// receipt proves success; a failed write can still have left a visible target.
+export function projectCopyReceipts(paths: string[], root: string | undefined, directory: string,
+  result: ProjectActionResult | undefined, listing?: ProjectFileEntry[]) {
+  const confirmed: string[] = [], retry: string[] = [], uncertain: string[] = []
+  const windows = typeof root === 'string' && /^(?:[a-z]:[\\/]|\\\\)/i.test(root)
+  const normalize = (path: string) => windows ? path.replace(/\\/g, '/').toLowerCase() : path
+  const absoluteRoot = root && (windows || root.startsWith('/')) ? normalize(root).replace(/\/+$/, '') : undefined
+  const destination = absoluteRoot === undefined ? undefined : absoluteRoot + (directory ? '/' + normalize(directory) : '')
+  const rows = Array.isArray(result?.items) ? result.items : []
+  const names = listing && new Set(listing.map(item => normalize(item.name)))
+  const expectedPaths = paths.map(path => absoluteRoot === undefined ? undefined : absoluteRoot + '/' + normalize(path))
+  for (const path of paths) {
+    const expected = absoluteRoot === undefined ? undefined : absoluteRoot + '/' + normalize(path)
+    const matching = expected === undefined ? [] : rows.filter(row => row && typeof row.path === 'string' && normalize(row.path) === expected)
+    const receipt = matching.length === 1 && expectedPaths.filter(item => item === expected).length === 1 ? matching[0] : undefined
+    const target = typeof receipt?.target === 'string' && destination !== undefined && normalize(receipt.target).startsWith(destination + '/')
+      ? normalize(receipt.target).slice(destination.length + 1) : ''
+    const exactTarget = !!target && !target.includes('/') && target !== '.' && target !== '..'
+    if (receipt?.status === 'ok' && exactTarget) confirmed.push(path)
+    else if (receipt?.status === 'skipped' || (receipt?.status === 'failed' &&
+      (receipt.target === undefined || (exactTarget && names && !names.has(target))))) retry.push(path)
+    else uncertain.push(path)
+  }
+  return { confirmed, retry, uncertain }
+}
 
 const REVISION = /^sha256:[0-9a-f]{64}$/
 
@@ -124,8 +152,8 @@ export function fileLibraryClient(invoke: FileHostInvoke, host: 'desktop' | 'mob
     },
     async action(owner: FileOwner, projectId: string, options: {
       action: 'favorite' | 'tag' | 'delete' | 'copy'; paths: string[]; tag?: string; directory?: string; confirm?: boolean
-    }): Promise<{ ok: number; failed: number; skipped?: number }> {
-      const value = await request(owner, 'POST', '/file-library/projects/' + encodeURIComponent(projectId) + '/action', options) as { ok: number; failed: number; skipped?: number }
+    }): Promise<ProjectActionResult> {
+      const value = await request(owner, 'POST', '/file-library/projects/' + encodeURIComponent(projectId) + '/action', options) as ProjectActionResult
       if (!value || typeof value.ok !== 'number' || typeof value.failed !== 'number') throw new Error('未确认文件操作结果')
       return value
     },
@@ -145,12 +173,20 @@ export function fileLibraryClient(invoke: FileHostInvoke, host: 'desktop' | 'mob
       let finish: (error?: Error) => void = () => undefined
       let timer: ReturnType<typeof setTimeout> | undefined
       let progress = -1
+      let settled = false
+      let requested = false
       const done = new Promise<void>((resolve, reject) => {
-        finish = error => { if (error) reject(error); else resolve() }
+        finish = error => {
+          if (settled) return
+          settled = true
+          if (error) reject(error)
+          else resolve()
+        }
       })
       // The RPC may not have replied when a native event first settles this.
       void done.catch(() => undefined)
       const idle = () => {
+        if (settled) return
         if (timer !== undefined) clearTimeout(timer)
         timer = setTimeout(() => finish(new Error('未确认送达。请先查看传输记录；重试仍使用同一编号。')), 60_000)
       }
@@ -160,28 +196,38 @@ export function fileLibraryClient(invoke: FileHostInvoke, host: 'desktop' | 'mob
       const abort = () => finish(new DOMException('已离开本次文件操作', 'AbortError'))
       const unlisten = await listen<TransferSnapshot>('p2p-state', event => {
         const item = find(event.payload)
-        if (!item) return
+        if (!item || settled) return
         if (item.state === 'completed') finish()
-        else if (item.state === 'cancelled' || item.state === 'failed') finish(new Error(String(item.message || '传输未完成')))
+        else if (requested && (item.state === 'cancelled' || item.state === 'failed')) finish(new Error(String(item.message || '传输未完成')))
         else if (typeof item.transferred === 'number' && item.transferred !== progress) { progress = item.transferred; idle() }
       })
       try {
         signal?.throwIfAborted()
         signal?.addEventListener('abort', abort, { once: true })
-        // A previous attempt may have delivered the file during a disconnect.
-        // Reuse the receiver's exact receipt rather than starting it again.
-        const current = await invoke('p2p_status') as TransferSnapshot
-        signal?.throwIfAborted()
-        if (find(current)?.state === 'completed') return
         idle()
-        const reply = await invoke('p2p_call', {
-          method: 'source' in ref ? 'file-library/send-host-file' : 'file-library/send-project-file',
-          expectedPeer: peer, timeoutMs: 30_000,
-          params: 'source' in ref ? { id, path: ref.path } : { id, project_id: ref.projectId, path: ref.path },
-        }) as { requested?: boolean; id?: string }
-        if (!reply?.requested || reply.id !== id) throw new Error('电脑未确认发送请求')
-        await done
+        // A receipt (or an abort/idle deadline) can settle before *either*
+        // native call returns. Do not dispatch a second transfer after that.
+        const request = async () => {
+          if (settled) return done
+          const current = await invoke('p2p_status') as TransferSnapshot
+          if (settled) return done
+          if (find(current)?.state === 'completed') { finish(); return done }
+          requested = true
+          const reply = await invoke('p2p_call', {
+            method: 'source' in ref ? 'file-library/send-host-file' : 'file-library/send-project-file',
+            expectedPeer: peer, timeoutMs: 30_000,
+            params: 'source' in ref ? { id, path: ref.path } : { id, project_id: ref.projectId, path: ref.path },
+          }) as { requested?: boolean; id?: string }
+          if (settled) return done
+          if (!reply?.requested || reply.id !== id) throw new Error('电脑未确认发送请求')
+          return done
+        }
+        // The correlated receiver receipt is stronger evidence than whether
+        // the sender's RPC acknowledgement arrived. Losing the race does not
+        // cancel a native transfer; it only stops waiting in this view.
+        await Promise.race([done, request()])
       } finally {
+        settled = true
         if (timer !== undefined) clearTimeout(timer)
         signal?.removeEventListener('abort', abort)
         unlisten()

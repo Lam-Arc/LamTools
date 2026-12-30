@@ -22,6 +22,7 @@ import { defineComponent, h, onBeforeUnmount, provide, ref, shallowRef, watch, t
 import type { Component } from 'vue'
 import { getMode } from '@/plugins/registry.ts'
 import { CORE_PLUGIN_MODE_CONTEXT, useCorePluginModeContext, type CorePluginModeContext } from '@/plugins/context.ts'
+import HistoryLoadingIndicator from '@/components/HistoryLoadingIndicator.vue'
 
 const props = defineProps<{
   modeId: string

@@ -27,7 +27,7 @@
           <button class="btn btn--ghost" type="button" :disabled="loading || busy" @click="saveField('proxy')">{{ t("保存") }}</button>
         </div>
       </div>
-      <p class="general-hint">{{ t("模型、MCP、命令工具、网页抓取与搜索、插件安装、软件更新下载的出口流量都将经此代理； 应用界面内的网页（渲染层）跟随系统代理设置。留空时这些流量直连，不读取系统环境变量。 本机地址（localhost、127.0.0.1、::1）始终直连。") }}</p>
+      <p class="general-hint">{{ t("填写后优先使用此代理。留空时自动使用 Easy Net 已连接的代理，再尝试 Windows 手动系统代理；均未设置时直连。直连地址保持直连，网页界面仍遵循系统设置。") }}</p>
       <label class="field">
         <input
           v-model="form.proxy"
@@ -121,9 +121,21 @@
         <p class="general-hint general-hint--inline">{{ t("打开后阻止系统进入空闲休眠（手动睡眠、合盖休眠不受影响），长任务不会被中断。") }}</p>
         <SundaySwitch
           :model-value="keepAwake"
-          :disabled="loading || busy"
+          :disabled="loading || busy || keepAwakeLoading"
           :label="t('保持电脑运行')"
-          @update:model-value="toggleKeepAwake"
+          @update:model-value="setKeepAwake('enabled', $event)"
+        />
+      </div>
+      <div class="general-toggle-row">
+        <p class="general-hint general-hint--inline">
+          <strong>{{ t("工作时防止自动熄屏") }}</strong><br />
+          {{ t("任务执行或实时会话期间保持屏幕开启。工作结束后恢复系统设置，手动锁屏和熄屏不受影响。") }}
+        </p>
+        <SundaySwitch
+          :model-value="displayWhileWorking"
+          :disabled="loading || busy || keepAwakeLoading"
+          :label="t('工作时防止自动熄屏')"
+          @update:model-value="setKeepAwake('display_while_working', $event)"
         />
       </div>
     </article>
@@ -163,7 +175,7 @@
         <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
-    <!-- 说明：(一个开关同时控制
+    <!-- user:“设置中新增：主动记忆（Memory）…默认状态：开启”+(一个开关同时控制
          核心认知自动注入与后台整理；关闭不删除任何已保存记忆，也不影响手动使用)。 -->
     <article class="setting-card" data-memory-active-card>
       <div class="subhead">
@@ -184,7 +196,7 @@
         <SundayStatusMark kind="success" :size="15" />{{ t("已保存") }}</p>
     </article>
 
-    <!-- 说明：
+    <!-- user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
          (通用页用一眼能看懂的开关表达普通 Enter 的落点：开=直接引导，关=排队；
           开关只改之后的发送，Ctrl/Cmd+Enter 永远执行另一种，都不动已排队的项。) -->
     <article class="setting-card" data-send-behavior-card>
@@ -225,7 +237,7 @@
         />
       </label>
       <p class="general-hint">{{ t("头像：上传一张图片并调整裁切；留空时显示名称首字母。") }}</p>
-      <!-- 说明：(不再让用户填图片地址，
+      <!-- user:“助手头像那块别填链接 上传，裁切”+(不再让用户填图片地址，
            改为选择本地图片后当场拖动、缩放裁切，导出正方形头像并立即保存) -->
       <AssistantAvatarField
         :avatar="assistantAvatarDraft"
@@ -235,7 +247,7 @@
         :disabled="loading || assistantDisplayBusy"
         @change="applyAssistantAvatar"
       />
-      <!-- 说明：
+      <!-- user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
            (尺寸与圆角率做成可调项；裁切圈与消息区同步按这两个值显示) -->
       <div class="assistant-avatar-tuners">
         <SundayRange
@@ -284,11 +296,12 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'
@@ -319,7 +332,7 @@ import {
 } from '@/composables/useAssistantDisplayPreferences.ts'
 
 const languageOptions = [...UI_LANGUAGES]
-// 说明：(开关直接生效并记住选择，不需要再点保存)。
+// user:“设置中把它标记为实验性功能”+(开关直接生效并记住选择，不需要再点保存)。
 const splitPreview = useSplitPreviewPreference()
 const languageSaving = ref(false)
 async function changeLanguage(locale: string) {
@@ -335,7 +348,7 @@ async function changeLanguage(locale: string) {
   }
 }
 
-// 说明：
+// user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
 // (开关只表达普通 Enter 的落点：开=直接引导，关=排队，Ctrl/Cmd+Enter 永远执行另一种。
 //   写库串行化：连点开关时后一次意图覆盖前一次；失败只退回到最后一次确认保存的值，
 //   启动读库也不能盖掉用户在读完之前的操作。)
@@ -415,6 +428,7 @@ async function changeSendBehavior(rawMode: unknown): Promise<void> {
     }
   } finally {
     sendBehaviorWriting = false
+    setCoreSendBehaviorMode(sendBehaviorPersisted)
   }
 }
 
@@ -443,6 +457,8 @@ const busyKeys = ref<FieldKey[]>([])
 const savedField = ref<FieldKey | ''>('')
 const error = ref('')
 const keepAwake = ref(false)
+const displayWhileWorking = ref(true)
+const keepAwakeLoading = ref(false)
 const keepAwakeSaving = ref(false)
 const askAutoContinue = ref(false)
 const askAutoContinueSaving = ref(false)
@@ -456,19 +472,34 @@ const memoryActiveSaving = ref(false)
 const memoryActiveLoading = ref(false)
 const memoryActiveSaved = ref(false)
 
-// 说明：“支持自定义 Assistant 显示名称和头像”
+// user:“Assistant 可选择是否使用消息气泡”“支持自定义 Assistant 显示名称和头像”
 // “支持开启或关闭自动气泡拆分”+(三项都只是显示偏好：读侧在消息渲染里同步生效，
 // 这里负责编辑，并写进既有设置命名空间持久化，不新增存储体系)。
 const assistantAppearance = assistantDisplayPreferences
 const assistantNameDraft = ref(assistantAppearance.name)
 const assistantAvatarDraft = ref(assistantAppearance.avatar)
-// 说明：
+// user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
 // (尺寸/圆角率用草稿值驱动预览，停手 400ms 后合并写一次设置，避免拖动时反复落盘)
 const assistantAvatarSizeDraft = ref(assistantAppearance.avatarSize)
 const assistantAvatarRoundnessDraft = ref(assistantAppearance.avatarRoundness)
 const assistantDisplaySaving = ref(false)
 const assistantDisplaySaved = ref(false)
 const assistantDisplayBusy = computed(() => busy.value || assistantDisplaySaving.value)
+
+// Keep untouched drafts current without erasing a user's unsaved edits.
+watch(() => assistantAppearance.name, (next, previous) => {
+  if (assistantNameDraft.value === previous) assistantNameDraft.value = next
+}, { flush: 'sync' })
+watch(() => assistantAppearance.avatar, (next, previous) => {
+  if (assistantAvatarDraft.value === previous) assistantAvatarDraft.value = next
+}, { flush: 'sync' })
+watch(() => assistantAppearance.avatarSize, (next, previous) => {
+  if (assistantAvatarSizeDraft.value === previous) assistantAvatarSizeDraft.value = next
+}, { flush: 'sync' })
+watch(() => assistantAppearance.avatarRoundness, (next, previous) => {
+  if (assistantAvatarRoundnessDraft.value === previous) assistantAvatarRoundnessDraft.value = next
+}, { flush: 'sync' })
+
 
 function syncAssistantDrafts(): void {
   assistantNameDraft.value = assistantAppearance.name
@@ -484,17 +515,24 @@ function applyAssistantAppearance(value: unknown): void {
 
 async function persistAssistantAppearance(patch: Partial<AssistantDisplayPreferences>): Promise<boolean> {
   const previous = assistantDisplaySnapshot()
-  const next = setAssistantDisplayPreferences(patch)
+  setAssistantDisplayPreferences(patch)
   assistantDisplaySaving.value = true
   assistantDisplaySaved.value = false
   error.value = ''
   try {
-    await props.requestRpc('settings.update', { namespace: ASSISTANT_DISPLAY_NAMESPACE, value: next })
+    await props.requestRpc('settings.update', { namespace: ASSISTANT_DISPLAY_NAMESPACE, value: patch })
     assistantDisplaySaved.value = true
     return true
   } catch (e) {
     // 保存失败就退回上一次成功的取值，界面不能显示一个后端没存下的状态
-    setAssistantDisplayPreferences(previous)
+    // Restore only our failed patch, not an unrelated concurrent API change.
+    const current = assistantDisplaySnapshot()
+    const rollback = Object.fromEntries(
+      (Object.keys(patch) as (keyof AssistantDisplayPreferences)[])
+        .filter(key => current[key] === patch[key])
+        .map(key => [key, previous[key]]),
+    ) as Partial<AssistantDisplayPreferences>
+    setAssistantDisplayPreferences(rollback)
     error.value = e instanceof Error ? e.message : String(e)
     return false
   } finally {
@@ -528,7 +566,7 @@ const assistantAvatarInitial = computed(
   () => (assistantNameDraft.value.trim().charAt(0) || 'A').toUpperCase(),
 )
 
-// 说明：(裁切按下的“应用”就是头像的确认动作，
+// user:“助手头像那块别填链接 上传，裁切”+(裁切按下的“应用”就是头像的确认动作，
 // 因此上传/移除都直接保存头像；名称输入仍走卡片右上角的保存，不顺手提交草稿)
 async function applyAssistantAvatar(avatar: string): Promise<void> {
   if (assistantDisplayBusy.value) return
@@ -600,6 +638,29 @@ const thresholdSettingsDraft = useSettingsDraft({
   restore: value => { memoryThresholdDraft.value = value; error.value = '' },
   save: saveMemoryThreshold, busy: navigationBusy, error,
 })
+function onPreferenceChange(event: Event) {
+  const detail = (event as CustomEvent<{ namespace: string; value: Record<string, unknown> }>).detail
+  if (!detail) return
+  const { namespace, value } = detail
+  if (namespace === CORE_SEND_BEHAVIOR_NAMESPACE && !sendBehaviorWriting) {
+    const mode = normalizeCoreSendBehaviorMode(value.mode)
+    if (mode) {
+      ++sendBehaviorEditVersion
+      sendBehaviorPersisted = mode
+    }
+  } else if (namespace === KEEP_AWAKE_NAMESPACE && !keepAwakeSaving.value) {
+    keepAwake.value = !!value.enabled
+    displayWhileWorking.value = value.display_while_working !== false
+  } else if (namespace === MEMORY_RESUME_NAMESPACE && !memoryResumeSaving.value) {
+    memoryResume.value = value.enabled !== false
+    const saved = String(readMemoryThreshold(value))
+    if (!thresholdSettingsDraft.dirty.value) memoryThresholdDraft.value = saved
+    thresholdSettingsDraft.accept(saved)
+  }
+}
+onMounted(() => window.addEventListener('lamtools:preference-changed', onPreferenceChange))
+onBeforeUnmount(() => window.removeEventListener('lamtools:preference-changed', onPreferenceChange))
+
 function refreshNetwork() {
   networkDrafts.proxy.requestReplace(() => void fetchConfig(), Object.values(networkDrafts).map(item => item.draft))
 }
@@ -653,30 +714,34 @@ async function saveField(key: FieldKey) {
 onMounted(fetchConfig)
 
 async function fetchKeepAwake() {
-  if (!keepAwakeSupported.value) return
+  if (!keepAwakeSupported.value || keepAwakeLoading.value || keepAwakeSaving.value) return
+  keepAwakeLoading.value = true
   error.value = ''
   try {
     const value = readValue(await props.requestRpc('settings.get', { namespace: KEEP_AWAKE_NAMESPACE }))
     keepAwake.value = !!value.enabled
+    displayWhileWorking.value = value.display_while_working !== false
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    keepAwakeLoading.value = false
   }
 }
 
-async function toggleKeepAwake() {
-  if (!keepAwakeSupported.value || keepAwakeSaving.value) return
-  const next = !keepAwake.value
-  const previous = keepAwake.value
-  keepAwake.value = next
+async function setKeepAwake(key: 'enabled' | 'display_while_working', next: boolean) {
+  if (!keepAwakeSupported.value || keepAwakeLoading.value || keepAwakeSaving.value) return
+  const setting = key === 'enabled' ? keepAwake : displayWhileWorking
+  const previous = setting.value
+  setting.value = next
   keepAwakeSaving.value = true
   error.value = ''
   try {
     await props.requestRpc('settings.update', {
       namespace: KEEP_AWAKE_NAMESPACE,
-      value: { enabled: next },
+      value: { [key]: next },
     })
   } catch (e) {
-    keepAwake.value = previous
+    setting.value = previous
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     keepAwakeSaving.value = false
@@ -888,6 +953,7 @@ onMounted(fetchSendBehavior)
   flex: 0 0 auto;
   padding: 1px var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) var(--alpha-hover), transparent);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 65%, transparent);
   font-size: 10px;
@@ -899,6 +965,7 @@ onMounted(fetchSendBehavior)
   padding: 9px 12px;
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
   font-size: 13px;

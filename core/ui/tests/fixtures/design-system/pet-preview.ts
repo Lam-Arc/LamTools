@@ -1,6 +1,6 @@
 import { createApp, h } from 'vue'
 import PetPreview from '@/pet/ui/PetPreview.vue'
-// 说明：(本地运行桌宠预览，检查菜单在覆盖层上可点击)。
+// user:“确保视觉、功能和交互不退化”+(本地运行桌宠预览，检查菜单在覆盖层上可点击)。
 const host = document.createElement('div')
 host.id = 'pet-preview-fixture'
 host.style.cssText = 'position:fixed; inset:0; z-index:300'

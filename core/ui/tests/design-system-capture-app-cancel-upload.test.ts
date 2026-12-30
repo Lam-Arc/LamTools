@@ -8,7 +8,7 @@ vi.mock('../src/pet/bridge', () => ({ showPingCapture: vi.fn(async () => {}), he
 vi.mock('../src/pet/agent/client', () => ({ createPetAgentClient: () => ({ uploadScreenshot: mocks.upload, close: mocks.closeClient, attachmentInput: vi.fn() }) }))
 vi.mock('../src/pet/agent/host', () => ({ PetAgentHost: class { async pingTarget() { return { projectId: 'p', sessionId: 's' } } channel() { return { sessionId: 's', projectId: 'p', send: mocks.send } } } }))
 
-// 说明：(上传中取消后不再发送消息或重复关闭客户端)。
+// user:“任何步骤按 Esc 都可以安全退出”+(上传中取消后不再发送消息或重复关闭客户端)。
 it('does not send after Escape during upload', async () => {
   let finish!: (value: unknown) => void
   mocks.upload.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))

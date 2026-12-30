@@ -2,12 +2,12 @@
 /**
  * 截图编辑：在独立的截图窗口里框选、标注、说明并发送。
  *
- * 说明：(截图窗口只显示一张静态截图，
+ * user:“重新设计与实现 Ping 的框选工具”+(截图窗口只显示一张静态截图，
  * 框选、标注、撤销、Esc 取消、发送全部在这个窗口内完成；它不再依赖 Ping
  * 覆盖层，也不受覆盖层鼠标穿透/不可激活的影响。)
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-// 说明：
+// user:“支持修改标注（可以复用ping的框选那里的标注功能与样式，将这一个功能抽出来共用）”+
 // (工具种类、默认色、色板与绘制都来自 `@/annotation/*`：灯箱里的图片查看器与这里
 //  共用同一份实现，改一处两边同时生效；本组件只保留 Ping 特有的框选与取字。)
 import AnnotationToolbar from '@/annotation/AnnotationToolbar.vue'
@@ -50,19 +50,19 @@ export interface CaptureSelectionMeta {
 
 const props = defineProps<{
   frame: CapturedFrame
-  /** 说明：(工作台沙盒嵌入页面，不覆盖其他设置)。 */
+  /** user:“确保视觉、功能和交互不退化”+(工作台沙盒嵌入页面，不覆盖其他设置)。 */
   sandbox?: boolean
   busy: boolean
   /** 标注层圈选带过来的区域，截图内像素；有值时打开就框好。 */
   presetRegion?: CaptureRegion | null
   error: string
   /**
-   * 说明：
+   * user:“用现有模型直调通道（core/src/lamtools_core/direct/executor.py）…不要接第三方翻译 API”+
    * (翻译通道由宿主注入：截图窗口接直调，展厅/沙盒没有通道时按钮如实说明不可用，
    *  而不是假装能翻。)
    */
   translate?: Translator
-  /** 说明：(展厅使用本地取字示例，实际截图使用宿主识别)。 */
+  /** user:“实时预览、交互测试”+(展厅使用本地取字示例，实际截图使用宿主识别)。 */
   recognizeText?: typeof ocrImage
 }>()
 
@@ -87,7 +87,8 @@ const nextId = ref(1)
 const viewport = ref({ width: window.innerWidth, height: window.innerHeight })
 const textDraft = ref<{ x: number; y: number; value: string; editing: boolean } | null>(null)
 const textInput = ref<HTMLInputElement | null>(null)
-// 说明：
+// user:“上面那个宽度自适应，没让你把底下的输入栏也给缩短啊，那个输入栏的长度
+// 必须要长于上面的那个空间栏，并左右额外加 32px”+
 // (工具条按图标内容自适应；输入栏跟着工具条走，左右各多 32px，不按文字长度收缩。)
 const toolsBar = ref<HTMLElement | null>(null)
 const inputWidth = ref(0)
@@ -203,7 +204,7 @@ function onPointerDown(event: PointerEvent): void {
   }
   if (tool.value === 'pen' || tool.value === 'arrow') {
     drawing.value = { current }
-    // 说明：(拖到画布外松开也能结束标注，不留下跟随鼠标的残影)。
+    // user:“确保视觉、功能和交互不退化”+(拖到画布外松开也能结束标注，不留下跟随鼠标的残影)。
     ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
   } else {
     annotations.value = [...annotations.value, current]
@@ -235,7 +236,7 @@ function onPointerUp(): void {
   draw()
 }
 
-// 说明：(系统取消指针时丢弃未完成的拖拽)。
+// user:“确保视觉、功能和交互不退化”+(系统取消指针时丢弃未完成的拖拽)。
 function onPointerCancel(): void {
   if (drawing.value && !drawing.value.current) region.value = null
   drawing.value = null
@@ -306,11 +307,11 @@ const ocrMeta = ref<{ lines: number; language: string } | null>(null)
 const copied = ref(false)
 /** 这一轮取字的逐行结果：译文要按行对回 bounds，所以行本身要留着。 */
 const ocrLines = ref<OcrLine[]>([])
-// 说明：(源语言可以选「自动检测」，
+// user:“语言对默认「自动 → 简体中文」，至少支持中/英切换”+(源语言可以选「自动检测」，
 // 目标语言只给具体语言；改语言不用关面板，翻译键就在同一行)。
 const translateSource = ref<TranslateLanguage>(DEFAULT_SOURCE)
 const translateTarget = ref<TranslateLanguage>(DEFAULT_TARGET)
-// 说明：(语言对沿用统一下拉，保留自动检测仅用于原文)。
+// user:“统一与去重”+(语言对沿用统一下拉，保留自动检测仅用于原文)。
 const sourceLanguageOptions = computed(() => SOURCE_LANGUAGES.map(option => ({ ...option, label: t(option.label) })))
 const targetLanguageOptions = computed(() => TARGET_LANGUAGES.map(option => ({ ...option, label: t(option.label) })))
 
@@ -330,7 +331,7 @@ const translateText = ref('')
 const translateModel = ref('')
 const translateCopied = ref(false)
 /**
- * 说明：
+ * user:“按行叠加显示（用 lines[].bounds 画回屏幕）如果成本可控就做”+
  * (译文按行拆好后，这里已经和原文行、bounds 一一对上；叠回屏幕要走 desktop_overlay，
  *  那是 Python 工具层的能力，截图窗口这边没有可复用的画布命令，所以这一批只把数据备好，
  *  不在界面上假装已经叠上去了——详见汇报里的「未做部分」。)
@@ -340,7 +341,7 @@ const translatedLines = ref<{ text: string; source: string; bounds: [number, num
 /**
  * 取字只用截图的原始像素：标注不要混进去，否则识别结果里会多出我们自己画上去的字。
  *
- * 说明：(有框选就只认框里那块，没框选就整张图)。
+ * user:“区域：支持整图与矩形裁剪（复用现有裁剪）”+(有框选就只认框里那块，没框选就整张图)。
  */
 function selectionToDataUrl(): string {
   const selected = cropFor(normalizedRegion(), props.frame.width, props.frame.height)
@@ -365,7 +366,7 @@ function selectionToDataUrl(): string {
   return output.toDataURL('image/png')
 }
 
-// 说明：(识别交给桌面端 Windows.Media.Ocr，界面只负责传图和显示)。
+// user:“把「截图/选中区域 → 提取文字」做通”+(识别交给桌面端 Windows.Media.Ocr，界面只负责传图和显示)。
 async function extractText(): Promise<void> {
   if (ocrBusy.value || props.busy) return
   ocrVisible.value = true
@@ -379,7 +380,7 @@ async function extractText(): Promise<void> {
     const result = await (props.recognizeText ?? ocrImage)(selectionToDataUrl())
     ocrText.value = result.text.replace(/\s+$/, '')
     ocrMeta.value = { lines: result.lines.length, language: result.language }
-    // 说明：(每次取字都把行位置留下来)。
+    // user:“按行叠加显示（用 lines[].bounds 画回屏幕）”+(每次取字都把行位置留下来)。
     ocrLines.value = result.lines
     if (!ocrText.value) {
       // 识别为空不等于出错：说清为什么，并给可操作的下一步。
@@ -401,7 +402,7 @@ function closeOcrPanel(): void {
   resetTranslation()
 }
 
-// 说明：(复制走系统剪贴板；被系统挡住时退到手动全选，不静默失败)。
+// user:“结果可复制、可直接送进会话”+(复制走系统剪贴板；被系统挡住时退到手动全选，不静默失败)。
 async function copyOcrText(): Promise<void> {
   const text = ocrText.value
   if (!text) return
@@ -441,7 +442,7 @@ function pairTranslatedLines(
 }
 
 /**
- * 说明：
+ * user:“在 OCR 结果面板加「翻译」…失败给可读原因（无可用模型、语言不支持、无文字）”+
  * (每一条退路都在面板里说一句人话：没接通道、没文字、语言对不成立、没有文本模型、
  *  模型报错，都不静默失败；失败保留原文，不把已经识别到的字弄丢)。
  */
@@ -474,7 +475,7 @@ async function translateOcr(): Promise<void> {
   }
 }
 
-// 说明：(译文同样可复制、可直接填进说明栏)。
+// user:“结果可复制、可直接送进会话”+(译文同样可复制、可直接填进说明栏)。
 async function copyTranslatedText(): Promise<void> {
   const text = translateText.value.trim()
   if (!text) return
@@ -497,7 +498,7 @@ function useTranslation(): void {
 /** 取字面板开着时，第一次 Esc 只关面板，不顺手把整个截图窗口关掉。 */
 function onEditorKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || !ocrVisible.value) return
-  // 说明：(先关下拉，再关取字面板，再退出截图)。
+  // user:“确保视觉、功能和交互不退化”+(先关下拉，再关取字面板，再退出截图)。
   const target = event.target
   if (target instanceof Element && target.closest('.ui-select-menu, .ui-select-trigger[aria-expanded="true"]')) return
   event.preventDefault()
@@ -506,7 +507,7 @@ function onEditorKeydown(event: KeyboardEvent): void {
 }
 
 async function send(): Promise<void> {
-  // 说明：(截图编码期间禁止重复发送，关闭后不再派发结果)。
+  // user:“确保视觉、功能和交互不退化”+(截图编码期间禁止重复发送，关闭后不再派发结果)。
   if (props.busy || encoding.value) return
   encoding.value = true
   try {
@@ -670,7 +671,7 @@ onBeforeUnmount(() => {
     <div v-if="error" class="capture__error">{{ error }}</div>
     <div v-if="!hasSelection" class="capture__note">未框选时发送整屏</div>
 
-    <!-- 说明：(取字结果就地显示：复制，或直接填进下面的说明栏)。 -->
+    <!-- user:“结果可复制、可直接送进会话”+(取字结果就地显示：复制，或直接填进下面的说明栏)。 -->
     <div v-if="ocrVisible" class="capture__ocr" role="dialog" aria-label="提取文字">
       <div class="capture__ocr-head">
         <span class="capture__ocr-title">
@@ -698,7 +699,7 @@ onBeforeUnmount(() => {
         </button>
         <button type="button" class="capture__ocr-action" :disabled="!ocrText" @click="useOcrText">填入说明</button>
       </div>
-      <!-- 说明：
+      <!-- user:“在 OCR 结果面板加「翻译」…语言对默认「自动 → 简体中文」，至少支持中/英切换”+
            (语言对就放在原文下面一行：改完直接再翻一次，不用重开面板)。 -->
       <div class="capture__ocr-translate" data-capture-translate-bar>
         <div class="capture__ocr-lang">
@@ -768,7 +769,7 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-/* 说明：(沙盒保留截图编辑能力，不能遮住工作台其他控件)。 */
+/* user:“确保视觉、功能和交互不退化”+(沙盒保留截图编辑能力，不能遮住工作台其他控件)。 */
 .capture--sandbox {
   position: relative;
   inset: auto;
@@ -794,6 +795,7 @@ onBeforeUnmount(() => {
   transform: translateX(-50%);
   padding: 7px 14px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(8, 10, 14, 0.72);
   color: rgba(238, 243, 251, 0.9);
   font-size: 12px;
@@ -812,6 +814,7 @@ onBeforeUnmount(() => {
   padding: 10px 12px 12px;
   border: 1px solid rgba(238, 243, 251, 0.16);
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(20, 23, 28, 0.95);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
   backdrop-filter: blur(16px) saturate(1.15);
@@ -849,6 +852,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border: 1px solid rgba(238, 243, 251, 0.14);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(8, 10, 14, 0.72);
   color: #eef3fb;
   font: inherit;
@@ -899,6 +903,7 @@ onBeforeUnmount(() => {
   padding: 5px 12px;
   border: 1px solid rgba(238, 243, 251, 0.16);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: #eef3fb;
   font: inherit;
@@ -931,6 +936,7 @@ onBeforeUnmount(() => {
   padding: 6px 9px;
   border: 1px solid rgba(126, 180, 255, 0.6);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(8, 10, 14, 0.9);
   color: #eef3fb;
   font: inherit;
@@ -961,6 +967,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(238, 243, 251, 0.14);
   border-bottom: 0;
   border-radius: 16px 16px 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(20, 23, 28, 0.92);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
   backdrop-filter: blur(16px) saturate(1.15);
@@ -976,6 +983,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: rgba(238, 243, 251, 0.62);
   cursor: pointer;
@@ -1014,6 +1022,7 @@ onBeforeUnmount(() => {
   padding: 6px 6px 6px 16px;
   border: 1px solid rgba(238, 243, 251, 0.14);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(20, 23, 28, 0.96);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
   backdrop-filter: blur(16px) saturate(1.15);
@@ -1046,6 +1055,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: rgba(238, 243, 251, 0.9);
   color: #14171c;
   cursor: pointer;
@@ -1064,6 +1074,7 @@ onBeforeUnmount(() => {
   max-width: min(560px, 80vw);
   padding: 8px 14px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(80, 16, 22, 0.9);
   color: #ffd7d7;
   font-size: 12px;

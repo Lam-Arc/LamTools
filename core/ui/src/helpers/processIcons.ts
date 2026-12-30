@@ -1,7 +1,8 @@
 /**
  * 会话内「过程行」的语义图标映射。
  *
- * 说明：
+ * user:“废弃通用的扳手（Wrench）图标，所有内置及系统级能力必须映射至语义明确的专属图标
+ * （建议统一使用 16px × 16px 线性图标，线条粗细 1.5px~1.75px）”
  * +（把「这一步在干什么」从工具名字符串里解析成稳定的语义类别，再由类别决定专属图标与线宽；
  * 识别逻辑抽成纯函数，不依赖 Vue，方便直接单测。无法识别时统一落到 generic，
  * 绝不再回退扳手。）
@@ -71,7 +72,7 @@ type ProcessFileCategory = 'table' | 'code' | 'image' | 'text' | 'plain'
 // 后缀细分
 // ---------------------------------------------------------------------------
 
-// 说明：
+// user:“读取/解析文件：FileSearch / FileText（按后缀细分：表格 Table、代码 FileCode、图片 Image）”
 // +（同一个「读文件」语义，后缀不同就看得出是表格还是代码还是图片。）
 const EXTENSION_CATEGORY: Record<string, ProcessFileCategory> = {
   csv: 'table', tsv: 'table', xlsx: 'table', xls: 'table', xlsm: 'table',
@@ -162,7 +163,7 @@ const KIND_BY_PART_TYPE: Record<string, ProcessIconKind> = {
   attachment: 'file-read',
 }
 
-// 说明：(系统级能力不再落 generic：
+// user:“所有内置及系统级能力必须映射至语义明确的专属图标”+(系统级能力不再落 generic：
 // MCP 工具走 mcp，桌面/手机操控与窗口级动作走 computer)。
 const MCP_NAME = /^mcp/
 // 桌面/手机操控：computer_use、android_use、desktop_overlay、截图、Ping、鼠标键盘、窗口、点击、输入、滚动。
@@ -176,9 +177,9 @@ const IMAGE_NAME = /image|imagine|draw|paint|palette|upscale|inpaint|diffus|t2i|
 const CHECKLIST_NAME = /checklist|todo|task_plan|\bplan\b/
 // 注意：工具名里常出现下划线（npm_install / ask_user），所以这里不用 \b，
 // 否则 `_` 属于单词字符会让词边界失效，规则静默漏掉整类工具。
-// 说明：(命令行执行与代码解释器同属执行类语义)。
+// user:“代码解释器/沙盒：Terminal / Code2”+(命令行执行与代码解释器同属执行类语义)。
 const CODE_NAME = /command|shell|exec|bash|powershell|terminal|npm|node|python|sandbox|interpreter|repl|process|kill|deno|bun/
-// 说明：(检索与抓取分开识别)。
+// user:“联网搜索：Globe / Search；网页抓取/浏览器：AppWindow / Link”+(检索与抓取分开识别)。
 const SEARCH_NAME = /grep|rg|glob|find|search|query|lookup/
 const WEB_NAME = /fetch|browser|http|web|url|link|crawl|scrape|curl|wget/
 const FILE_WRITE_NAME = /write|edit|patch|apply|create|delete|remove|move|rename|mkdir|touch|save|export|download|copy|output/
@@ -256,7 +257,7 @@ const FILE_READ_ICONS: Record<ProcessFileCategory, LucideIcon> = {
   plain: FileSearch,
 }
 
-// 说明：(写出文件用输出图标，下载动作另给下载图标)。
+// user:“生成/导出文件：FileOutput / Download”+(写出文件用输出图标，下载动作另给下载图标)。
 const FILE_WRITE_ICONS: Record<ProcessFileCategory, LucideIcon> = {
   table: Table,
   code: FileCode,
@@ -265,7 +266,7 @@ const FILE_WRITE_ICONS: Record<ProcessFileCategory, LucideIcon> = {
   plain: FileOutput,
 }
 
-// 说明：
+// user:“统一使用 16px × 16px 线性图标，线条粗细 1.5px~1.75px”
 // +（笔画密的图标略细、笔画少的略粗，全部落在 1.5~1.75 之间。）
 const STROKE_BY_KIND: Record<ProcessIconKind, number> = {
   reasoning: 1.6,
@@ -298,7 +299,7 @@ function subAgentIcon(input: ProcessIconInput): LucideIcon {
 /**
  * 语义类别 → 具体图标。
  *
- * 说明：(没有任何一条分支会返回 Wrench；
+ * user:“废弃通用的扳手（Wrench）图标”+(没有任何一条分支会返回 Wrench；
  * 认不出来的一律走 generic 的 Sparkles，绝不回退扳手)。
  *
  * 第二个参数可选：同一类别下按工具名/文件后缀再细分（文件读写、git、联网搜索、
@@ -332,7 +333,7 @@ export function processIconComponent(kind: ProcessIconKind, input: ProcessIconIn
       return CircleHelp
     case 'subagent':
       return subAgentIcon(input)
-    // 说明：(桌面/手机操控给屏幕图标，
+    // user:“所有内置及系统级能力必须映射至语义明确的专属图标”+(桌面/手机操控给屏幕图标，
     // MCP 工具给插头图标，两者都不再借通用兜底。)
     case 'computer':
       return MonitorSmartphone

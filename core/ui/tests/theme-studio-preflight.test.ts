@@ -9,7 +9,7 @@ import {
 } from '../src/themeStudio/preflight.ts'
 
 /**
- * 说明：
+ * user:“发布前执行连续宽度扫描和关键节点可达性检查”+
  * (溢出与关键入口不可达要挡住发布；触控过小只提醒。)
  */
 

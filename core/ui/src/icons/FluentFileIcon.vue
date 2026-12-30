@@ -12,7 +12,7 @@ import { fluentFileIconPaths } from './fluent-file-icon-paths'
 type FileIcon = keyof typeof fluentFileIconPaths
 const props = withDefaults(defineProps<{ path: string; kind?: string; directory?: boolean; size?: number }>(), { size: 18 })
 
-// 说明：(按扩展名区分程序和文档，再使用文件类别补齐媒体和压缩包)。
+// user:“所有的文档都长成这样吗？”+(按扩展名区分程序和文档，再使用文件类别补齐媒体和压缩包)。
 const byExtension = new Map<string, FileIcon>([
   ['exe', 'application'], ['com', 'application'], ['msi', 'application'],
   ['dll', 'library'], ['pyd', 'library'], ['ocx', 'library'], ['sys', 'library'],

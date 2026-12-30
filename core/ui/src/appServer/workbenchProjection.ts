@@ -81,7 +81,7 @@ export interface CoreWorkbenchProjectionCache {
   shallowByContent: Map<string, { thinking: string; content: string }>
 }
 
-// 说明：(投影缓存必须
+// user:“内存：长时间使用保持有界，不随浏览过的消息数量无限增长”+(投影缓存必须
 // 有上界：向上翻多少页就留下多少页的 part/message，等于把浏览过的历史再复制一份
 // 常驻内存。超出上界只丢最旧的缓存项，命中不了就重新投影，语义不变。)
 const PARTS_CACHE_LIMIT = 4_000
@@ -158,7 +158,7 @@ export function selectCoreWorkbenchMessagesWindow(
   options: CoreWorkbenchMessageOptions = {},
   cache?: CoreWorkbenchProjectionCache | null,
 ): CoreWorkbenchMessageProjection {
-  // 说明：“修，不要出错”+(同一不可变快照的历史整理
+  // user:“每一次在发送请求前，会卡”“修，不要出错”+(同一不可变快照的历史整理
   // 只执行一次；显示状态或分页变化仍重新投影，新快照与 clear() 必须失效)。
   // Runtime events replace snapshots. Retain only the latest selection so older
   // snapshots can be collected; do not cache UI options such as live/approval.
@@ -182,7 +182,8 @@ export function selectCoreWorkbenchMessagesWindow(
   for (let index = startIndex; index < sourceMessages.length; index += 1) {
     const message = sourceMessages[index]
     const activeAssistant = Boolean(options.active && message.role === 'assistant' && index === lastAssistantIndex)
-    // 说明：(阶段属于回合而不是某条内容；只盖在运行中回合的
+    // user:“消息发送成功到请求构造并发送成功时，使用动画样式 1，请求发送成功到
+    // 收到首字，使用样式 2”+(阶段属于回合而不是某条内容；只盖在运行中回合的
     // 最后一条助手消息上，历史消息保持缓存)。
     const modelPhase = activeAssistant && message.turnId
       ? String(
@@ -191,7 +192,7 @@ export function selectCoreWorkbenchMessagesWindow(
           ?? '',
         )
       : ''
-    // 说明：(回合状态随消息一起下发：
+    // user:“暂停不折东西，只有正常完成才折，中断也不折”+(回合状态随消息一起下发：
     // 折叠与否是这一轮的结论，不能靠会话级状态去猜，也不能把 paused 当成结束。)
     const turnStatus = message.turnId
       ? String(
@@ -385,7 +386,7 @@ function messageFingerprint(
     message.role,
     shallow.content,
     activeAssistant,
-    // 说明：“修，不要出错”+(思考占位仅改变当前助手消息，
+    // user:“我发消息的一瞬间也是”“修，不要出错”+(思考占位仅改变当前助手消息，
     // 与 buildWorkbenchMessage 的实际输出一致，历史消息不能因此失去缓存)。
     activeAssistant && shallowThinkingPending === true,
     // 阶段切换只重建运行中的那条助手消息（等待指示器的动画）。
@@ -402,7 +403,7 @@ function messageFingerprint(
     meta.duration_ms,
     meta.runtime_model_id,
     message.timestamp,
-    // 说明：(附件已由下方 parts 比较覆盖；不能让每次整理产生的
+    // user:“修，不要出错”+(附件已由下方 parts 比较覆盖；不能让每次整理产生的
     // 新空附件数组导致所有历史用户消息失去缓存，真实附件变化仍由 part 捕获)。
     ...parts.map(part => part),
   ]
@@ -547,7 +548,7 @@ export function coreAppItemToWorkbenchPart(
       ...itemMetadata,
       ...(subLineParts.length > 0 ? { subLineParts } : {}),
       request_id: requestId || undefined,
-      // 说明：(题目正文在 payload 里，组件从 metadata 读；
+      // user:“组内一并 confirm”+(题目正文在 payload 里，组件从 metadata 读；
       // 这里补一份，避免组件拿到空列表。)
       questions: Array.isArray(itemPayload.questions)
         ? itemPayload.questions

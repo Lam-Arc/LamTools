@@ -94,8 +94,8 @@
 </template>
 
 <script setup lang="ts">
-// 说明：(计划卡与侧栏共享步骤状态样式)。
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(计划卡与侧栏共享步骤状态样式)。
 import '@/styles/sunday-task-indicator.css'
 import { runtimeStepStatusLabel as statusLabel } from '@/helpers/runtimeStepStatus.ts'
 import { t } from '@/i18n/index.ts'
@@ -257,6 +257,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
   max-width: 100%;
   padding: var(--space-3);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--text);
 }
 .runtime-checklist-card.is-expanded {
@@ -278,6 +279,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
   padding: 0 var(--space-3);
   border: 1px solid color-mix(in srgb, var(--theme-backdrop-text) 14%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-backdrop-solid);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
@@ -328,7 +330,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
   place-items: center;
 }
 .runtime-checklist-card__compact-icon {
-  color: var(--text);
+  color: color-mix(in srgb, var(--green) 78%, var(--text) 22%);
   font-size: 12px;
   font-weight: 760;
   line-height: 1;
@@ -347,7 +349,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 
 .runtime-checklist-card__status,
 .runtime-checklist-card__current-status {
-  color: var(--text);
+  color: color-mix(in srgb, var(--green) 76%, var(--text) 24%);
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
@@ -359,6 +361,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
   padding: var(--space-1) var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 72%, transparent);
   font: inherit;
@@ -414,9 +417,10 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 .runtime-checklist-card__current {
   align-items: flex-start;
   padding: var(--space-2);
-  border: 1px solid transparent;
+  border: 1px solid color-mix(in srgb, var(--green) 28%, transparent);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--text) 7%, var(--theme-backdrop-solid));
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: color-mix(in srgb, var(--green) 8%, var(--theme-backdrop-solid));
 }
 .runtime-checklist-card__current.is-failed {
   border-color: color-mix(in srgb, var(--red) 42%, transparent);
@@ -436,9 +440,14 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 }
 
 .runtime-checklist-card__current-title {
-  color: var(--text);
+  color: color-mix(in srgb, var(--green) 78%, var(--text) 22%);
   font-size: 13px;
   line-height: 1.4;
+}
+
+.runtime-checklist-card__current.is-failed .runtime-checklist-card__indicator {
+  border-color: var(--red);
+  color: var(--red);
 }
 
 .runtime-checklist-card__deliverables {
@@ -461,7 +470,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 .runtime-checklist-card__deliverables li::before {
   content: '•';
   margin-right: var(--space-1);
-  color: color-mix(in srgb, var(--text) 56%, transparent);
+  color: color-mix(in srgb, var(--green) 72%, var(--text) 28%);
 }
 
 .runtime-checklist-card__details {
@@ -494,7 +503,11 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 }
 
 .runtime-checklist-card__step.is-running {
-  color: var(--text);
+  color: color-mix(in srgb, var(--green) 78%, var(--text) 22%);
+}
+
+.runtime-checklist-card__step.is-completed .runtime-checklist-card__indicator {
+  border-color: color-mix(in srgb, var(--green) 56%, transparent);
 }
 
 .runtime-checklist-card__step-status {
@@ -505,7 +518,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 }
 
 .runtime-checklist-card__step.is-running .runtime-checklist-card__step-status {
-  color: var(--text);
+  color: color-mix(in srgb, var(--green) 76%, var(--text) 24%);
 }
 
 @media (max-width: 640px) {
@@ -516,6 +529,7 @@ function compactAriaLabel(step: CoreRuntimeStep): string {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .runtime-checklist-card__indicator--running,
   .runtime-checklist-card__toggle,
   .runtime-checklist-card:not(.is-expanded) {
     animation: none;

@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import DirectCallView from '../src/components/DirectCallView.vue'
 
-// 说明：(历史筛选只显示最近一次请求，旧响应不能覆盖)。
+// user:“确保视觉、功能和交互不退化”+(历史筛选只显示最近一次请求，旧响应不能覆盖)。
 it('ignores stale history responses after switching filters', async () => {
   const requests: Array<{ filter: string; finish: (value: unknown) => void }> = []
   const rpc = vi.fn((method: string, params?: Record<string, unknown>) => {

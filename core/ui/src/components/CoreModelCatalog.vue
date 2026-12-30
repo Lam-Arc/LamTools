@@ -2,17 +2,29 @@
   <div
     ref="catalogEl"
     class="mc"
-    :class="{ 'mc--inspector': inspectorOpen && !creatingProvider, 'mc--overlay': overlayInspector, 'mc--narrow': narrowCatalog }"
+    :class="{ 'mc--local': localOpen, 'mc--inspector': inspectorOpen && !centeredCreation, 'mc--overlay': overlayInspector, 'mc--narrow': narrowCatalog }"
     data-model-catalog
   >
+    <!-- (保留目录的搜索、视图和滚动状态，管理本机模型不另开应用。) -->
+    <DesktopLocalModels
+      v-if="localOpen" :models="models" :providers="providers" :initial-provider="localProvider" :save="saveLocal" :embedded="localEntry === 'tab'"
+      @close="closeLocal()" @saved="closeLocal(true)"
+    />
     <!-- ── 命令条：搜索 / 视图 / 筛选 / 探测 ─────────────────────────── -->
     <header class="mc-bar" :inert="draft ? true : undefined">
-      <!-- 说明：(模型搜索复用结构，保留结果数量与原尺寸)。 -->
+      <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(模型搜索复用结构，保留结果数量与原尺寸)。 -->
       <div class="mc-primary">
         <LibrarySearchField v-model.trim="query" class="mc-search" :label="t('搜索模型或供应商')" :icon-stroke-width="1.9" :input-attrs="{ 'data-model-catalog-search': '' }">
           <span v-if="query" class="mc-search-total">{{ visibleModelCount }}</span>
         </LibrarySearchField>
         <div class="mc-primary-actions">
+          <button
+            v-if="canManageLocal && localEntry === 'toolbar'" ref="localButton" class="btn btn--secondary mc-add-provider"
+            type="button" data-local-models @click="openLocal()"
+          >
+            <Cpu :size="15" :stroke-width="1.9" aria-hidden="true" />
+            <span>{{ t('本地模型') }}</span>
+          </button>
           <button class="btn btn--primary mc-add-provider" type="button" data-provider-create @click="openProviderCreate()">
             <Plus :size="14" :stroke-width="2.2" aria-hidden="true" />
             <span>{{ t('供应商') }}</span>
@@ -49,7 +61,7 @@
             <RefreshCw :size="15" :stroke-width="1.9" :class="{ 'mc-spin sunday-spin sunday-spin--slow': probing }" aria-hidden="true" />
           </button>
         </div>
-        <div v-if="rpc" class="mc-background" @keydown.esc="onBackgroundEscape">
+        <div v-if="rpc" class="mc-background">
           <div class="mc-background-control">
             <span>{{ t('后台模型') }}</span>
             <UiSelect
@@ -62,12 +74,13 @@
               :disabled="backgroundModelId === null || backgroundModelBusy"
               @update:model-value="syncBackgroundModel"
             />
-            <button v-if="!backgroundModelError" ref="backgroundHelpButton" type="button" class="mc-background-help"
+            <button v-if="!backgroundModelError" type="button" class="mc-background-help"
               :aria-label="t('后台模型') + ' · ' + t('说明')" :aria-expanded="backgroundHelpOpen"
-              :aria-controls="backgroundHelpId" @click="backgroundHelpOpen = !backgroundHelpOpen">?</button>
+              :aria-controls="backgroundHelpId" @click="backgroundHelpOpen = !backgroundHelpOpen"
+              @keydown.esc.prevent.stop="backgroundHelpOpen = false">?</button>
           </div>
-          <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }} <ErrorFeedback area="Models" :error="backgroundModelError" /></span>
-          <p v-else-if="backgroundHelpOpen" :id="backgroundHelpId" class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</p>
+          <span v-if="backgroundModelError" class="mc-error" role="alert">{{ backgroundModelError }} <ErrorFeedback area="Models / Catalog" :error="backgroundModelError" /></span>
+          <p v-show="backgroundHelpOpen && !backgroundModelError" :id="backgroundHelpId" class="mc-background-hint">{{ t('后台模型不可用时，使用当前或最近的聊天模型。') }}</p>
         </div>
       </div>
 
@@ -113,10 +126,10 @@
     </header>
 
     <!-- ── 供应商筛选轨 ───────────────────────────────────────────── -->
-    <nav v-if="providers.length > 8" class="mc-chips mc-chips--search" :aria-label="t('按供应商筛选')">
+    <nav v-if="catalogProviders.length > 8" class="mc-chips mc-chips--search" :aria-label="t('按供应商筛选')">
       <UiSelect
         v-model="providerFilter"
-        :options="[{ value: 'all', label: t('全部') }, ...providerOptions]"
+        :options="[{ value: 'all', label: t('全部') }, ...catalogProviderOptions]"
         :search-placeholder="t('搜索供应商')"
         :aria-label="t('按供应商筛选')"
         directory
@@ -130,10 +143,10 @@
         data-provider-filter="all"
         @click="providerFilter = 'all'"
       >
-        {{ t('全部') }}<i>{{ models.length }}</i>
+        {{ t('全部') }}<i>{{ catalogModels.length }}</i>
       </button>
       <button
-        v-for="provider in providers"
+        v-for="provider in catalogProviders"
         :key="provider.id"
         class="mc-chip mc-chip--provider"
         :class="{ 'is-on': providerFilter === provider.id }"
@@ -201,9 +214,9 @@
 
     <!-- ── 模型墙 ─────────────────────────────────────────────────── -->
     <div ref="wallEl" class="mc-wall" :inert="draft ? true : undefined">
-      <template v-if="providers.length">
+      <template v-if="catalogProviders.length">
         <section
-          v-for="shelf in shelves"
+          v-for="shelf in displayShelves"
           :key="shelf.id"
           class="mc-shelf"
           :data-shelf="shelf.kind"
@@ -231,7 +244,7 @@
                 <b>{{ shelf.title }}</b>
               </span>
               <span class="mc-shelf-sub">
-                <em v-if="shelf.provider">{{ hostOf(shelf.provider.base_url) }}</em>
+                <em v-if="shelf.provider && shelf.provider.id !== MANAGED_LOCAL_PROVIDER_ID">{{ hostOf(shelf.provider.base_url) }}</em>
                 <em v-else>{{ shelf.models.length }} {{ t('个模型') }}</em>
                 <span v-if="shelf.provider" class="mc-shelf-state" :data-state="statusOf(shelf.provider.id).state" :title="statusDetail(shelf.provider.id) || statusLabel(shelf.provider.id)">
                   {{ statusLabel(shelf.provider.id) }}
@@ -257,7 +270,7 @@
                 <RefreshCw :size="13" :stroke-width="1.9" :class="{ 'mc-spin sunday-spin sunday-spin--slow': probingIds.has(shelf.provider.id) }" aria-hidden="true" />
               </button>
               <button
-                v-if="shelf.provider"
+                v-if="shelf.provider && mayAddModel(shelf.provider)"
                 class="mc-icon mc-icon--xs"
                 type="button"
                 :aria-label="t('在这个供应商下新增模型')"
@@ -268,14 +281,15 @@
                 <Plus :size="14" :stroke-width="2.1" aria-hidden="true" />
               </button>
               <button
-                v-if="shelf.provider"
+                v-if="shelf.provider && (canManageLocal || !shelf.provider.extra?.local_runtime)"
                 class="mc-icon mc-icon--xs"
                 type="button"
-                :aria-label="t('编辑供应商')"
+                :aria-label="shelf.provider.extra?.local_runtime ? t('管理本地模型') : t('编辑供应商')"
                 :data-provider-edit="shelf.provider.id"
                 @click="openProviderEdit(shelf.provider)"
               >
-                <Pencil :size="13" :stroke-width="1.9" aria-hidden="true" />
+                <Cpu v-if="shelf.provider.extra?.local_runtime" :size="14" aria-hidden="true" />
+                <Pencil v-else :size="13" :stroke-width="1.9" aria-hidden="true" />
               </button>
               <template v-if="shelf.kind === 'group' && shelf.group">
                 <button class="mc-icon mc-icon--xs" type="button" :aria-label="t('添加已有模型')" :data-model-group-members="shelf.group.id" @click="openGroupMembers(shelf.group)">
@@ -298,54 +312,73 @@
           </div>
 
           <div v-if="shelf.models.length" class="mc-tiles">
-            <!-- 说明：(开关放在卡片右上角，独立于卡片按钮，
+            <!-- user:“停用和启用在卡片上搞个开关”+(开关放在卡片右上角，独立于卡片按钮，
                  点开关只切启停，不会顺带打开右侧检查器。) -->
-            <div
-              v-for="model in shelf.models"
-              :key="model.id"
-              class="mc-tile-wrap"
-              :data-model-tile="model.id"
-            >
-              <button
-                class="mc-tile"
-                :class="{ 'is-selected': selection?.kind === 'model' && selection.id === model.id, 'is-off': model.enabled === false }"
-                type="button"
-                :data-model-card="model.id"
-                @click="openModel(model)"
+            <template v-for="(model, index) in shelf.models" :key="model.id">
+              <div v-if="!query && index === shelf.firstDisabledIndex" class="mc-disabled-details">
+                <button
+                  class="mc-disabled-details__toggle"
+                  type="button"
+                  :aria-expanded="expandedShelfDetails.has(shelf.id)"
+                  data-disabled-model-details
+                  @click="toggleDisabledDetails(shelf.id)"
+                >
+                  <span>{{ t('未启用模型（{0}）', { 0: shelf.models.length - index }) }}</span>
+                  <span class="mc-disabled-details__action">
+                    {{ expandedShelfDetails.has(shelf.id) ? t('收起') : t('展开') }}
+                    <ChevronDown :size="13" :stroke-width="1.9" aria-hidden="true" />
+                  </span>
+                </button>
+              </div>
+              <div
+                v-if="model.enabled !== false || query || expandedShelfDetails.has(shelf.id)"
+                class="mc-tile-wrap"
+                :class="{ 'is-compact': model.enabled === false }"
+                :data-model-tile="model.id"
               >
-                <span class="mc-tile-top">
-                  <span v-if="model.is_default" class="mc-fallback-dot" :title="t('兜底模型：没有任何会话偏好时使用')" />
-                  <span class="mc-tile-name">{{ modelName(model) }}</span>
-                </span>
-                <span class="mc-tile-id">{{ catalogView === 'group' ? `${providerName(model.provider_id)} · ${model.model_id || model.id}` : (model.model_id || model.id) }}</span>
-                <span class="mc-tile-foot">
-                  <span class="mc-caps" :title="capabilityTitle(model)" aria-hidden="true">
-                    <span class="mc-cap-glyph">文</span>
-                    <span v-if="isVision(model)" class="mc-cap-glyph">视</span>
-                    <!-- 说明：(输出类型要在模型列表里看得见，不然只有点进编辑才知道。) -->
-                    <span v-if="outputTypeOf(model) !== 'text'" class="mc-cap-glyph">{{ outputGlyph(model) }}</span>
-                    <span v-if="model.thinking_supported" class="mc-cap-glyph">推</span>
+                <button
+                  class="mc-tile"
+                  :class="{ 'is-selected': selection?.kind === 'model' && selection.id === model.id, 'is-off': model.enabled === false }"
+                  type="button"
+                  :data-model-card="model.id"
+                  @click="openModel(model)"
+                >
+                  <span class="mc-tile-top">
+                    <span v-if="model.is_default" class="mc-fallback-dot" :title="t('兜底模型：没有任何会话偏好时使用')" />
+                    <span class="mc-tile-name" :title="modelName(model)">{{ modelName(model) }}</span>
                   </span>
-                  <svg v-if="usageOfModel(model.id).tokens" class="mc-tile-spark" viewBox="0 0 44 14" preserveAspectRatio="none" aria-hidden="true">
-                    <path :d="sparkPath(model.id)" />
-                  </svg>
-                  <span class="mc-tile-usage">
-                    <b v-if="usageOfModel(model.id).tokens">{{ formatTokens(usageOfModel(model.id).tokens) }}</b>
-                    <i v-if="usageOfModel(model.id).cost !== null">{{ formatCost(usageOfModel(model.id).cost) }}</i>
-                  </span>
-                </span>
-              </button>
-              <SundaySwitch
-                class="mc-tile-switch"
-                :model-value="model.enabled !== false"
-                :label="model.enabled === false ? t('启用这个模型') : t('停用这个模型')"
-                size="sm"
-                :data-model-tile-toggle="model.id"
-                @update:model-value="(value: boolean) => toggleModelEnabled(model, value)"
-              />
-            </div>
+                  <template v-if="model.enabled !== false">
+                    <span class="mc-tile-id">{{ catalogView === 'group' ? `${providerName(model.provider_id)} · ${model.model_id || model.id}` : (model.model_id || model.id) }}</span>
+                    <span class="mc-tile-foot">
+                      <span class="mc-caps" :title="capabilityTitle(model)" aria-hidden="true">
+                        <span class="mc-cap-glyph">文</span>
+                        <span v-if="isVision(model)" class="mc-cap-glyph">视</span>
+                        <!-- user:“实现...”+(输出类型要在模型列表里看得见，不然只有点进编辑才知道。) -->
+                        <span v-if="outputTypeOf(model) !== 'text'" class="mc-cap-glyph">{{ outputGlyph(model) }}</span>
+                        <span v-if="model.thinking_supported" class="mc-cap-glyph">推</span>
+                      </span>
+                      <svg v-if="usageOfModel(model.id).tokens" class="mc-tile-spark" viewBox="0 0 44 14" preserveAspectRatio="none" aria-hidden="true">
+                        <path :d="sparkPath(model.id)" />
+                      </svg>
+                      <span class="mc-tile-usage">
+                        <b v-if="usageOfModel(model.id).tokens">{{ formatTokens(usageOfModel(model.id).tokens) }}</b>
+                        <i v-if="usageOfModel(model.id).cost !== null">{{ formatCost(usageOfModel(model.id).cost) }}</i>
+                      </span>
+                    </span>
+                  </template>
+                </button>
+                <SundaySwitch
+                  class="mc-tile-switch"
+                  :model-value="model.enabled !== false"
+                  :label="model.enabled === false ? t('启用这个模型') : t('停用这个模型')"
+                  size="sm"
+                  :data-model-tile-toggle="model.id"
+                  @update:model-value="(value: boolean) => toggleShelfModel(model, value)"
+                />
+              </div>
+            </template>
             <button
-              v-if="shelf.provider && shelf.models.length < 4"
+              v-if="shelf.provider && mayAddModel(shelf.provider) && shelf.models.length < 4"
               class="mc-tile mc-tile--slot"
               type="button"
               :aria-label="t('新增模型')"
@@ -363,7 +396,7 @@
 
           <div v-else class="mc-shelf-empty">
             <SundayStatus kind="empty">{{ query || activeFilterCount ? t('没有匹配的模型') : t('还没有模型') }}</SundayStatus>
-            <button v-if="shelf.provider && !query" class="mc-text-btn" type="button" @click="openModelCreate(shelf.provider.id)">
+            <button v-if="shelf.provider && mayAddModel(shelf.provider) && !query" class="mc-text-btn" type="button" @click="openModelCreate(shelf.provider.id)">
               {{ t('添加模型') }}
             </button>
           </div>
@@ -423,7 +456,7 @@
     <div
       v-if="draft"
       class="mc-draft-catcher editor-overlay"
-      :class="{ 'mc-draft-catcher--provider-create': creatingProvider }"
+      :class="{ 'mc-draft-catcher--clear': centeredCreation }"
       aria-hidden="true"
       @pointerdown="requestDraftDismiss"
     />
@@ -433,8 +466,8 @@
       v-if="inspectorOpen"
       ref="inspectorEl"
       class="mc-inspector"
-      :class="{ 'mc-inspector--provider-create': creatingProvider, 'mc-inspector--directory': creatingProvider && wideDirectory }"
-      :style="overlayInspector && !creatingProvider ? overlayInspectorStyle : undefined"
+      :class="{ 'mc-inspector--centered-create': centeredCreation, 'mc-inspector--provider-create': creatingProvider, 'mc-inspector--directory': creatingProvider && wideDirectory }"
+      :style="overlayInspector && !centeredCreation ? overlayInspectorStyle : undefined"
       :aria-label="draft ? undefined : t('详情')"
       :role="draft ? 'dialog' : undefined"
       :aria-modal="draft ? true : undefined"
@@ -455,7 +488,7 @@
         </header>
 
         <fieldset class="settings-editor-fields" :disabled="saving">
-        <p v-if="draftError" class="mc-error editor-error" role="alert" data-model-editor-error>{{ draftError }} <ErrorFeedback area="Models" :error="draftError" /></p>
+        <p v-if="draftError" class="mc-error editor-error" role="alert" data-model-editor-error>{{ draftError }} <ErrorFeedback area="Models / Configuration" :error="draftError" /></p>
 
         <!-- 供应商编辑 -->
         <form v-if="draft.kind === 'provider'" class="mc-form" :data-provider-form="draft.mode" @submit.prevent="saveDraft">
@@ -582,7 +615,7 @@
             <span>{{ t('显示名称') }}</span>
             <input v-model.trim="draft.displayName" data-model-display-name :placeholder="t('留空时使用模型 ID')" />
           </label>
-          <!-- 说明：(其余可检索、手选添加，仍可直接手输 ID。) -->
+          <!-- user:“优选一些模型启用，其他默认不启用”+(其余可检索、手选添加，仍可直接手输 ID。) -->
           <div v-if="availableDirectoryModels.length" class="mc-field">
             <span>{{ t('选择模型') }}</span>
             <UiSelect
@@ -637,7 +670,7 @@
             />
           </div>
 
-          <!-- 说明：(共享开关自身提供标签，外层只负责布局，避免嵌套标签)。 -->
+          <!-- user:“确保视觉、功能和交互不退化”+(共享开关自身提供标签，外层只负责布局，避免嵌套标签)。 -->
           <div class="mc-field mc-field--switch">
             <span>{{ t('启用') }}</span>
             <SundaySwitch v-model="draft.enabled" :label="t('启用')" size="sm" />
@@ -709,15 +742,15 @@
             <input v-model.trim="draft.name" data-model-group-name required maxlength="80" />
           </label>
           <div class="mc-member-list">
-            <label v-for="model in models" :key="model.id" class="mc-member">
-              <!-- 说明：(模型分组保留数组多选和草稿保护) -->
-              <input v-model="draft.modelIds" class="sunday-checkbox" type="checkbox" :value="model.id" />
+            <label v-for="model in catalogModels" :key="model.id" class="mc-member">
+              <!-- user:“存量迁移：将现有页面逐步接入统一组件库”+(模型分组保留数组多选和草稿保护) -->
+              <input class="sunday-checkbox" type="checkbox" :checked="groupHasModel(draft.modelIds, model.id)" @change="setGroupMember(model.id, ($event.target as HTMLInputElement).checked)" />
               <span>
                 <b>{{ modelName(model) }}</b>
-                <small>{{ providerName(model.provider_id) }}</small>
+                <small>{{ providerName(catalogProviderId(model)) }}</small>
               </span>
             </label>
-            <span v-if="!models.length" class="mc-muted">{{ t('暂无可添加的模型') }}</span>
+            <span v-if="!catalogModels.length" class="mc-muted">{{ t('暂无可添加的模型') }}</span>
           </div>
           <footer class="mc-form-actions">
             <button class="btn btn--primary" type="button" data-model-group-members-save :disabled="saving" @click="saveGroupMembers">
@@ -753,9 +786,9 @@
         </header>
 
         <div class="mc-insp-provider">
-          <button class="mc-insp-provider-btn" type="button" @click="openProvider(selectedModel.provider_id)">
+          <button class="mc-insp-provider-btn" type="button" @click="openProvider(catalogProviderId(selectedModel))">
             <span class="mc-led" :data-state="statusOf(selectedModel.provider_id).state" aria-hidden="true" />
-            {{ providerName(selectedModel.provider_id) }}
+            {{ providerName(catalogProviderId(selectedModel)) }}
             <span class="mc-insp-provider-state">{{ statusLabel(selectedModel.provider_id) }}</span>
           </button>
         </div>
@@ -790,6 +823,7 @@
 
         <dl class="mc-spec">
           <div><dt>{{ t('上下文') }}</dt><dd>{{ formatTokens(selectedModel.context_window) }}</dd></div>
+          <div v-if="selectedRunning&&selectedRuntime?.context"><dt>{{t('运行上下文')}}</dt><dd>{{formatTokens(selectedRuntime.context)}}</dd></div>
           <div><dt>{{ t('最大输出') }}</dt><dd>{{ formatTokens(selectedModel.max_output_tokens) }}</dd></div>
           <div><dt>{{ t('温度') }}</dt><dd>{{ selectedModel.temperature ?? '—' }}</dd></div>
           <div><dt>{{ t('价格') }} /1M</dt><dd>{{ priceText(selectedModel) }}</dd></div>
@@ -815,6 +849,10 @@
           </div>
         </div>
 
+        <div v-if="managesSelection && managedState" class="mc-insp-switch" data-managed-runtime>
+          <span class="mc-insp-label">{{t('运行状态')}} · {{managedStatusError?t('状态待刷新'):selectedRunning?t('运行中'):managedState.loadingRef===managedRef(selectedModel)?t('正在加载'):selectedRuntime?.configured?t('已停止'):t('未配置')}}</span>
+          <button type="button" class="btn btn--ghost" :disabled="managedPending||!!managedState.busy||!!managedStatusError" @click="toggleLocalRuntime(selectedModel)">{{selectedRunning?t('停止'):selectedRuntime?.configured?(managedState.activeRef?t('切换'):t('启动')):t('配置')}}</button>
+        </div>
         <footer class="mc-insp-actions">
           <button class="btn btn--primary" type="button" data-model-edit="1" @click="openModelEdit(selectedModel)">
             {{ t('编辑') }}
@@ -828,7 +866,7 @@
           >
             {{ t('设为兜底') }}
           </button>
-          <button class="mc-icon mc-icon--xs mc-danger" type="button" :aria-label="t('删除模型')" data-model-delete="1" @click="requestDeleteModel(selectedModel)">
+          <button v-if="!selectedModel.catalog_provider_id" class="mc-icon mc-icon--xs mc-danger" type="button" :aria-label="t('删除模型')" data-model-delete="1" @click="requestDeleteModel(selectedModel)">
             <Trash2 :size="14" aria-hidden="true" />
           </button>
         </footer>
@@ -873,16 +911,16 @@
 
         <dl class="mc-spec">
           <div><dt>{{ t('接口地址') }}</dt><dd class="mc-mono">{{ selectedProvider.base_url || '—' }}</dd></div>
-          <div><dt>{{ t('密钥') }}</dt><dd>{{ selectedProvider.has_api_key ? t('已配置') : t('未配置') }}</dd></div>
+          <div><dt>{{ t('密钥') }}</dt><dd>{{ selectedProvider.extra?.local_runtime ? t('无需填写') : selectedProvider.has_api_key ? t('已配置') : t('未配置') }}</dd></div>
           <div v-if="statusOf(selectedProvider.id).checked_at"><dt>{{ t('检测时间') }}</dt><dd>{{ shortTime(statusOf(selectedProvider.id).checked_at) }}</dd></div>
           <div v-if="statusOf(selectedProvider.id).model_count"><dt>{{ t('接口模型数') }}</dt><dd>{{ statusOf(selectedProvider.id).model_count }}</dd></div>
         </dl>
 
         <footer class="mc-insp-actions">
-          <button class="btn btn--primary" type="button" data-provider-edit="1" @click="openProviderEdit(selectedProvider)">
-            {{ t('编辑') }}
+          <button v-if="canManageLocal || !selectedProvider.extra?.local_runtime" class="btn btn--primary" type="button" data-provider-edit="1" @click="openProviderEdit(selectedProvider)">
+            {{ selectedProvider.extra?.local_runtime ? t('管理本地模型') : t('编辑') }}
           </button>
-          <button class="btn btn--ghost" type="button" data-provider-add-model="1" @click="openModelCreate(selectedProvider.id)">
+          <button v-if="!selectedProvider.extra?.local_runtime" class="btn btn--ghost" type="button" data-provider-add-model="1" @click="openModelCreate(selectedProvider.id)">
             {{ t('新增模型') }}
           </button>
           <button class="mc-icon mc-icon--xs mc-danger" type="button" :aria-label="t('删除供应商')" data-provider-delete="1" @click="requestDeleteProvider(selectedProvider)">
@@ -898,14 +936,14 @@
 <script setup lang="ts">
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
-// 说明：(模型检测使用共享旋转动效)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(模型检测使用共享旋转动效)。
 import '@/styles/sunday-spinner.css'
 import { t } from '@/i18n/index.ts'
 
 /**
  * 模型与供应商目录。
  *
- * 说明：(把供应商、密钥、接口地址、模型配置
+ * user:“重新设计 Sunday 的「模型与供应商」界面”+(把供应商、密钥、接口地址、模型配置
  * 收进同一张目录；顶部是调用用量信号带，中间按供应商/分组铺模型瓦片，右侧检查器
  * 兼顾查看与编辑；兜底模型只留一个小标记，不再占据页首。)
  */
@@ -914,18 +952,22 @@ import { gsap } from 'gsap'
 import {
   ArrowUpRight,
   Brain,
+  ChevronDown,
+  Cpu,
   Eye,
   EyeOff,
   MessageCircle,
   Layers,
-  MessageSquare,
   Pencil,
   Plus,
   RefreshCw,
   SlidersHorizontal,
   Trash2,
-  X,
+  X
 } from 'lucide-vue-next'
+import DesktopLocalModels from '@/components/DesktopLocalModels.vue'
+import { hasSplitNative, splitNative } from '@/split/native'
+import type { LibraryRecord } from '@/components/DesktopLocalAcquisition.vue'
 import CoreModelCatalogViewToggle from '@/components/CoreModelCatalogViewToggle.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -941,7 +983,7 @@ import {
   credentialLabel, explicitManualProfile, manualProfileDefaults, hasProviderUrlPlaceholder, initialTenant,
   providerBrowseOptions, providerModelOptions, PROVIDER_API_TYPES, tenantLabel, validTenant,
 } from '@/helpers/providerTemplateEntry'
-import type { CoreModelCatalogView } from '@/composer/execution.ts'
+import { catalogModelAliases, catalogProviderId, MANAGED_LOCAL_PROVIDER_ID, type CoreModelCatalogView } from '@/composer/execution.ts'
 import type {
   CoreModelPricing,
   CoreSettingsModel,
@@ -969,16 +1011,20 @@ const props = withDefaults(defineProps<{
   catalogView?: CoreModelCatalogView
   requestRpc?: Rpc
   persistCatalog?: Persist
+  localEntry?: 'tab' | 'toolbar' | 'hidden'
+  localVisible?: boolean
   draftGuard?: SettingsDraftGuard
   allowEnvironmentImport?: boolean
 }>(), {
   modelGroups: () => [],
   catalogView: 'provider',
   allowEnvironmentImport: false,
+  localEntry: 'toolbar',
 })
 
 const emit = defineEmits<{
   'update:catalogView': [value: CoreModelCatalogView]
+  'update:localVisible': [value: boolean]
   'create-provider': [payload: CoreSettingsProviderPayload]
   'update-provider': [payload: CoreSettingsProviderPayload]
   'delete-provider': [providerId: string]
@@ -1057,17 +1103,41 @@ const probing = ref(false)
 const probingIds = reactive(new Set<string>())
 
 const query = ref('')
+const canManageLocal = computed(() => props.localEntry !== 'hidden' && hasSplitNative() && !!props.persistCatalog)
+const localProvider = ref<CoreSettingsProvider>()
+const localStandalone = ref(false)
+const localOpen = computed({
+  get: () => props.localEntry === 'tab' ? props.localVisible : localStandalone.value,
+  set: (value: boolean) => {
+    if (props.localEntry === 'tab') emit('update:localVisible', value)
+    else localStandalone.value = value
+  },
+})
+watch(localOpen, (open, wasOpen) => {
+  if (wasOpen && !open) void loadStatus()
+})
+watch(() => props.localVisible, visible => {
+  if (!visible) localProvider.value = undefined
+  else {
+    if (draft.value && !settingsDraft.dirty.value) closeDraftNow()
+    closeInspector()
+    filtersOpen.value = false
+  }
+})
+const localButton = ref<HTMLButtonElement>()
 const filtersOpen = ref(false)
 const providerFilter = ref('all')
 const groupFilter = ref('all')
 const capabilityFilter = ref('all')
 const statusFilter = ref('all')
 const sortMode = ref<ModelSort>('usage')
+const expandedShelfDetails = reactive(new Set<string>())
 const hoverBar = ref(-1)
 
 const selection = ref<Selection | null>(null)
 const draft = ref<Draft | null>(null)
 const creatingProvider = computed(() => draft.value?.kind === 'provider' && draft.value.mode === 'create')
+const centeredCreation = computed(() => creatingProvider.value || (draft.value?.kind === 'model' && draft.value.mode === 'create'))
 const draftError = ref('')
 const saving = ref(false)
 const showKey = ref(false)
@@ -1083,22 +1153,21 @@ const wideDirectory = computed(() => catalogWidth.value >= 640)
 const narrowCatalog = computed(() => catalogWidth.value > 0 && catalogWidth.value < 800)
 const overlayTop = ref(180)
 const overlayRight = ref(18)
-// 说明：(顶层几何量按墙面算，到了手机上墙面本来就靠下，
+// user:“添加供应商后背景变黑但配置卡片没出现”+(顶层几何量按墙面算，到了手机上墙面本来就靠下，
 // 卡片只剩两百多像素、还容易被键盘挡住；窄目录里直接改成一整张底部表单，不再按墙面定位)。
 const overlayInspectorStyle = computed(() => {
   if (narrowCatalog.value) {
-    // 说明：(贴底会让卡片下缘钻到
+    // user:“把这个卡片给我放到中间，你看现在下面确认键是点不着的”+(贴底会让卡片下缘钻到
     // 底部导航后面，保存键点不到；窄屏改成正中间的一张卡，上下都留出空档，内部可滚动)。
     return {
-      top: '50%',
-      right: 'auto',
-      bottom: 'auto',
-      left: '50%',
+      inset: '0',
+      margin: 'auto',
+      height: 'max-content',
       width: 'calc(100vw - 24px)',
       maxWidth: '560px',
       maxHeight: 'calc(100dvh - 150px)',
-      transform: 'translate(-50%, -50%)',
       borderRadius: '16px',
+      cornerShape: 'var(--sunday-g2-corner, superellipse(2))',
       paddingBottom: 'var(--space-4)',
     }
   }
@@ -1155,7 +1224,7 @@ const capabilityOptions: Array<{ value: 'text' | 'multimodal'; label: string }> 
   { value: 'multimodal', get label() { return t('视觉') } },
 ]
 
-// 说明：
+// user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
 // +(模型能产出什么要在配置里写清楚，调用台才能给它配对的输入表单与结果区。)
 const outputOptions: Array<{ value: 'text' | 'image' | 'video' | 'audio'; label: string }> = [
   { value: 'text', get label() { return t('文本') } },
@@ -1204,7 +1273,73 @@ const groupFilterOptions = computed(() => [
   ...props.modelGroups.map(group => ({ value: group.id, label: group.name })),
 ])
 
-const providerOptions = computed(() => props.providers.map(provider => ({
+const catalogModels = computed(() => props.models.filter(model => !model.catalog_alias_of))
+const modelAliases = computed(() => catalogModelAliases(props.models))
+const canonicalModelId = (id: string) => modelAliases.value.get(id) || id
+const groupHasModel = (members: string[], id: string) => members.some(member => canonicalModelId(member) === id)
+function setGroupMember(id: string, checked: boolean) {
+  const current = draft.value
+  if (current?.kind !== 'group-members') return
+  if (checked) {
+    if (!groupHasModel(current.modelIds, id)) current.modelIds = [...current.modelIds, id]
+  } else {
+    current.modelIds = current.modelIds.filter(member => canonicalModelId(member) !== id)
+  }
+}
+
+// user:“模型与供应商那里不需要设计，原版就行”+(不改卡片或启用开关，只在原检查器的操作区显示同一实例的启停。)
+const managedState=ref<{library:LibraryRecord[];busy:boolean;activeRef?:string|null;loadingRef?:string|null}>()
+const managedStatusError=ref('')
+const managedPending=ref(false)
+let managedTimer:ReturnType<typeof setTimeout>|undefined
+let managedDisposed=false
+const managedRef=(model:CoreSettingsModel)=>String(props.providers.find(p=>p.id===model.provider_id&&['llama','strata'].includes(String(p.extra?.local_runtime)))?.extra?.local_ref||'')
+const managesSelection=computed(()=>!!selectedModel.value&&!!managedRef(selectedModel.value)&&canManageLocal.value)
+const selectedRuntime=computed(()=>selectedModel.value?managedState.value?.library.find(x=>x.ref===managedRef(selectedModel.value!)):undefined)
+const selectedRunning=computed(()=>!!selectedModel.value&&managedState.value?.activeRef===managedRef(selectedModel.value))
+async function refreshManaged(){
+  clearTimeout(managedTimer)
+  if(managedDisposed||!managesSelection.value)return
+  try{
+    const result=await splitNative<{library:LibraryRecord[];busy:boolean;activeRef:string|null;loadingRef:string|null}>('native_local_models',{action:'library_status'})
+    if(!Array.isArray(result.library))return
+    managedState.value=result;managedStatusError.value=''
+  }catch(e){managedStatusError.value=e instanceof Error?e.message:String(e)}
+  finally{if(!managedDisposed&&managesSelection.value)managedTimer=setTimeout(()=>void refreshManaged(),managedState.value?.busy?900:4000)}
+}
+async function toggleLocalRuntime(model:CoreSettingsModel){
+  const ref=managedRef(model)
+  if(!ref||managedPending.value||managedStatusError.value)return
+  const runtime=managedState.value?.library.find(x=>x.ref===ref)
+  if(!runtime||!runtime.configured){
+    const provider=props.providers.find(p=>p.id===model.provider_id)
+    if(provider)openLocal(provider)
+    return
+  }
+  managedPending.value=true
+  try{
+    const running=managedState.value?.activeRef===ref
+    await splitNative('native_local_models',{action:running?'stop':managedState.value?.activeRef?'switch_saved':'start_saved',reference:ref})
+    await refreshManaged()
+  }catch(e){managedStatusError.value=e instanceof Error?e.message:String(e)}
+  finally{managedPending.value=false}
+}
+const managedProviderIds = computed(() => new Set([
+  ...props.providers.filter(provider => provider.catalog_provider_id === MANAGED_LOCAL_PROVIDER_ID).map(provider => provider.id),
+  ...props.models.filter(model => model.catalog_provider_id === MANAGED_LOCAL_PROVIDER_ID && model.provider_id)
+    .map(model => model.provider_id!),
+]))
+const catalogProviders = computed<CoreSettingsProvider[]>(() => {
+  const providers = props.providers.filter(provider => !managedProviderIds.value.has(provider.id))
+  if (managedProviderIds.value.size) providers.push({
+    id: MANAGED_LOCAL_PROVIDER_ID, name: t('本地部署'), extra: { local_runtime: 'managed-group' },
+  })
+  return providers
+})
+const catalogProviderOptions = computed(() => catalogProviders.value.map(provider => ({
+  value: provider.id, label: provider.name || provider.id,
+})))
+const providerOptions = computed(() => props.providers.filter(mayAddModel).map(provider => ({
   value: provider.id,
   label: provider.name || provider.id,
 })))
@@ -1263,6 +1398,7 @@ const selectedModel = computed(() => selection.value?.kind === 'model'
 const selectedProvider = computed(() => selection.value?.kind === 'provider'
   ? props.providers.find(provider => provider.id === selection.value!.id) || null
   : null)
+watch(managesSelection,yes=>{if(yes)void refreshManaged();else clearTimeout(managedTimer)})
 const selectedModelEnabled = computed({
   get: () => selectedModel.value?.enabled !== false,
   set: (value: boolean) => {
@@ -1284,7 +1420,7 @@ const shelves = computed<ShelfModel[]>(() => {
   const normalizedQuery = query.value.toLocaleLowerCase()
   const matches = (model: CoreSettingsModel) => {
     if (!normalizedQuery) return true
-    return [model.display_name, model.model_id, model.id, model.provider_name, model.notes]
+    return [model.display_name, model.model_id, model.id, model.provider_name, providerName(catalogProviderId(model)), model.notes]
       .some(value => String(value || '').toLocaleLowerCase().includes(normalizedQuery))
   }
   const capabilityOk = (model: CoreSettingsModel) => capabilityFilter.value === 'all'
@@ -1296,6 +1432,8 @@ const shelves = computed<ShelfModel[]>(() => {
     return statusFilter.value === 'ready' ? ready : !ready
   }
   const sortModels = (models: CoreSettingsModel[]) => [...models].sort((a, b) => {
+    const enabledFirst = Number(a.enabled === false) - Number(b.enabled === false)
+    if (enabledFirst !== 0) return enabledFirst
     if (sortMode.value === 'name') return modelName(a).localeCompare(modelName(b))
     if (sortMode.value === 'usage') {
       const delta = usageOfModel(b.id).tokens - usageOfModel(a.id).tokens
@@ -1304,18 +1442,18 @@ const shelves = computed<ShelfModel[]>(() => {
     if (a.is_default !== b.is_default) return a.is_default ? 1 : -1
     return modelName(a).localeCompare(modelName(b))
   })
-  const groupedIds = new Set(props.modelGroups.flatMap(group => group.model_ids))
+  const groupedIds = new Set(props.modelGroups.flatMap(group => group.model_ids.map(canonicalModelId)))
   const selectedGroup = props.modelGroups.find(group => group.id === groupFilter.value)
   const groupOk = (model: CoreSettingsModel) => {
     if (groupFilter.value === 'all') return true
     if (groupFilter.value === 'none') return !groupedIds.has(model.id)
-    return Boolean(selectedGroup?.model_ids.includes(model.id))
+    return Boolean(selectedGroup && groupHasModel(selectedGroup.model_ids, model.id))
   }
   const accepted = (model: CoreSettingsModel) =>
     matches(model) && capabilityOk(model) && statusOk(model.provider_id) && groupOk(model)
 
   if (props.catalogView === 'group') {
-    const providerOk = (model: CoreSettingsModel) => providerFilter.value === 'all' || model.provider_id === providerFilter.value
+    const providerOk = (model: CoreSettingsModel) => providerFilter.value === 'all' || catalogProviderId(model) === providerFilter.value
     const groupShelves: ShelfModel[] = props.modelGroups
       .filter(group => groupFilter.value === 'all' || groupFilter.value === group.id || groupFilter.value === 'none')
       .map(group => ({
@@ -1325,12 +1463,12 @@ const shelves = computed<ShelfModel[]>(() => {
         group,
         provider: null,
         title: group.name,
-        models: sortModels(props.models.filter(model =>
-          group.model_ids.includes(model.id) && providerOk(model) && accepted(model))),
+        models: sortModels(catalogModels.value.filter(model =>
+          groupHasModel(group.model_ids, model.id) && providerOk(model) && accepted(model))),
       }))
       .filter(shelf => shelf.models.length > 0 || (!query.value && activeFilterCount.value === 0))
-    const grouped = new Set(props.modelGroups.flatMap(group => group.model_ids))
-    const ungrouped = props.models.filter(model => !grouped.has(model.id) && providerOk(model) && accepted(model))
+    const grouped = new Set(props.modelGroups.flatMap(group => group.model_ids.map(canonicalModelId)))
+    const ungrouped = catalogModels.value.filter(model => !grouped.has(model.id) && providerOk(model) && accepted(model))
     if (groupFilter.value === 'all' || groupFilter.value === 'none') {
       if (ungrouped.length || !query.value) {
         groupShelves.push({
@@ -1345,17 +1483,28 @@ const shelves = computed<ShelfModel[]>(() => {
     return groupShelves
   }
 
-  const providers = props.providers.filter(provider => providerFilter.value === 'all' || provider.id === providerFilter.value)
+  const providers = catalogProviders.value.filter(provider => providerFilter.value === 'all' || provider.id === providerFilter.value)
   return providers
     .map(provider => ({
       kind: 'provider' as const,
       id: `provider:${provider.id}`,
       provider,
       title: provider.name || provider.id,
-      models: sortModels(props.models.filter(model => model.provider_id === provider.id && accepted(model))),
+      models: sortModels(catalogModels.value.filter(model => catalogProviderId(model) === provider.id && accepted(model))),
     }))
     .filter(shelf => shelf.models.length > 0 || (!query.value && activeFilterCount.value === 0))
 })
+
+const displayShelves = computed(() => shelves.value.map(shelf => ({
+  ...shelf,
+  firstDisabledIndex: shelf.models.findIndex(model => model.enabled === false),
+})))
+
+function toggleDisabledDetails(shelfId: string): void {
+  if (expandedShelfDetails.has(shelfId)) expandedShelfDetails.delete(shelfId)
+  else expandedShelfDetails.add(shelfId)
+}
+
 
 const usageBars = computed(() => {
   const days = usage.value?.daily || []
@@ -1384,12 +1533,14 @@ function usageOfProvider(id: string | undefined): { tokens: number; cost: number
 }
 
 function shelfUsage(shelf: ShelfModel): { tokens: number; cost: number | null } {
-  if (shelf.provider) return usageOfProvider(shelf.provider.id)
+  if (shelf.provider && shelf.provider.id !== MANAGED_LOCAL_PROVIDER_ID) return usageOfProvider(shelf.provider.id)
   let tokens = 0
   let cost = 0
   let priced = false
-  for (const model of shelf.models) {
-    const entry = usageOfModel(model.id)
+  const entries = shelf.provider
+    ? [...managedProviderIds.value].map(usageOfProvider)
+    : shelf.models.map(model => usageOfModel(model.id))
+  for (const entry of entries) {
     tokens += entry.tokens
     if (entry.cost !== null) {
       priced = true
@@ -1432,6 +1583,13 @@ function budgetPercent(id: string): string {
 }
 
 function statusOf(providerId: string | undefined): ProviderConnectionStatus {
+  if (providerId === MANAGED_LOCAL_PROVIDER_ID) {
+    const states = [...managedProviderIds.value].map(id => statusOf(id))
+    const online = states.find(record => record.state === 'ok')
+    if (online) return online
+    if (states.length && states.every(record => record.state === 'unreachable')) return states[0]
+    providerId = undefined
+  }
   return statuses.value[providerId || ''] || {
     state: 'unknown', detail: '', latency_ms: 0, http_status: 0, model_count: 0, checked_at: '',
   }
@@ -1452,6 +1610,8 @@ const STATUS_LABELS: Record<ProviderConnectionState, string> = {
 function statusLabel(providerId: string | undefined): string {
   const record = statusOf(providerId)
   const label = t(STATUS_LABELS[record.state])
+  if (providerId && (providerId === MANAGED_LOCAL_PROVIDER_ID || managedProviderIds.value.has(providerId))
+      && record.state === 'unreachable' && record.detail.startsWith('本地模型未启动')) return t('未启动')
   if (record.state === 'ok' && record.latency_ms) return `${label} ${record.latency_ms}ms`
   return label
 }
@@ -1474,12 +1634,13 @@ function modelName(model: CoreSettingsModel): string {
 }
 
 function providerName(id: string | undefined): string {
+  if (id === MANAGED_LOCAL_PROVIDER_ID) return t('本地部署')
   const provider = props.providers.find(item => item.id === id)
   return provider?.name || provider?.id || '—'
 }
 
 function modelsOfProvider(id: string): CoreSettingsModel[] {
-  return props.models.filter(model => model.provider_id === id)
+  return catalogModels.value.filter(model => catalogProviderId(model) === id)
 }
 
 function isVision(model: CoreSettingsModel): boolean {
@@ -1572,33 +1733,18 @@ const backgroundModelId = ref<string | null>(null)
 const backgroundModelBusy = ref(false)
 const backgroundModelError = ref('')
 const backgroundHelpOpen = ref(false)
-const backgroundHelpButton = ref<HTMLButtonElement>()
-const backgroundHelpId = useId()
-function closeBackgroundHelp() {
-  if (!backgroundHelpOpen.value) return
-  backgroundHelpOpen.value = false
-  backgroundHelpButton.value?.focus()
-}
-function onBackgroundEscape(event: KeyboardEvent) {
-  if (!backgroundHelpOpen.value) return
-  event.preventDefault()
-  event.stopPropagation()
-  closeBackgroundHelp()
-}
+const backgroundHelpId = 'mc-background-help-' + useId()
 watch(backgroundModelError, error => { if (error) backgroundHelpOpen.value = false })
-function onBackgroundBack(event: Event) {
-  if (!backgroundHelpOpen.value || document.querySelector('dialog[open]')) return
-  event.preventDefault()
-  event.stopImmediatePropagation()
-  closeBackgroundHelp()
-}
-
 const backgroundModelOptions = computed(() => {
-  const options = props.models
+  const saved = backgroundModelId.value
+  const options = catalogModels.value
     .filter((model) => model.enabled !== false && outputTypeOf(model) === 'text' &&
       props.providers.some((provider) => provider.id === model.provider_id))
-    .map((model) => ({ value: model.id, label: `${modelName(model)} · ${providerName(model.provider_id)}`, disabled: false }))
-  const saved = backgroundModelId.value
+    .map((model) => ({
+      value: saved && canonicalModelId(saved) === model.id ? saved : model.id,
+      label: modelName(model) + ' · ' + providerName(catalogProviderId(model)),
+      disabled: false,
+    }))
   if (saved && !options.some((option) => option.value === saved)) {
     options.unshift({ value: saved, label: `${saved} · ${t('不可用')}`, disabled: true })
   }
@@ -1667,7 +1813,8 @@ async function probeProvider(providerId: string): Promise<void> {
   if (!rpc.value || probingIds.has(providerId)) return
   probingIds.add(providerId)
   try {
-    const result = await rpc.value('config.providers.probe', { provider_ids: [providerId], force: true })
+    const provider_ids = providerId === MANAGED_LOCAL_PROVIDER_ID ? [...managedProviderIds.value] : [providerId]
+    const result = await rpc.value('config.providers.probe', { provider_ids, force: true })
     statuses.value = { ...statuses.value, ...((result.providers as Record<string, ProviderConnectionStatus>) || {}) }
   } catch {
     // Keep the previous state.
@@ -1702,6 +1849,7 @@ function openModel(model: CoreSettingsModel): void {
 
 function openProvider(providerId: string | undefined): void {
   if (!providerId) return
+  if (providerId === MANAGED_LOCAL_PROVIDER_ID) return openLocal()
   select({ kind: 'provider', id: providerId })
 }
 
@@ -1807,7 +1955,36 @@ function openProviderCreate(presetId?: string): void {
   showKey.value = Boolean(preset?.defaultApiKey)
 }
 
+// (本地模型复用目录的异步保存与错误处理，不改变已有云服务。)
+function mayAddModel(provider: CoreSettingsProvider) {
+  const runtime = provider.extra?.local_runtime
+  return !runtime || ((runtime === 'external' || runtime === 'managed-group') && canManageLocal.value)
+}
+
+function openLocal(provider?: CoreSettingsProvider): void {
+  if (!canManageLocal.value || draft.value || saving.value) return
+  localProvider.value = provider
+  closeInspector()
+  filtersOpen.value = false
+  localOpen.value = true
+}
+
+function closeLocal(saved = false): void {
+  localOpen.value = false
+  if (saved) noticeText.value = t('已添加本地模型')
+  void nextTick(() => localButton.value?.focus())
+}
+
+async function saveLocal(payload: CoreSettingsProviderPayload, existingId?: string) {
+  const body = existingId ? payload.models?.[0] : payload
+  if (!body || !await persist(existingId ? 'create-model' : 'create-provider', body as unknown as Record<string, unknown>)) {
+    throw new Error(draftError.value || t('保存失败'))
+  }
+}
+
 function openProviderEdit(provider: CoreSettingsProvider): void {
+  if (provider.id === MANAGED_LOCAL_PROVIDER_ID) return openLocal()
+  if (provider.extra?.local_runtime) return openLocal(provider)
   const extra = { ...(provider.extra || {}) }
   const budget = extra.monthly_budget_usd
   delete extra.monthly_budget_usd
@@ -1840,6 +2017,9 @@ const defaultModelFields: SuggestedModelFields = {
 const suggestedFieldsByDraft = new WeakMap<ModelDraft, SuggestedModelFields>()
 
 function openModelCreate(providerId: string): void {
+  if (providerId === MANAGED_LOCAL_PROVIDER_ID) return openLocal()
+  const provider = props.providers.find(item => item.id === providerId)
+  if (provider?.extra?.local_runtime) return openLocal(provider)
   openDraft({
     kind: 'model',
     mode: 'create',
@@ -1859,6 +2039,20 @@ function openModelCreate(providerId: string): void {
   })
 }
 
+/** Composer shortcut and directory buttons share the same editor and draft guard. */
+function requestModelCreate(preferredId?: string): void {
+  if (preferredId === MANAGED_LOCAL_PROVIDER_ID) return openLocal()
+  const candidates = props.providers.filter(mayAddModel)
+  const preferred = candidates.find(item => item.id === preferredId)
+  if (preferred) return openModelCreate(preferred.id)
+  const remote = candidates.filter(item => !item.extra?.local_runtime)
+  if (remote.length) return openModelCreate(!preferredId && remote.length === 1 ? remote[0].id : '')
+  if (candidates.length) return openLocal(candidates.length === 1 ? candidates[0] : undefined)
+  openProviderCreate()
+}
+
+defineExpose({ requestModelCreate })
+
 const modelDirectory = computed(() => {
   const current = draft.value
   if (current?.kind !== 'model' || current.mode !== 'create') return
@@ -1876,7 +2070,7 @@ function knownDraftModel(current: ModelDraft) {
   return inferKnownModel(current.modelId, provider?.base_url, modelDirectory.value)
 }
 
-// 说明：(新建时按模型 ID 预填，保留手动修改的字段。)
+// user:“最好别看命名，去看 iD”+(新建时按模型 ID 预填，保留手动修改的字段。)
 watch(() => draft.value?.kind === 'model' ? [draft.value.modelId, draft.value.providerId] : undefined, () => {
   const current = draft.value
   if (current?.kind !== 'model' || current.mode !== 'create') return
@@ -1938,7 +2132,7 @@ function applyPreset(presetId: string): void {
   draft.value.presetId = presetId
   draft.value.presetModelId = ''
   const preset = PROVIDER_PRESETS.find(item => item.id === presetId)
-  // 说明：(切换连接时不沿用另一家的地址、适配或密钥)。
+  // user:“让Astra ultra去做模型协议适配，覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(切换连接时不沿用另一家的地址、适配或密钥)。
   draft.value.name = preset?.name || ''
   draft.value.apiType = preset?.apiType || 'openai'
   draft.value.baseUrl = preset?.baseUrl || ''
@@ -2018,7 +2212,7 @@ async function saveProviderDraft(current: Extract<Draft, { kind: 'provider' }>):
     draftError.value = t('适配参数必须是 JSON 对象')
     return false
   }
-  // 说明：(更新是部分合并；切换协议时需显式覆盖原配置。)
+  // user:“同时因数量激增，UI同步重做”+(更新是部分合并；切换协议时需显式覆盖原配置。)
   const previous = current.mode === 'update' && props.providers.find(provider => provider.id === current.id)
   if (previous && (previous.base_url !== current.baseUrl.trim() || (previous.api_type || 'openai') !== current.apiType)) {
     delete extra.model_directory_id
@@ -2193,6 +2387,17 @@ function modelUpdatePayload(model: CoreSettingsModel, enabled: boolean): CoreSet
   }
 }
 
+async function toggleShelfModel(model: CoreSettingsModel, enabled: boolean): Promise<void> {
+  const active = !enabled ? document.activeElement : null
+  const shelf = active instanceof Element && active.closest('[data-model-tile-toggle]')?.getAttribute('data-model-tile-toggle') === model.id
+    ? active.closest('.mc-shelf') : null
+  await toggleModelEnabled(model, enabled)
+  if (shelf && !active?.isConnected && document.activeElement === document.body) {
+    shelf.querySelector<HTMLButtonElement>('[data-disabled-model-details]')?.focus({ preventScroll: true })
+  }
+}
+
+
 async function toggleModelEnabled(model: CoreSettingsModel, enabled: boolean): Promise<void> {
   if (model.enabled === enabled) return
   const ok = await persist('update-model', modelUpdatePayload(model, enabled) as unknown as Record<string, unknown>)
@@ -2229,8 +2434,7 @@ let settingsScrollHost: HTMLElement | null = null
 function onDocumentPointerDown(event: PointerEvent): void {
   const target = event.target as Element | null
   if (!target) return
-  const help = catalogEl.value?.querySelector('.mc-background')
-  if (backgroundHelpOpen.value && help && !help.contains(target)) backgroundHelpOpen.value = false
+  if (backgroundHelpOpen.value && !target.closest('.mc-background-help, .mc-background-hint')) backgroundHelpOpen.value = false
   if (!filtersOpen.value) return
   if (target.closest('.mc-filter-pop') || target.closest('[data-model-filter-toggle]') || target.closest('.ui-select-menu')) {
     return
@@ -2267,7 +2471,6 @@ let wallObserver: ResizeObserver | null = null
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  window.addEventListener('sunday:back', onBackgroundBack, true)
   if (typeof ResizeObserver !== 'undefined') {
     if (catalogEl.value) {
       rootObserver = new ResizeObserver((entries) => {
@@ -2295,8 +2498,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  managedDisposed=true;clearTimeout(managedTimer)
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  window.removeEventListener('sunday:back', onBackgroundBack, true)
   wallObserver?.disconnect()
   wallObserver = null
   rootObserver?.disconnect()

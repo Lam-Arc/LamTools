@@ -15,7 +15,7 @@ import '@/styles/split-workspace.css'
 import { useWorkspace } from '@/workspace/useWorkspace'
 import type { createSplitDocuments, SplitDocumentHandle, SplitDocumentState } from '@/split/documents'
 
-// 说明：(分屏及标签仅使用内存样例)。
+// user:“直接渲染项目真实组件…交互测试”+(分屏及标签仅使用内存样例)。
 const controller = useWorkspace(ref('gallery-split'), undefined, undefined, { persist: false, onInsufficient: () => showToast('error', t('当前窗口太小，无法分屏')) })
 const pane = controller.split('main', 'right')!
 controller.add('editor', '', '示例文档', pane)
@@ -24,7 +24,7 @@ const dirtyTabs = reactive(new Set<string>())
 const shellGeometry = ref<Record<string, string>>({})
 const demoShell = ref<InstanceType<typeof WorkspaceShell> | null>(null)
 const sessionTitle = ref('示例会话')
-// 说明：(展厅用本地会话演示侧栏拖动排序)。
+// user:“再track目前最大卡顿因素是什么，然后修复”+(展厅用本地会话演示侧栏拖动排序)。
 const previewSidebarGroups = [
   { id: 'gallery-project', name: '示例项目', sessions: [
     { id: 'gallery-session-a', title: '整理资料' },
@@ -32,9 +32,9 @@ const previewSidebarGroups = [
   ] },
 ]
 async function renameSession(title: string) { sessionTitle.value = title }
-// 说明：(展厅用真实分屏标签条演示标题、图标和翻页)。
+// user:“标签页过多时应该是这样的”+(展厅用真实分屏标签条演示标题、图标和翻页)。
 const previewTabPane = ref<string | null>(null)
-// 说明：(展厅用同一个菜单和工作区控制器演示当前入口)。
+// user:“上方所有项均收进broswer”+(展厅用同一个菜单和工作区控制器演示当前入口)。
 const browserMenuPreview = [
   ['arrange', '定时任务'], ['settings', '设置'], ['plugins', '插件'], ['library', '资料库'],
 ].map(([page, label]) => ({
@@ -48,13 +48,13 @@ function previewTabOverflow() {
   previewTabPane.value = target
   for (let index = 1; index <= 20; index++) controller.add('browser', '', `示例网页 ${index}`, target)
 }
-// 说明：(用子代理和编辑器混排演示统一的分屏页眉)。
+// user:“找出 3 个及以上优化”+(用子代理和编辑器混排演示统一的分屏页眉)。
 const subAgentPreviewReady = ref(false)
 function previewSubAgentTab() {
   if (subAgentPreviewReady.value) return
   subAgentPreviewReady.value = Boolean(controller.add('agent', '', '示例子代理', pane))
 }
-// 说明：(展厅使用真实标签控制器演示网页与应用页混排)。
+// user:“全部都变成browser统一为browser的标签页”+(展厅使用真实标签控制器演示网页与应用页混排)。
 function previewBrowserPages() {
   controller.openBrowserTab('browser', '', '新标签', {}, true)
   for (const [page, title] of [['arrange', '定时任务'], ['settings', '设置'], ['plugins', '插件'], ['library', '资料库']]) {
@@ -62,7 +62,7 @@ function previewBrowserPages() {
   }
 }
 const sampleDocuments = new Map<string, SplitDocumentHandle>()
-// 说明：(真实编辑器的读写和草稿仅存内存，不接触本机文件或备份)。
+// user:“交互测试”+(真实编辑器的读写和草稿仅存内存，不接触本机文件或备份)。
 const documents = {
   get(root: string, path: string, id: string): SplitDocumentHandle {
     const previous = sampleDocuments.get(id)
@@ -84,7 +84,7 @@ function setDirty(id: string, value: boolean) { if (value) dirtyTabs.add(id); el
 
 <template>
   <div data-gallery-split>
-    <!-- 说明：(展厅与主程序一致，单纯切换 Browser 不强制收起)。 -->
+    <!-- user:“也仅在左侧栏收起时播放”+(展厅与主程序一致，单纯切换 Browser 不强制收起)。 -->
     <WorkspaceShell ref="demoShell" class="workspace-shell--split" :class="{ 'workspace-shell--main-replaced': Boolean(controller.state.mainTab) }" :style="shellGeometry" product-name="Sunday" platform="desktop" storage-key="sunday.gallery.workspace" compact-chrome hide-app-rail hide-composer :show-sidebar-header="false" :show-sidebar-search-action="false" :show-sidebar-plugins-action="false" :show-sidebar-settings-action="false" :show-right-panel="false">
       <template #root-entry><CoreContentRoot :controller="controller" variant="axis" :browser-entries="browserMenuPreview"
         :select-layout="layout => demoShell?.switchWorkspaceLayout(controller.state.layout, layout, () => controller.setLayout(layout))" /></template>
@@ -99,7 +99,7 @@ function setDirty(id: string, value: boolean) { if (value) dirtyTabs.add(id); el
         <SessionSidebar :project-groups="previewSidebarGroups" />
       </template>
       <template #main-header>
-        <!-- 说明：(展厅用实际分屏几何与会话标题复现并验证页眉)。 -->
+        <!-- user:“此处的页眉与标题不见了”+(展厅用实际分屏几何与会话标题复现并验证页眉)。 -->
         <div class="thread-header" data-session-header>
           <CoreSessionTitleEditor :title="sessionTitle" :rename="renameSession" />
         </div>
@@ -109,7 +109,7 @@ function setDirty(id: string, value: boolean) { if (value) dirtyTabs.add(id); el
       </template>
       <template #modals>
         <CoreWorkspace :controller="controller" work-root="" :dirty="dirtyTabs" @geometry="shellGeometry = $event">
-          <!-- 说明：(真实文本编辑器使用隔离的本地文档)。 -->
+          <!-- user:“直接渲染项目真实组件”+(真实文本编辑器使用隔离的本地文档)。 -->
           <template #default="{ tab, visible }"><CoreSplitTextEditor v-if="tab.kind === 'editor'" :tab="tab" root="" :visible="visible" :controller="controller" :documents="documents" @dirty="setDirty" /><div v-else class="split-preview-content">{{ tab.title }} · 本地预览内容</div></template>
         </CoreWorkspace>
       </template>
@@ -118,7 +118,7 @@ function setDirty(id: string, value: boolean) { if (value) dirtyTabs.add(id); el
 </template>
 
 <style scoped>
-/* 说明：(分屏定位在展厅的示例区域内，不覆盖整页)。 */
+/* user:“实时预览”+(分屏定位在展厅的示例区域内，不覆盖整页)。 */
 [data-gallery-split] { position: relative; width: 100%; height: 600px; contain: layout paint; }
 [data-gallery-split] :deep(.workspace-chrome-overlays) { right: 0; }
 .split-preview-content { padding: var(--space-4); }

@@ -3,7 +3,7 @@ name: easynet
 description: Use when inspecting Sunday EasyNet state, diagnosing DNS/TCP/TLS connectivity, managing integrated Mihomo proxy or aria2 downloads, or helping the user recover plugin-owned network settings. Includes the network_download tool for foreground or background file downloads.
 ---
 
-<!-- 说明：(使用真实数据与现有 command，不重复提供 Agent 工具)。 -->
+<!-- user:“实现这个插件，也正好实验我们的新插件架构”+(使用真实数据与现有 command，不重复提供 Agent 工具)。 -->
 
 Use Sunday's existing `run_command`. Never start a second network controller, agent loop or unmanaged network kernel.
 

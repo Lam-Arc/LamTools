@@ -69,7 +69,7 @@ export interface WorkbenchRuntimeOptions {
 
 export interface WorkbenchComposerCallbacks {
   canSubmit?: () => boolean
-  /** 说明：(附件清理限定为已接收提交所属的聊天与文件)。 */
+  /** user:“做吧”+(附件清理限定为已接收提交所属的聊天与文件)。 */
   onSubmissionAccepted?: (submission: CoreComposerSubmission) => void
   onRestoreAttachments?: (attachments: CoreInputItem[]) => void
   onError?: (message: string) => void
@@ -108,6 +108,7 @@ export interface WorkbenchRuntime {
   /** Load the one history window that contains ``itemId`` (search jump). */
   loadHistoryAround(threadId: string, itemId: string): Promise<boolean>
   lastEvent: Ref<CoreAppEvent | null>
+  lastThreadDeletion?: Ref<CoreSyncChangeNotification | null>
   approval: ReturnType<typeof useCoreApprovalController>
   queue: ReturnType<typeof useCoreQueuedInputController>
   /** The single composer controller used by every host shell. */

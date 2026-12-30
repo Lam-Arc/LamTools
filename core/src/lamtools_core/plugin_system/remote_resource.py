@@ -1,4 +1,4 @@
-"""说明：(明确声明的插件资源沿用原认证及操作归属)。"""
+"""user:“第二阶段结束后 就继续开展第三阶段”+(明确声明的插件资源沿用原认证及操作归属)。"""
 import asyncio
 import re
 
@@ -23,7 +23,7 @@ class HeadOnlyResponse(Response):
 
     async def __call__(self, scope, receive, send):
         async def without_body(message):
-            # 说明：(HEAD包括认证错误都不发送实体内容)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(HEAD包括认证错误都不发送实体内容)。
             if message['type'] == 'http.response.body':
                 message = {**message, 'body': b''}
             await send(message)
@@ -36,7 +36,7 @@ class BoundResourceResponse(Response):
         self._valid = valid
 
     async def __call__(self, scope, receive, send):
-        # 说明：(响应实际发送前再次检查原资源授权)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(响应实际发送前再次检查原资源授权)。
         if not self._valid():
             return await remote_response(409, {'error': 'Resource binding changed', 'may_have_changed': True})(scope, receive, send)
         return await super().__call__(scope, receive, send)
@@ -56,7 +56,7 @@ class BinaryResourceResponse(Response):
             await send({'type': 'http.response.start', 'status': 200, 'headers': self.raw_headers})
             total = count = 0
             async for chunk in self.source:
-                # 说明：(逐块复核授权并限制原始资源流大小)。
+                # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(逐块复核授权并限制原始资源流大小)。
                 if not self.valid() or type(chunk) is not bytes or len(chunk) > MAX_RESOURCE_CHUNK:
                     raise ValueError('Resource stream failed')
                 count += 1
@@ -161,7 +161,7 @@ async def dispatch_resource(host_provider, catalog_provider, plugin, path, reque
     manifest = host.get(plugin)
     if manifest is None:
         return remote_response(409, {'error': 'Resource binding changed'})
-    # 说明：(传给处理器的查询串有界，认证之前不读取请求体)。
+    # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(传给处理器的查询串有界，认证之前不读取请求体)。
     if len(request.scope.get('query_string', b'')) > 8192:
         return remote_response(400, {'error': 'Resource query exceeds size limit'})
     try:
@@ -221,7 +221,7 @@ async def dispatch_resource(host_provider, catalog_provider, plugin, path, reque
     release = reserve(host, plugin)
     if release is None:
         return remote_response(429, {'error': 'Resource capacity exceeded'})
-    # 说明：(断连或取消时回收原操作，重复取消也等待清理)。
+    # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(断连或取消时回收原操作，重复取消也等待清理)。
     task = asyncio.create_task(invoke(), name='plugin-resource-dispatch')
     monitor = asyncio.create_task(monitor_disconnect(), name='plugin-resource-disconnect')
     withdrawn = asyncio.create_task(monitor_binding(), name='plugin-resource-binding')
@@ -248,7 +248,7 @@ async def dispatch_resource(host_provider, catalog_provider, plugin, path, reque
                     and set(value) == {'content', 'mime_type'} and type(mime) is str and len(mime) <= 127
                     and _MEDIA.fullmatch(mime) and owned):
                 source = candidate
-            # 说明：(未声明的响应流必须先关闭，再拒绝或报告撤回)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(未声明的响应流必须先关闭，再拒绝或报告撤回)。
             unexpected = await finish_on_cancel(close_unexpected(payload, preserve=source), name='plugin-resource-unexpected-close')
         finally:
             async def join():
@@ -296,5 +296,5 @@ async def dispatch_resource(host_provider, catalog_provider, plugin, path, reque
                         await source.aclose()
                 finally:
                     release()
-            # 说明：(响应流未移交时关闭来源并保留容量直到清理结束)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(响应流未移交时关闭来源并保留容量直到清理结束)。
             await finish_on_cancel(finalize(), name='plugin-resource-finalize')

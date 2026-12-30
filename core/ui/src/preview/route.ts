@@ -1,7 +1,7 @@
 /**
  * 预览的「分派表」——同一个文件到底由谁呈现。
  *
- * 说明：
+ * user:“预览的三态解析只有一份…任何「docx/xlsx/pptx 怎么显示」的判断都必须问它”+
  * (这里放唯一一份扩展名知识：浏览器能直接显示的、要本地渲染器排版的、能当文本读的、
  * 以及确实看不了的。灯箱与分屏都只读它，不再各自按扩展名分支)。
  *
@@ -46,7 +46,7 @@ export function baseName(path: string): string {
 /**
  * 浏览器原生就能显示的类型。
  *
- * 说明：
+ * user:“图片、音视频、PDF、纯文本都交给浏览器自己显示，不再为每种类型各写一套查看器”+
  */
 export const NATIVE_MIME: Record<string, string> = {
   png: 'image/png',
@@ -95,7 +95,7 @@ export const TEXT_NAMES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * 说明：(TIF/TIFF 浏览器不认，但后端能把它转成 PNG：
+ * user:“除了Office类，别的都把它修好”+(TIF/TIFF 浏览器不认，但后端能把它转成 PNG：
  * 这里仍按「浏览器原生能看」分派，只是取内容要走 `preview-image` 那条转换通道)。
  */
 export const RASTER_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['tif', 'tiff'])
@@ -120,7 +120,7 @@ export function isOfficePath(path: string): boolean {
 /**
  * 浏览器原生看不了、现在也没有本地渲染器的类型：说明原因，别假装能看。
  *
- * 说明：(原因写在唯一这处，分屏与灯箱显示同一句)。
+ * user:“不能看的，给的原因和动作与灯箱一致”+(原因写在唯一这处，分屏与灯箱显示同一句)。
  */
 const UNSUPPORTED_REASONS: Record<string, string> = {
   mkv: '浏览器不能直接播放 MKV 视频；可以用默认应用打开',
@@ -160,7 +160,7 @@ function familyOfMime(mime: string): PreviewMediaFamily {
 /**
  * 唯一的分派入口：给一个路径，回它该由谁呈现。
  *
- * 说明：(灯箱与分屏都问这一个函数；
+ * user:“不允许再出现「两套按扩展名分派」”+(灯箱与分屏都问这一个函数；
  * 任何新增类型只改这一张表)。
  */
 export function resolvePreviewRoute(path: string): PreviewRoute {

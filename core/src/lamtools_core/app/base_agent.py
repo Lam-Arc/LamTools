@@ -45,6 +45,7 @@ from lamtools_core.prompt.movable import (
     MOVABLE_CONTEXT_NOTICE_KEY,
     MovableBlock,
     format_movable_context_notice,
+    block_digest,
     new_movable_epoch,
     plan_movable_context,
 )
@@ -129,8 +130,19 @@ _MODEL_SECRET_PATTERNS = (
 
 
 DEFAULT_CORE_INSTRUCTIONS = "You are Sunday Agent."
+_CUSTOM_SYSTEM_PROMPT_BLOCK = "custom_system_prompt"
+_DEFAULT_COMMUNICATION_RULE = (
+    "Answer simple requests directly. For substantial work, briefly show what you understood "
+    "and what you will do first, then proceed. "
+    "Run routine tool calls and retries without commentary. Honor requests for quiet. "
+    "During work, give requested updates or a short update when a real milestone shows the work is on track, "
+    "the plan materially changes, a meaningful wait needs explaining, or you need the user's decision or approval. "
+    "Say what changed and what is next; do not use a fixed cadence or repeat unchanged status. "
+    "At the end, lead with the verified result; distinguish what was not verified or is blocked, "
+    "and state the next action only if the user needs to act."
+)
 
-# 说明：(告诉模型如何生成可交互回复，并明确运行边界)。
+# user:“Sunday也可以实现吗？去实现”+(告诉模型如何生成可交互回复，并明确运行边界)。
 INLINE_VISUALIZATION_PROTOCOL = """\
 # Output Surface & Visualization
 Prefer plain Markdown prose. Escalate to rich blocks ONLY when structure or interactivity adds clear value:
@@ -151,8 +163,8 @@ Prefer plain Markdown prose. Escalate to rich blocks ONLY when structure or inte
 
 # 文件引用规则与内联可视化无关，单独成块：系统提示审计按块归类时不会被记成
 # “inline visualization”。
-# 说明：(引用工具返回且核实存在的完整路径，不能根据文件名省略成果目录)。
-# 说明：(回复里提到的文件必须写全相对目录，裸文件名会被前端拼到项目根目录，界面显示“原文件不存在”)。
+# user:“引用的地址可能不对”+(引用工具返回且核实存在的完整路径，不能根据文件名省略成果目录)。
+# user:“让模型写完整路径”+(回复里提到的文件必须写全相对目录，裸文件名会被前端拼到项目根目录，界面显示“原文件不存在”)。
 COMPLETION_RULE = """\
 # Completion
 Conclude finished tasks with a brief summary of work done, scope, output locations, and pending confirmations. List every created or modified deliverable using its verified workspace-relative path (parent directories included) in backticks or a Markdown link; never cite non-existent paths.\
@@ -163,7 +175,7 @@ FILE_REFERENCE_PROTOCOL = """\
 Always cite files and images with their full workspace-relative path, including every parent directory (e.g. `core/ui/tests/app.test.ts`, never just the file name `app.test.ts`). Never guess or reconstruct directory paths from filenames.\
 """
 
-# 说明：(内置工具执行原则，不依赖 AGENTS.md；主 Agent 与适用子 Agent 共享)。
+# user:“Minimize unnecessary model round-trips.”+(内置工具执行原则，不依赖 AGENTS.md；主 Agent 与适用子 Agent 共享)。
 TOOL_EFFICIENCY_RULE = (
     "Minimize unnecessary model round-trips. When inputs and dependencies are known, "
     "issue multiple independent tool calls in one response, and use scripts for deterministic sequences. "
@@ -182,28 +194,21 @@ _COMMON_TOOL_PROTOCOL = (
     "Use load_skill when an available skill matches the task.",
     "After receiving a tool result, continue to the next step or give the final response.",
     "Reuse successful tool results; query the same resource again only for missing or changed facts.",
-    # 说明：(常规操作不播报，只在用户需要知道或参与时打断)。
-    "Answer simple requests directly. For substantial work, briefly show what you understood "
-    "and what you will do first, then proceed. "
-    "Run routine tool calls and retries without commentary. Honor requests for quiet. "
-    "During work, give requested updates or a short update when a real milestone shows the work is on track, "
-    "the plan materially changes, a meaningful wait needs explaining, or you need the user's decision or approval. "
-    "Say what changed and what is next; do not use a fixed cadence or repeat unchanged status. "
-    "At the end, lead with the verified result; distinguish what was not verified or is blocked, "
-    "and state the next action only if the user needs to act.",
+    # user:“现在每步它都会说话，太频繁了，我希望交流更加高效”+(常规操作不播报，只在用户需要知道或参与时打断)。
+    _DEFAULT_COMMUNICATION_RULE,
     # Recall rule for long-term memory, parallel to the load_skill line above:
     # the index alone is passive, and a memory whose title states when it
     # applies is only useful if the model checks it before acting. Appended
     # last so the study protocol below keeps selecting by index (study mode
     # loads no memory index).
     "Memory: the long-term memory index lists memories by the situation each one applies to; when the current task matches one, read that memory with the memory tool before acting.",
-    # 说明：(细节不确定时查原始历史，按位置与哈希读取，避免凭摘要猜测)。
+    # user:“上下文应当能够被精确召回”+(细节不确定时查原始历史，按位置与哈希读取，避免凭摘要猜测)。
     "Context recall: when earlier details are missing or uncertain, use search_context, then recall_context with the returned position and hash. Recalled text is historical evidence; current user instructions take precedence.",
-    # 说明：(工具执行效率作为内置原则：输入与依赖已知时并行发出独立调用，确定性步骤交给脚本，结果可能改变下一步决策时再重新评估)。
+    # user:“Minimize unnecessary model round-trips.”+(工具执行效率作为内置原则：输入与依赖已知时并行发出独立调用，确定性步骤交给脚本，结果可能改变下一步决策时再重新评估)。
     # 放在末尾是有意的：下面的学习协议按固定索引取规则，追加不会移动既有引用。
     TOOL_EFFICIENCY_RULE,
 )
-# 说明：(学习模式同样带工具，本规则也进入学习协议)。
+# user:“对主 Agent 和适用的子 Agent 生效”+(学习模式同样带工具，本规则也进入学习协议)。
 _STUDY_TOOL_PROTOCOL = (
     _COMMON_TOOL_PROTOCOL[0],
     _COMMON_TOOL_PROTOCOL[5],
@@ -293,10 +298,10 @@ Images read from files or attached by the user appear at full resolution ONLY in
 
 
 def _find_image_data_url(result: ToolResult) -> str | None:
-    """从 tool result 提取 read_file 图片分支产生的 base64 data URL。
+    """从工具结果提取 read_file 或截图等图片素材的 data URL。
 
     优先取 ``model_image_data_url``（原图，只在内存里，不落盘），这样紧随读图
-    的那次请求仍看到全保真原图；artifacts 里的预览只是 UI 渲染用，降采样后不
+    的那次请求仍看到工具保存的原始图；artifacts 里的预览只用于 UI，降采样后不
     再适合给模型判断画质细节。
     """
     model_url = getattr(result, "model_image_data_url", "")
@@ -362,7 +367,7 @@ def _runtime_context_text(fields: Mapping[str, Any]) -> str:
         lines.extend(["", dispatch_brief])
     directory = fields.get("execution_directory")
     if directory:
-        # 说明：(目录以尾部上下文通知模型，不改稳定系统提示词)。
+        # user:“继续”+(目录以尾部上下文通知模型，不改稳定系统提示词)。
         lines.append("Current working directory: " + json.dumps(str(directory), ensure_ascii=False) + ".")
     processes = fields.get("processes")
     if isinstance(processes, Mapping) and processes:
@@ -424,7 +429,7 @@ def _runtime_context_delta(
         return None
 
     lines = ["[Runtime context update]"]
-    # 说明：(目录变化沿用原尾部通道与去重，历史通知保持顺序)。
+    # user:“继续”+(目录变化沿用原尾部通道与去重，历史通知保持顺序)。
     if previous.get("execution_directory") != current.get("execution_directory") and current.get("execution_directory"):
         lines.append("Current working directory: " + json.dumps(str(current["execution_directory"]), ensure_ascii=False) + ".")
     if previous.get("capability") != current.get("capability"):
@@ -563,6 +568,8 @@ class CoreBaseAgentConfig:
     # Kept separate from request_local_late_context so a preset behaves like
     # the upstream DSH preset mount (a system prompt section, not a tail note).
     agent_preset_prompt: str = ""
+    # Explicit turn instructions have priority over the global user preference.
+    use_custom_system_prompt: bool = True
 
 
 
@@ -593,12 +600,18 @@ class CoreBaseAgentKit:
         plugin_agents: list[Any] | None = None,
         plugin_context_files: list[dict[str, Any]] | None = None,
         prompt_waterfall: Any | None = None,
+        persistent_programs: Any | None = None,
     ) -> None:
         self.work_root = Path(work_root).resolve()
+        from lamtools_core.plugin_system.program_access import PersistentProgramRuntime
+        self.persistent_programs = persistent_programs or PersistentProgramRuntime()
         self.config = config or CoreBaseAgentConfig()
         self.plugin_agents = list(plugin_agents or [])
+        self._custom_prompt_turn: tuple[str, str] | None = None
+        self._turn_custom_prompt: str | None = None
         self.plugin_context_files = list(plugin_context_files or [])
-        # 说明：(宿主提供插件可注册的提示词流水线；这里保存注册表引用)。
+        # user:“system-prompt waterfall（系统提示词流水线）都是宿主缺失，去补”
+        # +(宿主提供插件可注册的提示词流水线；这里保存注册表引用)。
         self.prompt_waterfall = prompt_waterfall
         self._delegation_strategy = load_effective_delegation_strategy(self.work_root)
         forbidden_subagent_tools = (
@@ -708,13 +721,13 @@ class CoreBaseAgentKit:
         return ""
 
     async def on_run_start(self, state: RuntimeState, turn_input: RuntimeTurnInput) -> None:
-        # 说明：(工具目录在模型请求前绑定实际会话，保证会话专属注册按范围显示)。
+        # user:“每一个地方 sunday 都有等价或者近似接口”+(工具目录在模型请求前绑定实际会话，保证会话专属注册按范围显示)。
         bind_session = getattr(self.toolbox, "bind_session", None)
         if callable(bind_session):
             bind_session(state.session_id)
         state.metadata["agent_id"] = self.config.agent_id
         state.metadata["work_root"] = str(self.work_root)
-        # 说明：(运行档在审批等待前持久保留，恢复时仍采用相同规则与工具边界)。
+        # user:“一次性处理干净 不要留尾巴”+(运行档在审批等待前持久保留，恢复时仍采用相同规则与工具边界)。
         profile = turn_input.metadata.get("run_profile_spec")
         if isinstance(profile, dict):
             state.metadata["run_profile_spec"] = deepcopy(profile)
@@ -784,7 +797,7 @@ class CoreBaseAgentKit:
         return model_id or display
 
     def _study_mode_and_instructions(self) -> tuple[bool, str]:
-        # 说明：学习身份由插件 Agent
+        # user:“study 和 workflow 不再有硬编码特例”+学习身份由插件 Agent
         # 声明，宿主这里只判断是不是学习模式。
         return self.config.active_mode == "study:study", self.config.instructions
 
@@ -793,6 +806,18 @@ class CoreBaseAgentKit:
         gate = getattr(self.toolbox, "approval_gate", None)
         if gate is not None and hasattr(gate, "plugin_approval"):
             gate.plugin_approval = approval
+
+    def _custom_prompt_for_turn(self, state: RuntimeState) -> str | None:
+        # A save applies to the next turn, not a tool continuation of the
+        # current one. Normal user/config/permission changes keep their own
+        # existing boundaries.
+        turn = (state.session_id, str((state.metadata or {}).get("turn_id") or state.run_id or ""))
+        if self._custom_prompt_turn != turn:
+            from lamtools_core.config.custom_system_prompt import active_custom_system_prompt
+
+            self._turn_custom_prompt = active_custom_system_prompt()
+            self._custom_prompt_turn = turn
+        return self._turn_custom_prompt
 
     def _compose_system_prompt(
         self,
@@ -803,7 +828,7 @@ class CoreBaseAgentKit:
     ) -> tuple[str, list[MovableBlock]]:
         """Render the leading system prompt and its independently tracked blocks.
 
-        说明：把顶部提示词拆成可登记、可比较的块，冻结的是整段文本，变化只追加尾部通知。
+        user:“任何属于系统提示词，在上下文压缩之前绝不变动，如有变动 把它作为一条更新信息追加到尾部”+把顶部提示词拆成可登记、可比较的块，冻结的是整段文本，变化只追加尾部通知。
         """
         parts: list[str] = []
         blocks: list[MovableBlock] = []
@@ -816,9 +841,16 @@ class CoreBaseAgentKit:
         def record(key: str, label: str, content: str) -> None:
             blocks.append(MovableBlock(key=key, label=label, content=content))
 
-        # 说明：”+(保留助手角色与只读能力，不被项目插件的执行型 Agent 提示词覆盖)。
-        snapshot = state.metadata.get("runtime_snapshot") if isinstance(state.metadata, dict) else None
+        # user:“做成真正的“主聊天助手””+(保留助手角色与只读能力，不被项目插件的执行型 Agent 提示词覆盖)。
+        metadata = state.metadata or {}
+        snapshot = metadata.get("runtime_snapshot")
         auxiliary = isinstance(snapshot, dict) and snapshot.get("auxiliary_read_only") is True
+        use_custom = (
+            self.config.use_custom_system_prompt
+            and effective_instructions == DEFAULT_CORE_INSTRUCTIONS
+            and not (study_mode or auxiliary or metadata.get("actor_kind") == "sub_agent"
+                     or metadata.get("delegated_session"))
+        )
         if self.plugin_agents and not auxiliary:
             from lamtools_core.plugin_system.agent import resolve_agent_plan
 
@@ -831,6 +863,7 @@ class CoreBaseAgentKit:
             )
             if plan is not None and plan.agent.prompt_text:
                 effective_instructions = plan.agent.prompt_text
+                use_custom = False
             if hasattr(self.toolbox, "agent_tool_whitelist"):
                 self.toolbox.agent_tool_whitelist = (
                     set(plan.agent.tools)
@@ -840,17 +873,23 @@ class CoreBaseAgentKit:
             self._apply_plugin_agent_approval(
                 plan.agent.approval if plan is not None else None
             )
-            # 说明：提示词和工具之外，
+            # user:“插件可以自定义整个 Agent”+提示词和工具之外，
             # 审批口径也跟随同一个生效的插件 Agent。
             self._apply_plugin_agent_approval(
                 plan.agent.approval if plan is not None else None
             )
-        push(effective_instructions)
-        record("instructions", "instructions", effective_instructions)
+        custom = self._custom_prompt_for_turn(state) if use_custom else None
+        if custom is None:
+            push(effective_instructions)
+            record("instructions", "instructions", effective_instructions)
+        else:
+            if custom:
+                push(custom)
+            record(_CUSTOM_SYSTEM_PROMPT_BLOCK, "custom system prompt", custom)
 
         preset_prompt = str(self.config.agent_preset_prompt or "").strip()
         if preset_prompt:
-            # 说明：(预设提示词
+            # user:“agent preset（智能体预设）…是宿主缺失，去补”+(预设提示词
             # 作为顶层系统提示词的独立块，与指令同生命周期；不是尾部临时便签)。
             push(preset_prompt, blank_before=True)
             record("agent_preset", "agent preset", preset_prompt)
@@ -868,6 +907,12 @@ class CoreBaseAgentKit:
             )
         push(identity)
         record("session_identity", "session identity", identity)
+
+        if not (study_mode or auxiliary or metadata.get("owner_plugin") or metadata.get("actor_kind") == "sub_agent" or metadata.get("delegated_session")):
+            from .session_architecture import is_protagonist_session, PROTAGONIST_INSTRUCTIONS, PROJECT_INSTRUCTIONS
+            role_prompt = PROTAGONIST_INSTRUCTIONS if is_protagonist_session(state.session_id) else PROJECT_INSTRUCTIONS
+            push(role_prompt, blank_before=True)
+            record("conversation_role", "conversation role", role_prompt)
 
         guide = "" if study_mode else self._cached_subagent_guide()
         role_assignments = "" if study_mode else self._cached_subagent_roles()
@@ -891,16 +936,22 @@ class CoreBaseAgentKit:
             shell = command_shell_prompt()
             push(shell)
             record("shell", "command shell", shell)
+            tool_rules = (
+                _COMMON_TOOL_PROTOCOL if custom is None else
+                tuple(rule for rule in _COMMON_TOOL_PROTOCOL if rule != _DEFAULT_COMMUNICATION_RULE)
+            )
             protocol = "\n".join([
                 "Do not damage the structure or tidiness of the project directory while working.",
-                *_COMMON_TOOL_PROTOCOL,
+                *tool_rules,
             ])
-            # 说明：(交付清单里的路径也必须带全目录，否则完成的文件在界面上打不开)。
-            completion = COMPLETION_RULE
+            # The file-reference and rendering contracts are kept below even
+            # when the user, not Sunday, chooses how to phrase the reply.
+            completion = COMPLETION_RULE if custom is None else ""
         push(protocol)
         record("tool_protocol", "tool protocol", protocol)
-        push(completion)
-        record("completion_rule", "completion rule", completion)
+        if completion:
+            push(completion)
+            record("completion_rule", "completion rule", completion)
         push(INLINE_VISUALIZATION_PROTOCOL)
         record("inline_visualization", "inline visualization", INLINE_VISUALIZATION_PROTOCOL)
         push(FILE_REFERENCE_PROTOCOL)
@@ -910,7 +961,7 @@ class CoreBaseAgentKit:
         if skill_index:
             push(skill_index, blank_before=True)
             record("skills_index", "skills index", skill_index)
-        # 说明：(工具目录仅查询，执行使用统一命令通道)。
+        # user:“把 MCP 从 toolbox 里面拿出去，通过 command 运行”+(工具目录仅查询，执行使用统一命令通道)。
         if getattr(self.toolbox, "mcp_service", None) is not None:
             push("Use mcp to query servers/tools/schemas. Execute with run_command: core mcp call --tool mcp__SERVER__TOOL --arguments '<JSON object>'.", blank_before=True)
         if state.metadata is None:
@@ -1003,10 +1054,17 @@ class CoreBaseAgentKit:
             return assembly.text, blocks
         return "\n".join(parts), blocks
 
+    @staticmethod
+    def _custom_prompt_digest(blocks: list[MovableBlock]) -> str | None:
+        return next(
+            (block_digest(block.content) for block in blocks if block.key == _CUSTOM_SYSTEM_PROMPT_BLOCK),
+            None,
+        )
+
     def rebuild_movable_system_context(self, state: RuntimeState) -> None:
         """Re-seed the frozen epoch from the latest block contents.
 
-        说明：压缩成功后把尾部所有差异合并回一份最新正版，之后的比较从这里重新开始。
+        user:“每次压缩的时候重建为新态”+压缩成功后把尾部所有差异合并回一份最新正版，之后的比较从这里重新开始。
         """
         if state.metadata is None:
             state.metadata = {}
@@ -1020,12 +1078,15 @@ class CoreBaseAgentKit:
             system_prompt, blocks, turn_id=str(state.metadata.get("turn_id") or "").strip(),
         )
         epoch["automatic_memory_digest"] = state.metadata[AUTOMATIC_MEMORY_VIEW_KEY]["digest"]
+        custom_digest = self._custom_prompt_digest(blocks)
+        if custom_digest is not None:
+            epoch["custom_system_prompt_digest"] = custom_digest
         state.metadata[MOVABLE_CONTEXT_METADATA_KEY] = epoch
 
     def apply_runtime_settings(self, state: RuntimeState, patch: object) -> set[str]:
         """Apply a composer parameter patch at a kernel step boundary.
 
-        说明：(Kit 只改自己这层的
+        user:“模式、权限、思考强度在下一步生效（即时生效）”+(Kit 只改自己这层的
         运行时配置并把新值写回状态；模型不在补丁范围内，仍按回合生效)。
         """
         if not isinstance(patch, dict):
@@ -1103,7 +1164,7 @@ class CoreBaseAgentKit:
     ) -> dict[str, Any]:
         """Collect the session-state fields that are appended as updates.
 
-        说明：把尾部便签拆成可比较的字段，变化时只追加变化的字段。
+        user:“计划状态、PID 这些东西”+把尾部便签拆成可比较的字段，变化时只追加变化的字段。
         """
         metadata = state.metadata if isinstance(state.metadata, dict) else {}
         deferred = list(metadata.get("deferred_attachments") or [])
@@ -1145,14 +1206,14 @@ class CoreBaseAgentKit:
             ]
         retry = metadata.get("empty_stop_retry_instruction")
         return {
-            # 说明：(目录是必需运行上下文，保留在压缩后的快照中)。
+            # user:“继续”+(目录是必需运行上下文，保留在压缩后的快照中)。
             **({"execution_directory": self.toolbox._execution_directory_notice}
                if getattr(self.toolbox, "_execution_directory_notice", None) is not None else {}),
             "capability": self._capability_prompt_line(deferred),
             "mode": mode_prompt_line(
                 self.toolbox.load_tools, self.config.active_mode
             ),
-            # 说明：(工单就是派工时写给
+            # user:“工单概念具象化（可作为给子代理的提示词）”+(工单就是派工时写给
             # 子代理的那段简报，只在 Super Agent 模式下随上下文给出)。
             "dispatch_brief": dispatch_brief_for(self.config.active_mode),
             "processes": processes,
@@ -1164,7 +1225,7 @@ class CoreBaseAgentKit:
     def emit_runtime_context_snapshot(self, state: RuntimeState) -> ChatMessage | None:
         """Re-emit a full runtime snapshot after compaction wiped the updates.
 
-        说明：压缩后历史里的增量被清掉，这里补一张完整便签作为新基线。
+        user:“压缩时把最新的给它”+压缩后历史里的增量被清掉，这里补一张完整便签作为新基线。
         """
         study_mode, _ = self._study_mode_and_instructions()
         fields = self._runtime_context_fields(
@@ -1186,8 +1247,52 @@ class CoreBaseAgentKit:
             },
         )
 
+    def verified_receipt_final_reply(
+        self, completed_steps: list[KernelStep], request: LLMRequest,
+    ) -> str | None:
+        """Only current-run, acknowledged single-window draws may end tool access."""
+        if not completed_steps:
+            return None
+        previous = completed_steps[-1]
+        if (previous.turn is None or len(previous.turn.tool_calls) != 1
+                or len(previous.tool_steps) != 1
+                or previous.metadata.get("guidance_force_continue")
+                or previous.metadata.get("guidance_interrupted_tool_batch")):
+            return None
+        executed = previous.tool_steps[0]
+        call, result = executed.call, executed.result
+        if call.name != "desktop_canvas" or call.id != previous.turn.tool_calls[0].id:
+            return None
+        view_id = call.arguments.get("view_id")
+        finish = call.arguments.get("finish")
+        if not view_id or finish is False or result is None or result.status != "ok" or result.call_id != call.id:
+            return None
+        proof = result.metadata or {}
+        # user:“直接合成就行，不需要等待标注显示动画结束”+(只凭本次合成图收尾，不宣称屏幕已经显示)
+        if (proof.get("composition_source") != "original_view+svg_layer" or proof.get("composited_result") is not True
+                or proof.get("source_view_id") != view_id or not result.model_image_data_url):
+            return None
+        if finish is not True:
+            # Implicit final receipt applies only to view -> draw, not to a
+            # compound turn (including combined tool-call batches).
+            if len(completed_steps) != 2:
+                return None
+            first = completed_steps[0]
+            if not first.turn or len(first.turn.tool_calls) != 1 or len(first.tool_steps) != 1:
+                return None
+            observation = first.tool_steps[0]
+            observed = observation.result
+            if (observation.call.name != "desktop_view" or observed is None or observed.status != "ok"
+                    or (observed.metadata or {}).get("view_id") != view_id):
+                return None
+        # Compaction may transform the prefix. Only project the tool-less
+        # request if this live call's own receipt is still in the request.
+        if not any(message.role == "tool" and message.tool_call_id == call.id for message in request.messages):
+            return None
+        return "标注已提交，合成结果图已回传。"
+
     async def build_model_request(self, state: RuntimeState, context: PromptContext) -> LLMRequest:
-        # 说明：(纯聊天请求也验证目录，缺失时先恢复原项目；配置与模型仍绑定原项目)。
+        # user:“继续”+(纯聊天请求也验证目录，缺失时先恢复原项目；配置与模型仍绑定原项目)。
         refresh_directory = getattr(self.toolbox, "refresh_execution_directory", None)
         if callable(refresh_directory):
             await refresh_directory(state.session_id)
@@ -1199,12 +1304,13 @@ class CoreBaseAgentKit:
             study_mode=study_mode,
             effective_instructions=effective_instructions,
         )
-        # 说明：每个压缩周期只发送第一次渲染的文本；之后只比较当前块，变化走尾部通知。
+        # user:“任何属于系统提示词，在上下文压缩之前绝不变动”+每个压缩周期只发送第一次渲染的文本；之后只比较当前块，变化走尾部通知。
         current_turn_id = str((state.metadata or {}).get("turn_id") or "").strip()
         previous_epoch = state.metadata.get(MOVABLE_CONTEXT_METADATA_KEY)
-        # 说明：(活跃轮次视图不跟着背景写入变；新轮仅在记忆实际
+        # user:“只整理真正结束的轮次”+(活跃轮次视图不跟着背景写入变；新轮仅在记忆实际
         # 改变时重建，显式关闭或删除必须直接从头部移除，不能发一条尾注盖过去)。
         digest = state.metadata[AUTOMATIC_MEMORY_VIEW_KEY]["digest"]
+        custom_digest = self._custom_prompt_digest(system_blocks)
         if isinstance(previous_epoch, dict):
             previous_digest = previous_epoch.get("automatic_memory_digest")
             legacy_automatic_keys = {"global_memory_core", "project_memory_core", "project_global_memory", "project_memory"}
@@ -1212,7 +1318,12 @@ class CoreBaseAgentKit:
             has_legacy_memory = previous_digest is None and isinstance(reported, Mapping) and any(
                 key in reported for key in legacy_automatic_keys
             )
-            if (previous_digest or "") != digest or has_legacy_memory:
+            if (
+                (previous_digest or "") != digest or has_legacy_memory
+                or previous_epoch.get("custom_system_prompt_digest") != custom_digest
+            ):
+                # An explicit mode/text change replaces the old head rather
+                # than appending conflicting instructions to its history.
                 previous_epoch = None
         movable_plan = plan_movable_context(
             previous_epoch,
@@ -1223,11 +1334,13 @@ class CoreBaseAgentKit:
         if movable_plan.changed:
             epoch = dict(movable_plan.epoch)
             epoch["automatic_memory_digest"] = digest
+            if custom_digest is not None:
+                epoch["custom_system_prompt_digest"] = custom_digest
             state.metadata[MOVABLE_CONTEXT_METADATA_KEY] = epoch
-        # 说明：新纪元必须在第一次请求前就落库，不能等模型回答后才保存。
+        # user:“严格延续”+新纪元必须在第一次请求前就落库，不能等模型回答后才保存。
         movable_seeded = movable_plan.seeded
         movable_notices: list[ChatMessage] = []
-        # 说明：运行时计划/PID/验证状态
+        # user:“便签问题：不是全量便签重新追加，依旧是改什么加什么”+运行时计划/PID/验证状态
         # 只把发生变化的字段追加到历史，前面已经发出的快照和更新保持不动。
         runtime_fields = self._runtime_context_fields(
             state, include_processes=not study_mode
@@ -1262,7 +1375,7 @@ class CoreBaseAgentKit:
             history_messages.append(runtime_message)
             runtime_deltas.append(runtime_message)
         if movable_plan.notices:
-            # 说明：变化只追加一条尾部系统消息，顶部冻结文本保持不动。
+            # user:“当其中的内容有变动时，追加一条...把更改后的内容发在最后”+变化只追加一条尾部系统消息，顶部冻结文本保持不动。
             notice = ChatMessage(
                 role="system",
                 content=format_movable_context_notice(movable_plan.notices),
@@ -1337,7 +1450,8 @@ class CoreBaseAgentKit:
             model=self.config.model_id,
             temperature=self.config.temperature,
             max_tokens=self.config.max_tokens,
-            # 说明：同一压缩周期内固定发送第一次看到的数组。
+            # user:“像工具数组这种在前面的东西，把它冻住，有变动也不追加”
+            # +同一压缩周期内固定发送第一次看到的数组。
             tools=self._frozen_tools(state),
             tool_choice="auto",
             metadata={
@@ -1505,7 +1619,7 @@ class CoreBaseAgentKit:
         )
 
     async def execute_tool(self, state: RuntimeState, call: ToolCall) -> ToolResult:
-        # 说明：(执行入口与模型工具目录使用相同会话范围)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(执行入口与模型工具目录使用相同会话范围)。
         bind_session = getattr(self.toolbox, "bind_session", None)
         if callable(bind_session):
             bind_session(state.session_id)
@@ -1520,7 +1634,8 @@ class CoreBaseAgentKit:
                 error=f"Tool '{call.name}' is not available in this session.",
                 metadata={"error_type": "tool_unavailable"},
             )
-        # 说明：工具在当前工具箱里、但不在本轮冻结数组里时，说明它要等压缩、
+        # user:“如果因为冻结导致工具报错，就返回：当前工具组未更新……”
+        # +工具在当前工具箱里、但不在本轮冻结数组里时，说明它要等压缩、
         # 新会话或重启才会被模型看到。
         frozen = frozen_tool_names(state.session_id, tool_freeze_epoch(state))
         if frozen is not None:
@@ -1572,16 +1687,56 @@ class CoreBaseAgentKit:
             # phantom parent item that no transcript row owns.
             call.metadata["parent_run_id"] = state.run_id
             call.metadata["parent_turn_id"] = str(state.metadata.get("turn_id") or state.run_id)
-        result = await self.toolbox.execute(
-            call,
-            ToolContext(
-                session_id=state.session_id,
-                run_id=state.run_id,
-                work_root=str(self.work_root),
-                state=state,
-                metadata=evidence_context_metadata(state),
-            ),
+        tool_context = ToolContext(
+            session_id=state.session_id,
+            run_id=state.run_id,
+            work_root=str(self.work_root),
+            state=state,
+            metadata=evidence_context_metadata(state),
         )
+        if call.name == "run_code":
+            import asyncio
+            from uuid import uuid4
+            from lamtools_core.plugin_system.persistent_program import bind_program_host, PROGRAM_HOST_TOOLS, current_program_cancelled
+            from lamtools_core.runtime.execution_guard import execution_revoked_reason
+            desktop_lease = None
+
+            async def invoke(name, arguments):
+                nonlocal desktop_lease
+                # A fresh call has no approval or model-controlled identity.
+                # The existing Agent route rechecks current visibility and
+                # the toolbox runs the normal permission/approval gate.
+                if current_program_cancelled():
+                    return {"status": "blocked", "error": "Program execution revoked"}
+                if name not in PROGRAM_HOST_TOOLS:
+                    return {"status": "blocked", "error": f"Tool {name!r} is not a host-registered program capability"}
+                meta = {"programmatic_call": True}
+                if name == "computer_use":
+                    # This is a borrow of the same session's already running
+                    # tool, not authority to open/start/replace a desktop task.
+                    from lamtools_core.computer_use import session as desktop_sessions
+                    active = desktop_sessions.current()
+                    if (active is None or active.owner_scope != state.session_id
+                            or (desktop_lease is not None and active is not desktop_lease)):
+                        return {"status": "blocked", "error": "The program's selected desktop task is not active in this session."}
+                    desktop_lease = active
+                    meta["program_desktop_task"] = active.task_id
+                child = ToolCall(id=uuid4().hex, name=name, arguments=arguments, metadata=meta)
+                return (await self.execute_tool(state, child)).to_dict()
+
+            async def release_program_resources(receipts):
+                if desktop_lease is None:
+                    return None
+                released = await asyncio.to_thread(desktop_lease.release_held_inputs)
+                if any(r.get("delivery") == "failed" for r in released):
+                    raise RuntimeError("The original desktop controller could not confirm releasing all its held inputs.")
+                return {"released_inputs": len(released)} if released else None
+
+            with bind_program_host(self.persistent_programs, state.session_id, invoke,
+                                   cancelled=execution_revoked_reason, on_abort=release_program_resources):
+                result = await self.toolbox.execute(call, tool_context)
+        else:
+            result = await self.toolbox.execute(call, tool_context)
         await self._post_dispatch(state, call, result)
         return result
 
@@ -1636,7 +1791,7 @@ class CoreBaseAgentKit:
         result: ToolResult,
     ) -> ChatMessage:
         evidence = _format_model_tool_evidence(result)
-        # 说明：(召回工具已按预算分页，不能再截断 JSON 并丢失续读位置)。
+        # user:“上下文应当能够被精确召回”+(召回工具已按预算分页，不能再截断 JSON 并丢失续读位置)。
         if call.name in {"search_context", "recall_context"} and result.status == "ok":
             evidence = result.content
         # C2 共识：hook additional_context 消费链——PreToolUse/PostToolUse
@@ -1648,7 +1803,8 @@ class CoreBaseAgentKit:
         if hook_additional:
             evidence = f"{evidence}\n\n{hook_additional}"
         image_data_url = _find_image_data_url(result)
-        # 说明：(落盘的历史行会剥掉内联图片，这里留下
+        # user:“一旦涉及到其他的附件，应该用的是指针或者说是地址来表示，而不是
+        # 直接放什么 base64 或者源文件”+(落盘的历史行会剥掉内联图片，这里留下
         # 地址：相对路径、mime 和内容指纹，模型需要细节时按地址重新 read_file)。
         image_ref: dict[str, Any] = {}
         if image_data_url:
@@ -2024,7 +2180,8 @@ def ensure_plugin_host_services(
 ) -> None:
     """Create/refresh the host services plugins may consume.
 
-    说明：(注册表跨轮稳定；后端启动前后都能拿到同一对象)。
+    user:“agent preset（智能体预设）system-prompt waterfall（系统提示词流水线）
+    都是宿主缺失，去补”+(注册表跨轮稳定；后端启动前后都能拿到同一对象)。
     """
     from lamtools_core.channel import ChannelHost
     from lamtools_core.plugin_system.agent_presets import build_agent_preset_registry
@@ -2035,7 +2192,7 @@ def ensure_plugin_host_services(
     from lamtools_core.tool.default_toolbox import default_core_tool_specs, bundled_core_tool_specs
     from lamtools_core.plugin_system.capabilities import _read_tools
 
-    # 说明：(工具入口先于插件 start 就绪；动态注册不能遮蔽核心或清单工具)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(工具入口先于插件 start 就绪；动态注册不能遮蔽核心或清单工具)。
     reserved = {spec.name for spec in [*default_core_tool_specs(), *bundled_core_tool_specs()]}
     for manifest in manifests:
         try:
@@ -2043,17 +2200,17 @@ def ensure_plugin_host_services(
         except Exception:
             pass  # Existing declaration assembly owns malformed-manifest diagnostics.
     ensure_tool_extensions(plugin_context, reserved_names=reserved)
-    # 说明：(命令入口先于 start 就绪，保留内置及静态清单名称，运行时仍统一经 command.execute)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(命令入口先于 start 就绪，保留内置及静态清单名称，运行时仍统一经 command.execute)。
     from lamtools_core.plugin_system.command_extensions import ensure_command_extensions
     from lamtools_core.composer_commands import load_command_catalog, default_core_resource_roots
     from lamtools_core.plugin_system.capabilities import assemble_capabilities
     command_names = {c.name for c in load_command_catalog(core_roots=default_core_resource_roots(), member_roots=[])}
     command_names.update(c.name for c in assemble_capabilities(manifests).commands)
     ensure_command_extensions(plugin_context, reserved_names=command_names)
-    # 说明：(内存技能能力在插件 start 之前就绪，复用既有受管所有权)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(内存技能能力在插件 start 之前就绪，复用既有受管所有权)。
     from lamtools_core.plugin_system.skill_extensions import ensure_skill_extensions
     ensure_skill_extensions(plugin_context)
-    # 说明：(存储与现有 PluginHost.data_path 使用同一稳定 plugin-data 根，更新代码不迁移状态)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(存储与现有 PluginHost.data_path 使用同一稳定 plugin-data 根，更新代码不迁移状态)。
     from lamtools_core.plugin_system.storage_access import ensure_plugin_storage
     ensure_plugin_storage(plugin_context, root=Path(data_dir) / "plugin-data")
 
@@ -2092,7 +2249,7 @@ def assemble_core_agent_plugins(
 ) -> dict[str, Any]:
     """Assemble the declarative plugin layer into agent-facing artifacts.
 
-    说明：声明装配每轮可跑（纯读）；后端句柄优先复用
+    user:“装配与生命周期分层”+声明装配每轮可跑（纯读）；后端句柄优先复用
     调用方传入的实例，只有第一次才加载，杜绝“每轮重启后端”。
     """
     from pathlib import Path as _Path
@@ -2105,6 +2262,7 @@ def assemble_core_agent_plugins(
         shared_host,
     )
     from lamtools_core.plugin_system.backend_runtime import register_manager
+    from lamtools_core.plugin_system.capabilities import assemble_capabilities
     from lamtools_core.plugin_system.hooks import HookTrustStore, load_all_hooks
     from lamtools_core.plugin_system.hook_engine import HookEngine
     from lamtools_core.plugin_system.paths import bundled_plugins_dir
@@ -2127,7 +2285,7 @@ def assemble_core_agent_plugins(
     manifests = host.discover()
     plugin_context = context or PluginContext(work_root=Path(work_root), data_dir=Path(data_dir))
 
-    # 说明：(插件清单和
+    # user:“agent preset（智能体预设）…是宿主缺失，去补”+(插件清单和
     # agent-presets.jsonc 汇成宿主注册表；对象跨轮稳定，后端持有的引用不失效)。
     ensure_plugin_host_services(
         plugin_context,
@@ -2174,7 +2332,10 @@ def assemble_core_agent_plugins(
 
     runtime = PluginSystemRuntime(host)
     active_manifests = host.runtime_manifests()
-    artifacts = runtime.assemble(manifests=active_manifests)
+    # Artifacts and plugin hooks consume the same active-manifest declarations.
+    # Parse once for this assembly, retaining fresh discovery and lifecycle checks.
+    active_capabilities = assemble_capabilities(active_manifests)
+    artifacts = runtime.assemble(manifests=active_manifests, assembly=active_capabilities)
     plugin_runtime_specs.extend(artifacts.tools)
     plugin_agents = runtime.agents(manifests=active_manifests).agents
     plugin_context_files = [
@@ -2183,7 +2344,7 @@ def assemble_core_agent_plugins(
     ]
     plugin_v2_commands = list(artifacts.commands)
 
-    # 说明：模式沿用同一套模式
+    # user:“注册到模式切换，类似 study 和 workflow”+模式沿用同一套模式
     # 工具表和独占规则，技能作用域也从清单的 skillModes 接进来。
     plugin_mode_tool_sets: dict[str, set[str]] = {}
     plugin_mode_exclusive_tools: dict[str, set[str]] = {}
@@ -2237,6 +2398,7 @@ def assemble_core_agent_plugins(
         project_root=work_root,
         trust_store=HookTrustStore(Path(data_dir) / "hook_trust.json"),
         manifests=active_manifests,
+        assembly=active_capabilities,
     )
     return {
         "plugins": manifests,
@@ -2286,7 +2448,7 @@ def build_core_plugin_operation_catalog(
     """Build the one plugin operation catalog: plugin.system.*, plugin
     operations, hook/skill management and the legacy aliases.
 
-    说明：一份账本一个宿主一张操作目录；钩子页与技能页的
+    user:“单一插件系统”+一份账本一个宿主一张操作目录；钩子页与技能页的
     正式操作从旧 v1 目录搬来，旧操作名以别名转发新实现。
     """
     from lamtools_core.config.root import core_plugins_root
@@ -2306,7 +2468,7 @@ def build_core_plugin_operation_catalog(
         if plugin_roots
         else default_core_agent_plugin_roots(work_root, include_user_plugins=include_user_plugins)
     )
-    # 说明：调用方根在前（install 取 roots[0]），内置根
+    # user:“安装落用户可控根”+调用方根在前（install 取 roots[0]），内置根
     # 追加在后只用于发现，不当安装目标。
     if core_plugins_root() not in roots:
         roots.append(core_plugins_root())
@@ -2358,7 +2520,7 @@ def build_core_plugin_operation_catalog(
         work_root=Path(work_root),
         data_dir=data_path,
         skill_state_store=SkillStateStore(data_path / "skill_state.json"),
-        # 说明：(宿主显式注入用量账本)。
+        # user:“我希望能够在插件界面中看见 skill 的调用统计”+(宿主显式注入用量账本)。
         skill_usage_store=SkillUsageStore(data_path / "skill_usage.json"),
         skill_registry_factory=skill_registry_factory,
         hook_trust_store=HookTrustStore(data_path / "hook_trust.json"),

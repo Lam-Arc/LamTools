@@ -9,7 +9,8 @@
       :disabled="disabled"
       @click="handleTrigger"
     >
-      <Paperclip :size="17" :stroke-width="1.9" aria-hidden="true" />
+      <Plus v-if="categorized" :size="21" :stroke-width="1.9" aria-hidden="true" />
+      <Paperclip v-else :size="17" :stroke-width="1.9" aria-hidden="true" />
     </button>
 
     <div v-if="categorized && open" class="attachment-source__menu optical-glass optical-glass--low-trans" role="menu" :aria-label="t('选择附件来源')">
@@ -33,7 +34,7 @@
 import { t } from '@/i18n/index.ts'
 
 import { onMounted, onUnmounted, ref } from 'vue'
-import { Camera, FileUp, Image, Paperclip } from 'lucide-vue-next'
+import { Camera, FileUp, Image, Paperclip, Plus } from 'lucide-vue-next'
 import type { RuntimeFileSource } from '@/app/runtime.ts'
 
 const props = withDefaults(defineProps<{
@@ -94,6 +95,7 @@ onUnmounted(() => {
   height: 32px;
   padding: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--theme-composer-text) 72%, transparent);
   transition: background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out);
   -webkit-tap-highlight-color: transparent;
@@ -120,6 +122,7 @@ onUnmounted(() => {
   width: min(236px, calc(100vw - var(--space-6)));
   padding: var(--space-1);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   box-shadow: var(--shadow-md);
   color: var(--text);
 }
@@ -132,6 +135,7 @@ onUnmounted(() => {
   min-height: 50px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   text-align: left;
   -webkit-tap-highlight-color: transparent;
 }

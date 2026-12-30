@@ -38,7 +38,7 @@ Never hand over a numbered questionnaire, and never ask more than three question
 
 One vague sentence in, a complete-looking plan out, is the single worst outcome here.
 
-- 说明：— that is the whole message.
+- User: "我想做个能自动整理我笔记的东西" — that is the whole message.
 - Wrong: write `方案/笔记整理.md` with a full approach (a language, a storage choice, a model), ten ordered steps naming files and libraries, risks, and `状态: 就绪`, then say "方案已生成，第一步是……". Everything after the title was invented; nothing was agreed; the status claims a settled plan.
 - Right: confirm what you heard, ask 2–3 questions (where the notes live now; what they want to see once it has worked; what it must never touch), write only the title + 复述 + three 未答问题 with `状态: 草稿`, and say "我先把你这句记下来了，方案还是草稿；你回答上面几个，我再往下写。"
 

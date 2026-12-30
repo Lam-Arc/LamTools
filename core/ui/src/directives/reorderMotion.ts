@@ -23,7 +23,7 @@ function stopAnimations(list: HTMLElement): void {
   activeAnimations.delete(list)
 }
 
-// 说明：
+// user:“再track目前最大卡顿因素是什么，然后修复”+
 // (固定身份顺序的状态刷新不测量布局，真正换序时保留侧栏滑动)。
 export const reorderMotionDirective: ObjectDirective<HTMLElement, ReorderItems> = {
   beforeUpdate(list, { value, oldValue }) {

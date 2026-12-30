@@ -1,6 +1,8 @@
 """Super-agent 编排：事件 → Inbox → Policy/Eval → Ticket → Assignment → 交付。
 
-说明：(所以真正排期由注入的 scheduler 完成，生产实现就是 ArrangeManager.create；
+user:“尽可能复用现有 Agent Loop、Sub-agent、SQLite、OperationCatalog、CLI、工具与审批系统。
+禁止重新造一套并行调度器”
++(所以真正排期由注入的 scheduler 完成，生产实现就是 ArrangeManager.create；
 这里只负责业务状态机与权限边界)。
 """
 
@@ -133,10 +135,10 @@ class SuperagentService:
         self.eval_engine = eval_engine or DefaultEvalEngine()
         self.scheduler = scheduler
         self.worktree_manager = worktree_manager
-        # 说明：(停下和重试必须真的动到底层排期任务：否则「停下」只是改了个
+        # user:“干预执行”+(停下和重试必须真的动到底层排期任务：否则「停下」只是改了个
         # 工单字段，任务还在后台跑；重试会把同一张工单叠成好几个任务一起跑)。
         self.job_canceller = job_canceller
-        # 说明：(发布走
+        # user:“将推送分支和创建 PR 变成可控、可追踪、可重试的确定性操作”+(发布走
         # EffectOutbox 的幂等键与先查后建，适配器只负责真的调 git / gh)。
         self.outbox = outbox
         self.github = github
@@ -381,7 +383,8 @@ class SuperagentService:
     ) -> HandleResult:
         """用户直接把目标交给 Super-agent。
 
-        说明：(本地用户就是授权主体：他写下的目标可以直接开工，不必先配一个外部事件来源；
+        user:“让用户能够直接交付复杂目标，由 Super-agent 自主规划、拆解、委派、执行”
+        +(本地用户就是授权主体：他写下的目标可以直接开工，不必先配一个外部事件来源；
         仓库范围与推送/PR 按他这一次的明确选择记进工单，事后可查)。
         """
         text = (goal or "").strip()
@@ -393,7 +396,7 @@ class SuperagentService:
             return HandleResult(
                 "rejected", reason=f"invalid-permission-preset:{preset}", policy_version=version
             )
-        # 说明：(ask 档要求每一次工具调用都有人在会话里点头；后台工单没有
+        # user:“人工审批”+(ask 档要求每一次工具调用都有人在会话里点头；后台工单没有
         # 可回答的审批卡，实测会空转到超时。所以这里明确拒绝，并指向真正能用的关口：
         # require_approval 让工单在开工前停下来等人确认)。
         if preset == "ask":
@@ -632,7 +635,7 @@ class SuperagentService:
     ) -> dict[str, Any]:
         """把工单分支推上去，并按授权决定要不要开 PR。
 
-        说明：“PR 链接和状态回写工单，用户可在界面
+        user:“未获得明确授权时不推送、不创建 PR”“PR 链接和状态回写工单，用户可在界面
         直接查看”“网络超时后能够核对实际结果并安全重试”+(幂等键按 工单+分支+基线 固定，
         重复调用不会建第二个 PR；超时后 EffectOutbox 会先查远端再决定要不要创建)。
         """

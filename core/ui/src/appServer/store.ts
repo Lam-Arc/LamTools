@@ -92,7 +92,7 @@ export interface CoreSteerOutcome {
 }
 
 function durableGuidanceReceipt(response: Record<string, unknown>): { serverOwnsRecovery?: true } {
-  // 说明：(只有看到持久引导回执时，前端才把恢复职责交给服务端)。
+  // user:“全做”+(只有看到持久引导回执时，前端才把恢复职责交给服务端)。
   const durable = Array.isArray(response.events) && response.events.some(event => (
     isRecord(event) && event.method === 'turn/steered' && isRecord(event.payload)
     && typeof event.payload.guidance_id === 'string' && Boolean(event.payload.guidance_id)
@@ -131,7 +131,7 @@ export interface CoreAppServerRuntimeControllerOptions<
   recoverSequenceGaps?: () => boolean
   onSessionCreated?: () => void
   onSessionUpdated?: (session: { title?: string }) => void
-  /** 说明：(命令响应里的回执也须确认对应提交，包括已切走的聊天)。 */
+  /** user:“做吧”+(命令响应里的回执也须确认对应提交，包括已切走的聊天)。 */
   onResponseEvent?: (event: CoreAppEvent) => void
 }
 
@@ -326,7 +326,7 @@ export function createCoreAppServerRuntimeController<
     isCurrent: () => boolean,
     switchOptions: CoreAppServerThreadSwitchOptions,
   ): void {
-    // 说明：(首屏已从本地或持久记录显示时，只附接实时订阅和增量)。
+    // user:“按需分页传”+(首屏已从本地或持久记录显示时，只附接实时订阅和增量)。
     if (isCurrent() && options.recoverSequenceGaps?.() && runtime.state?.thread_id === threadId) {
       scheduleGapResync({ thread_id: threadId, reason: 'attach' })
       return
@@ -401,7 +401,7 @@ export function createCoreAppServerRuntimeController<
     })()
   }
 
-  // 说明：
+  // user:“手机端进度到 3 了，中间没有收到 4，电脑更新 5，这时候需要把 45 都传过来”+
   // (每页从上次完成的位置补起；日志已过期或单条过大时才用有界快照恢复。)
   async function replayRemoteEvents(client: Client, threadId: string, isCurrent: () => boolean, repair: { through: number; snapshotRequired: boolean }) {
     let cursor = lastSeenSeq()
@@ -461,7 +461,7 @@ export function createCoreAppServerRuntimeController<
       } else {
         if (options.recoverSequenceGaps?.() && runtime.state?.thread_id === threadId) {
           if (!isCurrent()) return
-          // 说明：(旧会话仍在时重连只补增量，保留屏幕上的内容)。
+          // user:“以及手机如果退到后台了再回来理论正不正常？”+(旧会话仍在时重连只补增量，保留屏幕上的内容)。
           scheduleGapResync({ thread_id: threadId, reason: 'reconnect' } as CoreThreadGapNotification)
           runtime.reconnectAttempt = 0
           runtime.lastError = ''
@@ -548,7 +548,7 @@ export function createCoreAppServerRuntimeController<
       adoptResolvedRequestStates(currentState.snapshot as CoreAppSnapshot, incoming)
       return
     }
-    // 说明：(后端现在只推最近一页的线程快照；
+    // user:“也不是完全发不出去 反正卡住了好久”+(后端现在只推最近一页的线程快照；
     // 通知里的分页必须并入当前状态，不能像整份快照那样整体替换。RPC 响应不走这里，
     // 以免把服务端已删除的旧条目从本地缓存里带回来。)
     if (options.mergePaged && currentState && (incoming as { history_page?: unknown }).history_page) {
@@ -586,7 +586,7 @@ export function createCoreAppServerRuntimeController<
       adoptResolvedRequestStates(current, incoming)
       return
     }
-    // 说明：(提交后接收会话快照时，复用内容未变的历史条目及其渲染数据。)
+    // user:“提交询问后会令消息流重复渲染已有消息”+(提交后接收会话快照时，复用内容未变的历史条目及其渲染数据。)
     const reconciled = current ? reuseSnapshotData(current, incoming) : incoming
     if (!sessionStateStore.applySnapshot(reconciled)) return
     for (const id of [
@@ -620,7 +620,7 @@ export function createCoreAppServerRuntimeController<
   ): boolean {
     const current = runtime.state
     if (!current || current.thread_id !== event.thread_id) return false
-    // 说明：(实时包不能把位点越过缺失事件)。
+    // user:“手机端进度到 3 了，中间没有收到 4，电脑更新 5，这时候需要把 45 都传过来”+(实时包不能把位点越过缺失事件)。
     const seq = Number(event.seq || 0)
     if (!options.allowSequenceRegression && recoverRemoteGap(seq, event.thread_id)) return false
     if (!sessionStateStore.get(event.thread_id)) sessionStateStore.applySnapshot(current)
@@ -665,7 +665,7 @@ export function createCoreAppServerRuntimeController<
   }
 
   function reportBackpressure(report: CoreBackpressureNotification): void {
-    // 说明：(旧后端的报告也须确认可靠消息实际积压，只提示会话更新可能延迟)
+    // user:“事件通道压力过高：可靠通道 0/64；已丢弃 400 帧可丢进度；正在自动恢复，无需操作”+(旧后端的报告也须确认可靠消息实际积压，只提示会话更新可能延迟)
     if (report.reason !== 'control_queue_pressure') {
       const depth = report.control_queue_depth ?? 0
       const limit = report.control_queue_limit ?? 0
@@ -676,7 +676,7 @@ export function createCoreAppServerRuntimeController<
 
   const seenRollbacks = new Set<string>()
   function reloadRolledBackThread(event: CoreAppEvent): void {
-    // 说明：(替换消息的事件序号可能回退，收到提交后从服务端重读该会话，切换后不抢回界面)。
+    // user:“全做”+(替换消息的事件序号可能回退，收到提交后从服务端重读该会话，切换后不抢回界面)。
     if (event.thread_id !== runtime.activeThreadId) return
     const rollbackId = event.method === 'session/rollback' && event.payload?.snapshot_required
       ? event.event_id
@@ -691,6 +691,7 @@ export function createCoreAppServerRuntimeController<
   }
 
   function enqueueEvent(event: CoreAppEvent) {
+    if (event.method === 'settings/changed' || event.method === 'conversation/delegationsChanged') return
     reloadRolledBackThread(event)
     if (['turn/accepted', 'turn/steered', 'queue/itemAccepted'].includes(event.method) && event.client_message_id) {
       settlePendingWrite(pendingKey(event.thread_id, event.client_message_id))
@@ -734,7 +735,7 @@ export function createCoreAppServerRuntimeController<
       scheduleFrame(flushFrame)
       return
     }
-    // 说明：(队列实时通知必须更新界面，发送后立即移除)。
+    // user:“界面上的引导队列里面，还是有一条”+(队列实时通知必须更新界面，发送后立即移除)。
     if (event.method.startsWith('queue/') || event.method === 'turn/accepted' || event.method === 'turn/started' || event.method === 'item/started') {
       if (!runtime.state) {
         // Same hold-and-replay rule as flushFrame: never drop events that
@@ -746,7 +747,7 @@ export function createCoreAppServerRuntimeController<
         }
         return
       }
-      // 说明：(先应用已收到的输出与引导，再推进队列或回合的事件序号)。
+      // user:“手机端不显示引导消息，同时可能排队消息也不会显示”+(先应用已收到的输出与引导，再推进队列或回合的事件序号)。
       flushPendingEvents()
       applyRuntimeEvent(event)
     }
@@ -865,7 +866,7 @@ export function createCoreAppServerRuntimeController<
       // (~1s main-thread stall at send time). Skip it — callers can override.
       include_snapshot: false,
       ...turnOptions,
-      // 说明：(参数组不能覆盖已固定的会话、正文或回执编号)。
+      // user:“全修”+(参数组不能覆盖已固定的会话、正文或回执编号)。
       thread_id: threadId,
       client_message_id: messageId,
       input: inputItems,
@@ -887,7 +888,7 @@ export function createCoreAppServerRuntimeController<
     await ensureClient()
     const inputItems = typeof input === 'string' ? [{ type: 'text' as const, text: input }] : input
     const response = await requestTrackedMutation('queue/create', {
-      // 说明：(桌面的下一轮消息在当前回合已经结束时主动触发派发)。
+      // user:“及优化速度/逻辑”+(桌面的下一轮消息在当前回合已经结束时主动触发派发)。
       dispatch_if_idle: true,
       // 事件已携带全部状态变化与修订号；响应里的整包会话快照在大线程上是
       // 纯延迟（48MB 级解析），一律不要。
@@ -898,7 +899,7 @@ export function createCoreAppServerRuntimeController<
       client_message_id: clientMessageId || crypto.randomUUID(),
       input: inputItems,
     }, threadId)
-    // 说明：(重试回来的旧接收事件只确认身份，禁止覆盖已编辑或删除的队列条目)。
+    // user:“全做”+(重试回来的旧接收事件只确认身份，禁止覆盖已编辑或删除的队列条目)。
     applyResponse(response, response.replayed !== true)
   }
 
@@ -911,7 +912,7 @@ export function createCoreAppServerRuntimeController<
       include_snapshot: false,
     }, threadId)
     applyResponse(response)
-    // 说明：(条目在编辑期间已出队时明确反馈，不能当成保存成功)。
+    // user:“及优化速度/逻辑”+(条目在编辑期间已出队时明确反馈，不能当成保存成功)。
     if (response.applied === false) throw new Error('这条排队消息已发出或被移除，修改未保存')
   }
 
@@ -943,7 +944,7 @@ export function createCoreAppServerRuntimeController<
     }
   }
 
-  // 说明：(拖拽后的完整顺序交给 queue/reorder：
+  // user:“排队项可拖拽上下移动重新排序”+(拖拽后的完整顺序交给 queue/reorder：
   //   服务端写成 queue/itemReordered 事件，响应里的事件会立刻应用到本地快照，
   //   托盘和本轮结束后的分发顺序都跟着走)。
   async function reorderQueueInputs(threadId: string, order: string[], clientMessageId?: string) {
@@ -1001,7 +1002,7 @@ export function createCoreAppServerRuntimeController<
     const response = await requestTrackedMutation('turn/steer', {
       thread_id: threadId,
       turn_id: turnId,
-      // 说明：(引导发送重试沿用提交身份)。
+      // user:“做吧”+(引导发送重试沿用提交身份)。
       client_message_id: clientMessageId || crypto.randomUUID(),
       input: inputItems,
       // 引导是否生效由事件与 applied 字段回答；整包快照在大线程上是纯延迟。
@@ -1015,7 +1016,8 @@ export function createCoreAppServerRuntimeController<
         ...durableGuidanceReceipt(response) }
     }
     const reason = String(response.reason || '')
-    // 说明：(结束边界之后的引导已经是新回合里的一条真实用户消息：前端既不能再
+    // user:“引导遇上结束阶段：当前回合正常结束，引导转为一条新的用户消息，自动开启
+    // 新回合”+(结束边界之后的引导已经是新回合里的一条真实用户消息：前端既不能再
     // 排一次队，也不能报"引导已发送"或"已排队"，否则界面与实际执行对不上)。
     if (response.submitted === true) {
       return {
@@ -1086,13 +1088,13 @@ export function createCoreAppServerRuntimeController<
   ) {
     await ensureClient()
     const key = JSON.stringify([threadId, turnId])
-    // 说明：(恢复补充输入以提交为单位重试，不能借用另一条补充输入的身份)。
+    // user:“做吧”+(恢复补充输入以提交为单位重试，不能借用另一条补充输入的身份)。
     const clientId = clientMessageId || uncertainResumes.get(key) || crypto.randomUUID()
     try {
       const response = await requestTrackedMutation('turn/resume', {
         thread_id: threadId, turn_id: turnId, include_snapshot: false,
         client_message_id: clientId,
-        // 说明：(跳过不落用户消息：恢复请求带一个显式标记，后端在
+        // user:“跳过等于 done”+(跳过不落用户消息：恢复请求带一个显式标记，后端在
         // 同一次动作里把提问组关成 done，closed_reason=skipped。)
         ...(options?.skipQuestions ? { skip_questions: true } : {}),
         // Text typed while the turn was paused rides the same continue press as
@@ -1178,7 +1180,7 @@ export function createCoreAppServerRuntimeController<
     const messageId = String(params.client_message_id)
     const key = pendingKey(threadId, messageId)
     if (pendingWritesFor(threadId).some(write => write.key === key)) {
-      // 说明：(手动重试未确认消息时先查原凭据，只有查询成功且尚无回执才按原编号提交)。
+      // user:“全修”+(手动重试未确认消息时先查原凭据，只有查询成功且尚无回执才按原编号提交)。
       let response: Record<string, unknown>
       try {
         response = await runtime.client!.request('thread/writeReceipts', {
@@ -1208,7 +1210,7 @@ export function createCoreAppServerRuntimeController<
   }
 
   async function reconcilePendingWrites(client: Client, threadId: string, isCurrent: () => boolean): Promise<void> {
-    // 说明：(重连和重启打开会话时，只核对本地留下的请求编号，匹配后清账)。
+    // user:“全修”+(重连和重启打开会话时，只核对本地留下的请求编号，匹配后清账)。
     const writes = pendingWritesFor(threadId)
     let confirmed = 0
     for (let offset = 0; offset < writes.length && isCurrent(); offset += 100) {
@@ -1407,7 +1409,7 @@ function isSubAgentChildItem(item: CoreRuntimeItem): boolean {
 }
 
 /**
- * 说明：(暂停把没写完的回答整段丢掉——内核停下时不落半截
+ * user:“暂停再回复会导致消息重复显示”+(暂停把没写完的回答整段丢掉——内核停下时不落半截
  * 答案，继续时向模型重新要这一步。只有瞬时直播帧（服务端不分配 seq、也不会回放）会把那
  * 半截正文留在客户端；继续后新回答又从头流一遍，两段拼在同一段回复里，同一段话就显示
  * 了两遍。这里把“还没被任何持久事件锚定”的条目认成直播条目，暂停/继续时撤掉；只要真实
@@ -1615,7 +1617,7 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
       if (closedItems) items = closedItems
     }
     if (turnId && status === 'paused') {
-      // 说明：(暂停后这半截回答在新执行里会重新生成：
+      // user:“暂停再回复会导致消息重复显示”+(暂停后这半截回答在新执行里会重新生成：
       // 只撤掉直播条目，已提交的工具/正文原样保留。)
       const liveIds = liveItemIdsOfTurn(currentCore, turnId)
       if (liveIds.size > 0) {
@@ -1651,7 +1653,8 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
     }
   }
   if (kind === 'model_phase') {
-    // 说明：(阶段是现有回合的实时属性，不生成聊天条目；
+    // user:“消息发送成功到请求构造并发送成功时，使用动画样式 1，请求发送成功到
+    // 收到首字，使用样式 2”+(阶段是现有回合的实时属性，不生成聊天条目；
     // 界面的等待指示器据此切换两段动画)。
     const phase = typeof runPayload.phase === 'string' ? runPayload.phase.trim() : ''
     const turn = turnId ? currentCore.turns?.[turnId] : undefined
@@ -1717,7 +1720,7 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
   // anchor": keep the item's existing seq, or leave it unset (sorts last
   // within the turn) until a real completion event lands.
   const realSeq = typeof event.seq === 'number' && event.seq > 0 ? event.seq : undefined
-  // 说明：(已落库的最终正文可能先于排队的流式片段到达，迟到片段不能再次追加。)
+  // user:“提交询问后会令消息流重复渲染已有消息”+(已落库的最终正文可能先于排队的流式片段到达，迟到片段不能再次追加。)
   if (realSeq === undefined && delta !== undefined && existing.seq && isTerminalItemStatus(existing.status)) {
     return snapshot
   }
@@ -1745,7 +1748,7 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
     parent_item_id: typeof value.parent_item_id === 'string' ? value.parent_item_id : existing.parent_item_id,
     kind: kind === 'tool_result' ? 'tool_result' : existing.kind || kind,
     last_kind: kind,
-    // 说明：(渲染白名单与分片类型都读条目顶层的 type，但构造时从未
+    // user:“连纯文本都没有”+(渲染白名单与分片类型都读条目顶层的 type，但构造时从未
     // 写入它——于是任何新分片都退化成普通正文，甚至被白名单整条丢弃。)
     type: typeof runPayload.type === 'string' && runPayload.type
       ? runPayload.type
@@ -1759,7 +1762,7 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
   } else if (content !== undefined) {
     item.content = content
   }
-  // 说明：(瞬时直播帧没有持久 seq：它产生的条目服务端不可
+  // user:“暂停再回复会导致消息重复显示”+(瞬时直播帧没有持久 seq：它产生的条目服务端不可
   // 回放，暂停/继续时要能识别并撤掉；真实事件（有 seq）落库后清掉这个标记。)
   if (realSeq === undefined) item.transient = true
   else delete item.transient
@@ -1776,6 +1779,12 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
     : Array.isArray(runPayload.artifacts)
       ? runPayload.artifacts
       : undefined
+  // Final messages may reference existing files without a registered artifact ID.
+  // Preserve item-local references from live events just like snapshot hydration.
+  if (eventArtifacts?.length) {
+    const attached = eventArtifacts.filter(isRecord)
+    if (attached.length) item.artifacts = attached
+  }
   if (kind === 'tool_result' && eventArtifacts && eventArtifacts.length > 0) {
     let merged: Record<string, Record<string, unknown>> | null = null
     for (const artifact of eventArtifacts) {
@@ -1994,13 +2003,13 @@ export function mergeCoreHistorySnapshot<T extends CoreAppSnapshot>(current: T, 
 /**
  * Merge an unsolicited, paged snapshot notification into the projection.
  *
- * 说明：(长会话的整份快照有 64MB，后端现在只
+ * user:“也不是完全发不出去 反正卡住了好久”+(长会话的整份快照有 64MB，后端现在只
  * 推最近一页；通知里的页必须并入当前状态，否则替换会把这一页之前的历史整段丢掉。)
  * The page carries the newest scalars (status/revision/snapshot_seq), so they win;
  * items and turns are the union of the current state and the page.
  */
 export function mergeCoreNewestSnapshot<T extends CoreAppSnapshot>(current: T, page: T): T {
-  // 说明：(最新一页更新同一张提问卡，并复用未改变的历史数据。)
+  // user:“提交询问后会令消息流重复渲染已有消息”+(最新一页更新同一张提问卡，并复用未改变的历史数据。)
   const newest = reuseSnapshotData(current, page)
   const merged = mergeCoreHistorySnapshot(newest, current)
   return {
@@ -2085,7 +2094,7 @@ function applyAppEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): CoreAppS
           } },
         }
       : snapshot.core
-    // 说明：(继续会重跑被打断的那一步：即使暂停事件丢了，
+    // user:“暂停再回复会导致消息重复显示”+(继续会重跑被打断的那一步：即使暂停事件丢了，
     // 也要把上一个执行留下的半截直播正文撤掉，并且不能误伤这次执行已经流出的帧。)
     if (core && event.method === 'turn/started' && payload.resumed === true) {
       core = withoutLiveItems(core, liveItemIdsOfTurn(core, turnId, String(payload.run_id || '')))
@@ -2183,7 +2192,7 @@ function removeQueueItem(snapshot: CoreAppSnapshot, event: CoreAppEvent): CoreAp
   return next.length === queue.length ? snapshot : { ...snapshot, queue: next }
 }
 
-// 说明：(与服务器投影 `_apply_queue_reordered` 同一
+// user:“排队项可拖拽上下移动重新排序”+(与服务器投影 `_apply_queue_reordered` 同一
 //   语义：给点名的条目写 position，没被点名的（并发新排队）清掉旧 position 后按
 //   seq 垫底，列表用 selectors 里唯一的排序键重排)。
 function applyQueueReorderEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): CoreAppSnapshot {
@@ -2288,7 +2297,7 @@ export function mergeResolvedRequestStates(
     // Never invent a request from a stale snapshot, and never reopen one.
     if (!existing) continue
     if (!isResolvedRequestStatus(request.status)) continue
-    // 说明：(旧快照确认结束时同步移除池中卡片，包括已合并结束状态的残留。)
+    // user:“修”+(旧快照确认结束时同步移除池中卡片，包括已合并结束状态的残留。)
     const resolved = isResolvedRequestStatus(existing.status) ? existing : { ...existing, ...request }
     for (const id of [requestId, resolved.request_id, resolved.interaction_id, resolved.tool_call_id]) {
       if (typeof id === 'string' && id) resolvedIds.add(id)
@@ -2459,7 +2468,7 @@ const SUM_USAGE_FIELDS = [
 ] as const
 
 const CONTEXT_METRIC_FIELDS = new Set([
-  // 说明：(后端同时给出数值与来源)。
+  // user:“右侧的那个卡片实时显示的应该是 context window 的数值”+(后端同时给出数值与来源)。
   'context_measurement_source',
   'estimated_prompt_tokens',
   'estimatedPromptTokens',

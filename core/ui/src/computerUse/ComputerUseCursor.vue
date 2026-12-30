@@ -7,7 +7,7 @@
 
 <script setup lang="ts">
 /**
- * 说明：“同角度，转起来”+
+ * user:“这个彩是怎么做的？”+“同角度，转起来”+
  * (彩层不再用固定在图形上的线性渐变，改成锥形渐变，角度取 --cu-angle；
  *  这个变量由页面根节点驱动，屏幕边框和光标读到的是同一个值，所以永远同相。)
  */
@@ -42,7 +42,7 @@ withDefaults(
   display: block;
 }
 
-/* 说明：(和屏幕边框共用 --cu-angle，色相绕一圈的节奏一致。) */
+/* user:“同角度”+(和屏幕边框共用 --cu-angle，色相绕一圈的节奏一致。) */
 .cu-cursor-color {
   background: conic-gradient(
     from var(--cu-angle, 0deg),

@@ -2,7 +2,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 /**
- * 说明：
+ * user:“不再留拖拽的空位，而是非交互区域均可拖拽”+
  * “上方的所有标题文字无法被左键拖动选中，会话标题需要先点击进入编辑才是正常文本”+
  * (标题带上按下左键就拖窗；按钮、输入框、标签页等交互件除外——拖窗既不会误触控件，
  *  也不会顺手把标题文字拖成选区。标题文字本身在显示态不参与选择，点击才进入编辑)。

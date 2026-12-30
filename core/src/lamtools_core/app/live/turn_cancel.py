@@ -1,7 +1,7 @@
 """Turn cancellation, forced reset and terminal cleanup."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 import contextlib
@@ -14,7 +14,7 @@ from ..queue_state import latest_active_turn_id
 from .context import CoreLiveContext, CoreLiveOperationOutcome
 
 
-# 说明：(同一代次的重复终止共用收尾任务，避免堆积数据库等待和会话副本)。
+# user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(同一代次的重复终止共用收尾任务，避免堆积数据库等待和会话副本)。
 _CANCEL_FINALIZERS: dict[tuple[Any, ...], asyncio.Task[None]] = {}
 
 
@@ -24,6 +24,7 @@ async def handle_turn_cancel_operation(
     params: dict[str, Any],
     context: CoreLiveContext,
     terminate: bool = False,
+    wait_for_settle: bool = False,
 ) -> CoreLiveOperationOutcome:
     from .background import _spawn_live_background
     from .params import _expected_revision
@@ -50,6 +51,8 @@ async def handle_turn_cancel_operation(
     key = (registry, thread_id, requested_turn_id or logical_turn_id, generation, terminate)
     existing = _CANCEL_FINALIZERS.get(key)
     if existing is not None and not existing.done():
+        if wait_for_settle:
+            await asyncio.shield(existing)
         return CoreLiveOperationOutcome(response=rpc_result(request_id, {"status": "cancelling", "event": None}))
     # Interrupt provider I/O before any persistence work.  Previously the
     # task was cancelled only after append_batch/load completed, which made
@@ -75,6 +78,12 @@ async def handle_turn_cancel_operation(
     matched_live = bool(live_turn_id) and (
         not requested_turn_id or requested_turn_id == logical_turn_id
     )
+    if matched_live:
+        from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
+        lease = owned_desktop(thread_id)
+        if lease is not None:
+            _spawn_live_background(stop_desktop(lease, "用户停止了此会话的任务"),
+                                   label="turn-desktop-release", thread_id=thread_id)
     finalizer = _spawn_live_background(
         _turn_cancel_finalizer(
             context=context,
@@ -96,6 +105,8 @@ async def handle_turn_cancel_operation(
             _CANCEL_FINALIZERS.pop(key, None)
 
     finalizer.add_done_callback(forget)
+    if wait_for_settle:
+        await asyncio.shield(finalizer)
     status = "cancelling" if matched_live else "idle"
     return CoreLiveOperationOutcome(
         response=rpc_result(request_id, {"status": status, "event": None})
@@ -159,7 +170,7 @@ async def _turn_cancel_finalizer(
         task_getter = getattr(registry, "task", None)
         task = task_getter(thread_id, run_id=live_turn_id) if callable(task_getter) else None
     had_live_task = bool(preempted_live_task or task is not None)
-    # 说明：(实际停止不依赖数据库成功，每个持久化步骤失败仍继续其他清理)。
+    # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(实际停止不依赖数据库成功，每个持久化步骤失败仍继续其他清理)。
     errors: list[Exception] = []
 
     async def attempt(label: str, operation: Any) -> Any:
@@ -247,13 +258,13 @@ async def _interrupt_session_members(
 
     supervisor = find_sub_agent_supervisor(thread_id)
     if supervisor is None:
-        # 说明：(终止也必须覆盖重启后只存在于持久记录中的成员)。
+        # user:“修 问题严重的话 就重新设计”+(终止也必须覆盖重启后只存在于持久记录中的成员)。
         operation = "sub_agent.terminate" if include_paused else "sub_agent.interrupt"
         if context.operations.has(operation):
             await context.operations.execute(operation, {"thread_id": thread_id})
         return
     try:
-        # 说明：会话终止与普通停止必须落
+        # user:“终止不能复用可恢复的 interrupted”+会话终止与普通停止必须落
         # 不同的成员状态，Resume 才不会把用户已终止的成员拉回来（AR-02）。
         victims = await supervisor.interrupt_active(
             include_paused=include_paused,

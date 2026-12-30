@@ -29,7 +29,7 @@ const emit = defineEmits<{ 'update:modelValue': [v: string]; blur: [] }>()
 const el = ref<HTMLTextAreaElement>()
 
 // min-height = minRows 行 + 上下 padding，保证内容少时也不缩过 minRows
-// 说明：(最少行数变化时同步更新实际输入框高度，而不只更新 rows 属性)
+// user:“参数调整、变体对比”+(最少行数变化时同步更新实际输入框高度，而不只更新 rows 属性)
 const minH = computed(() => `calc(${props.minRows} * 1.55em + 2 * var(--space-1))`)
 
 function autoGrow() {
@@ -37,7 +37,7 @@ function autoGrow() {
   if (!ta) return
   ta.style.height = 'auto'
   // 封顶到 maxRows 行高；超出则 overflow-y:auto 滚动
-  // 说明：(行数上限包含内边距和边框，避免最后一行被裁切)。
+  // user:“确保视觉、功能和交互不退化”+(行数上限包含内边距和边框，避免最后一行被裁切)。
   const style = getComputedStyle(ta)
   const lineH = parseFloat(style.lineHeight) || 18
   const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
@@ -53,7 +53,7 @@ function onInput(e: Event) {
   autoGrow()
 }
 
-// 说明：(布局宽度变化后重新计算换行高度，避免隐藏内容或留下多余空白)。
+// user:“确保视觉、功能和交互不退化”+(布局宽度变化后重新计算换行高度，避免隐藏内容或留下多余空白)。
 let resizeObserver: ResizeObserver | null = null
 let observedWidth: number | undefined
 onMounted(() => {
@@ -95,6 +95,7 @@ defineExpose({ focus })
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
   padding: var(--space-1) var(--space-2);
@@ -105,7 +106,7 @@ defineExpose({ focus })
   overflow-y: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  /* 说明：(窄容器里长文件名按任意位置断行，输入框不被内容顶宽)。 */
+  /* user:“修复输入框缩窄时 @ 标签溢出的问题”+(窄容器里长文件名按任意位置断行，输入框不被内容顶宽)。 */
   overflow-wrap: anywhere;
   min-width: 0;
 }

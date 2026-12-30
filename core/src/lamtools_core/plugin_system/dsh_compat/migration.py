@@ -1,6 +1,6 @@
 """Conservative, bounded, offline DSH port preparation; never evaluates code.
 
-说明：(自动转换可验证的静态资源，动态注册和框架差异交给 agent，不生成假后端)。
+user:“自动化兼容脚本”+(自动转换可验证的静态资源，动态注册和框架差异交给 agent，不生成假后端)。
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ MAX_BYTES = 32 * 1024 * 1024
 def _files(root: Path, max_files: int, max_bytes: int) -> list[Path]:
     files: list[Path] = []
     size = 0
-    # 说明：(不能静默忽略目录读取失败后把不完整包报告为分析/导出成功)。
+    # user:“不能用静态扫描、空壳或未安装提供方冒充可用”+(不能静默忽略目录读取失败后把不完整包报告为分析/导出成功)。
     def fail_scan(error: OSError) -> None:
         raise error
     for directory, dirs, names in os.walk(root, followlinks=False, onerror=fail_scan):
@@ -34,7 +34,7 @@ def _files(root: Path, max_files: int, max_bytes: int) -> list[Path]:
                 continue
             if path.is_symlink() or path.is_junction():
                 raise ValueError(f"linked source requires manual review: {path.relative_to(root)}")
-        # 说明：(目录剪枝与文件排除使用同一.env.*规则，避免排除目录的后代仍被扫描和复制)。
+        # user:“自动化兼容脚本”+(目录剪枝与文件排除使用同一.env.*规则，避免排除目录的后代仍被扫描和复制)。
         dirs[:] = sorted(d for d in dirs if d not in IGNORED and not d.startswith(".env."))
         for name in sorted(names):
             if name in IGNORED or name.startswith(".env."):
@@ -114,17 +114,17 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
             def add(kind: str, name: str, pos: int) -> None:
                 item = {"name": name, "file": relative, "line": text.count("\n", 0, pos) + 1}
                 if kind == "remotes":
-                    # 说明：(没有专项验收映射的Remote也必须明确交给人工核对，不能留下看似完整的静态清单项)。
+                    # user:“剩下问题交给 agent 来移植”+(没有专项验收映射的Remote也必须明确交给人工核对，不能留下看似完整的静态清单项)。
                     item.update(conversion="agent-required",
                                 difference="此Remote没有经过验收的Sunday映射；须核对固定上游方法、参数、资源范围、授权、错误与取消/流，不猜测接口。")
-                # 说明：(固定机器映射只建议已验收接口，不执行跨语言盲替换)。
+                # user:“给我把 2 阶段做完，前端除外”+(固定机器映射只建议已验收接口，不执行跨语言盲替换)。
                 if kind == "phase2Methods":
                     port = catalog.get("phase2MethodPorts", {}).get(name)
                     item.update(conversion="agent-required", difference="此方法尚无已验收映射；按服务清单核对原协议，不猜测接口。")
                     if port is not None:
                         item.update(port)
                 if kind == "workspaceFileMethods":
-                    # 说明：(文件控制器只给真实方法候选，Session身份和分页/字节/权限差异必须人工移植)。
+                    # user:“保持迁移脚本、机器清单、文档同步”+(文件控制器只给真实方法候选，Session身份和分页/字节/权限差异必须人工移植)。
                     item.update(conversion="agent-required")
                     mapped = {"workspaceFiles.read": "read", "workspaceFiles.readBytes": "read_bytes",
                               "workspaceFiles.stat": "stat", "workspaceFiles.list": "list", "workspaceFiles.changes": "changes"}
@@ -135,7 +135,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                             item["difference"] += "显式ordered=True按Unicode码点排序后截断，最多扫描10000项；不同于上游localeCompare且默认仍为原系统顺序。relative_path=True返回原会话根相对正斜杠路径，根目录为空字符串；portable_entries=True仅投影name/type和普通文件size，链接不跟随并标other，与上游解析目标类型不同。"
                     else:
                         item.update(difference="此方法未提供已验收控制器映射；DSH二进制wire/Client codec及网络流须另行移植，不能用普通读取冒充。")
-                # 说明：(为已具备宿主契约的方法提供人工映射，不执行参数或事件格式的盲替换)。
+                # user:“剩下问题交给 agent 来移植”+(为已具备宿主契约的方法提供人工映射，不执行参数或事件格式的盲替换)。
                 if kind == "services" and name == "subprocess":
                     item.update(candidateContract="context.processes", conversion="agent-required",
                                 difference="Windows 原生 Job 受管 argv 进程、有限输出和回收；不是完整 DSH 标准流/控制管道/PTY 或跨平台提供方。")
@@ -147,7 +147,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                     else:
                         item.update(difference="完整 DSH 目标续跑/比较交换/投影或提醒历史、cron/删除协议未提供；须人工按 Sunday 目标更新/计划控制协议移植。")
                 if kind == "backgroundMethods":
-                    # 说明：(只提示实际存在的方法，未知作业协议保留人工待办)。
+                    # user:“继续，把 2 阶段都做完”+(只提示实际存在的方法，未知作业协议保留人工待办)。
                     item.update(conversion="agent-required")
                     if name == "spillStore.saveText":
                         item.update(candidateContract="context.spill_store.save_text",
@@ -158,7 +158,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                     else:
                         item.update(difference="未提供该DSH后台作业或spill方法的等价协议；不得把非消费read映射为消费游标、事件通知或控制器。")
                 if kind == "questionMethods":
-                    # 说明：(问答候选不代理审批、计时继续或活Agent身份)。
+                    # user:“继续，把 2 阶段都做完”+(问答候选不代理审批、计时继续或活Agent身份)。
                     item.update(conversion="agent-required")
                     if name == "ask":
                         item.update(candidateContract="context.questions.ask",
@@ -166,7 +166,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                     else:
                         item.update(difference="未实现该DSH问答方法、Client接手、持久继续或Remote协议；不可用阻塞ask冒充askTimed。")
                 if kind == "subagentMethods":
-                    # 说明：(持久成员门面不冒充DSH Agent/activation提供方，保留人工移植边界)。
+                    # user:“继续”+(持久成员门面不冒充DSH Agent/activation提供方，保留人工移植边界)。
                     item.update(conversion="agent-required")
                     candidates = {"subagents.startActivation": "context.subagents", "subagents.sendMessage": "context.subagents.message", "subagents.listChildren": "context.subagents.list", "subagents.interrupt": "context.subagents.interrupt"}
                     if name in candidates:
@@ -175,11 +175,11 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                     else:
                         item.update(difference="该DSH方法没有直接映射；根会话见context.agents，成员见context.subagents，不能冒充DSH activation/authority协议。")
                     if name == "agents.create":
-                        # 说明：(根代理已有真实控制入口，仍需人工调整DSH生命周期)。
+                        # user:“继续，无人值守模式，不要停下来”+(根代理已有真实控制入口，仍需人工调整DSH生命周期)。
                         item.update(candidateContract="context.agents.create",
                                     difference="Python根代理控制句柄，显式request_id固定插件/项目命名空间，原会话/队列/回执/继续。同一ID修复创建交接；非DSH AgentHandle/activation、根插件挂载或全树控制。")
                 if kind == "processMethods":
-                    # 说明：(Shell 与环境只提示有差异的真实候选，后续原进程映射仍保持独立)。
+                    # user:“继续，把 2 阶段都做完”+(Shell 与环境只提示有差异的真实候选，后续原进程映射仍保持独立)。
                     shell_methods = {"shell.resolve": "shell.resolve", "shell.execute": "shell.execute",
                                      "shellEnv.register": "shell_env.register", "shellEnv.collect": "shell_env.collect", "shellEnv.list": "shell_env.list"}
                     item.update(conversion="agent-required")
@@ -227,7 +227,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                 if kind == "filesystemMethods":
                     item.update(conversion="agent-required")
                     mapped = {"fs.stat": "stat", "fs.readBytes": "read_bytes", "fs.readText": "read_text", "fs.listDir": "list_dir"}
-                    # 说明：(路径与轮询监听只给人工适配候选，不冒充稳定目标标识或原生事件流)。
+                    # user:“继续，把 2 阶段都做完”+(路径与轮询监听只给人工适配候选，不冒充稳定目标标识或原生事件流)。
                     targets = {"fs.resolve": "resolve", "fs.processPath": "process_path", "fs.fileUrl": "file_url",
                                "fs.contains": "contains", "fs.processPathFromHostPath": "process_path_from_host_path"}
                     if name in targets:
@@ -252,7 +252,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                         item.update(suggestedContract="context.filesystem." + mapped[name],
                                     difference="手工将 FsTarget 改为目录内路径；同步调用、启动代撤回；读取必传 max_bytes≤1MiB；缺失 stat 抛错；列表有上限且无稳定排序，检查 truncated；拒绝链接。无取消或快照。")
                     elif name in {"workingDirectory.get", "workingDirectory.set", "workingDirectory.ensure"}:
-                        # 说明：(持久执行目录保持原项目配置身份，调用方显式取固定执行视图)。
+                        # user:“继续，把 2 阶段都做完”+(持久执行目录保持原项目配置身份，调用方显式取固定执行视图)。
                         item.update(candidateContract="context.working_directory." + name.rsplit(".", 1)[1],
                                     difference="按session_id持久目录/CAS，set/ensure要求expected_revision，原项目不变且仅允许其内现有目录。插件用await context.for_session(session_id)取固定视图；主代理文件工具/Git/run_command在每次模型请求后、审批前固定路径/cwd，变化追加尾部通知。旧审批/进程不重定向。MCP等其余工具、子代理、即时通知及DSH事件重放仍有差异。")
                     else:
@@ -294,7 +294,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                         item.update(suggestedContract="context.llm / context.models",
                                     difference="已有原生实际 complete、结构化异步 stream、估算和目录；固定项目/模型记录和有限输出/截止时间。仍需调整 DSH 消息、prepareCall、adapter 注册与路由协议。")
                     if name == "subagentModelSelection":
-                        # 说明：(交接持久政策近似，未知DSH方法仍交agent调整)。
+                        # user:“自动化兼容脚本，脚本不必能处理所有问题”+(交接持久政策近似，未知DSH方法仍交agent调整)。
                         item.update(suggestedContract="context.subagent_models",
                                     difference="SDK插件/父会话持久allowlist/default与原会话CAS；创建/投递/继续前检查路由身份和提供方可用性，同wire多路由拒绝。非全局工具ACL、最终HTTP授权或配置代际锁，无DSH投影/发现开关/父模型继承/推理默认协议。")
                 if kind == "modelMethods":
@@ -356,11 +356,11 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                     item.update(candidateContract="context.approvals.answer", conversion="agent-required",
                                 difference="受管单终端回答者，不是 Cordis waterfall/agent-scoped next 链。必须按请求 plugin/session/turn 明确匹配；默认缺失或错误不放行。")
                 if kind == "remotes" and name == "fileReferences.list":
-                    # 说明：(会话文件引用只映射已验收的原执行目录扫描，参数与结果仍需人工移植)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(会话文件引用只映射已验收的原执行目录扫描，参数与结果仍需人工移植)。
                     item.update(suggestedContract="context.session_file_references.list", conversion="agent-required",
                                 difference="显式session_id经原可见性与执行目录获得当前项目内扫描根，扫描后复核会话与原目录；返回相对路径、kind和截断标记，有限扫描/协作取消。无DSH Agent解析、自动激活、Peer lookup或相同候选协议；HTTP需明确映射。")
                 if kind == "remotes" and name in {"directoryPicker.list", "directoryPicker.createDirectory", "directoryPicker.pick"}:
-                    # 说明：(只提示真实browse方法，原生选择器不可用须明确说明)。
+                    # user:“第二阶段结束后 就继续开展第三阶段”+(只提示真实browse方法，原生选择器不可用须明确说明)。
                     if name == "directoryPicker.pick":
                         item.update(conversion="agent-required", difference="当前仅browse；原生选择器返回directory-picker/unavailable，未实现DSH native chooser或客户端UI。")
                     else:
@@ -368,82 +368,82 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                         item.update(suggestedContract="context.directory_picker_controller." + method, conversion="agent-required",
                                     difference="仅固定当前插件项目根内的原browse；默认根、截断和错误与DSH不同，取消等待原线程结束；HTTP需插件显式映射。")
                 if kind == "remotes" and name == "skills.list":
-                    # 说明：(仅映射真实原技能提供方，预设作用域差异保留给移植)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(仅映射真实原技能提供方，预设作用域差异保留给移植)。
                     item.update(suggestedContract="context.session_skill_catalog.list", conversion="agent-required",
                                 difference="原会话可见性和执行目录，复用应用实际技能注册表/启用账本，仅返回允许用户调用的元数据；发现后复核会话、目录和启用账本，非原子权限快照。无DSH预设作用域、Agent恢复或相同codec。原注册表同步扫描可读取技能正文但不返回正文；HTTP需显式映射。")
                 if kind == "remotes" and name == "credentials.describe":
-                    # 说明：(凭据元数据单向投影，不能向Remote推荐resolve原文)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(凭据元数据单向投影，不能向Remote推荐resolve原文)。
                     item.update(suggestedContract="context.credential_controller.describe", conversion="agent-required",
                                 difference="同步批量描述当前插件命名空间最多64个标识，逐字段返回configured/source/writable，不返回凭据值；无DSH全局provider或自动Remote映射。")
                 if kind == "remotes" and name in {"credentials.set", "credentials.unset"}:
-                    # 说明：(仅映射本插件凭据单向写入，绝不回传密值)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(仅映射本插件凭据单向写入，绝不回传密值)。
                     item.update(suggestedContract="context.credential_controller." + name.split(".")[1], conversion="agent-required",
                                 difference="仅当前插件原私有凭据，单向set/unset不返回密值；写入调用后不明失败或绑定变化报may_have_changed。无DSH全局provider、Peer授权或自动Remote映射。")
                 if kind == "remotes" and name == "settings.describe":
-                    # 说明：(只推荐当前插件的既有脱敏投影，不把原配置全文映射到Remote)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(只推荐当前插件的既有脱敏投影，不把原配置全文映射到Remote)。
                     item.update(suggestedContract="context.settings.public", conversion="agent-required",
                                 difference="仅当前插件的原配置脱敏值、修订和无密值验证信息；schema_outline另提供部分结构提示，不是完整schema；数组保密分支保守作用于全部元素，可能额外隐藏；不提供DSH全局命名空间、layer投影或自动Remote映射。")
                 if kind == "remotes" and name == "settings.replace":
-                    # 说明：(写入只返回脱敏投影，避免原始配置通过Remote泄露)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(写入只返回脱敏投影，避免原始配置通过Remote泄露)。
                     item.update(suggestedContract="context.settings_controller.replace", conversion="agent-required",
                                 difference="原当前插件schema校验和CAS替换后重新读取脱敏投影；写入异常可能已经提交，提交后失效标记may_have_changed；普通HTTP不保证透传该属性。非DSH全局命名空间/层次或自动Remote映射。")
                 if kind == "remotes" and name == "settings.update":
-                    # 说明：(只为当前插件原配置补丁提供人工迁移候选)。
+                    # user:“第二阶段结束后 就继续开展第三阶段”+(只为当前插件原配置补丁提供人工迁移候选)。
                     item.update(suggestedContract="context.settings_controller.update", conversion="agent-required",
                                 difference="仅当前插件原配置，递归合并对象、替换数组并以原修订CAS提交，返回脱敏投影；非DSH全局命名空间/层次、无条件写入或Peer策略。")
                 if kind == "remotes" and name == "settings.mutate":
-                    # 说明：(路径编辑只映射当前配置，默认值继承差异保留人工处理)。
+                    # user:“第二阶段结束后 就继续开展第三阶段”+(路径编辑只映射当前配置，默认值继承差异保留人工处理)。
                     item.update(suggestedContract="context.settings_controller.mutate", conversion="agent-required",
                                 difference="仅当前插件现有路径的有界set/unset及数组编辑，原修订CAS与脱敏；缺失父路径拒绝，unset不恢复DSH继承层默认值，非全局namespace/Peer。")
                 if kind == "remotes" and name in {"job.list", "job.follow", "job.kill"}:
-                    # 说明：(作业只映射真实插件所有者和会话范围，观察流差异仍须移植)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(作业只映射真实插件所有者和会话范围，观察流差异仍须移植)。
                     method = {"job.list": "list", "job.follow": "follow", "job.kill": "kill"}[name]
                     item.update(suggestedContract="context.job_controller." + method, conversion="agent-required",
                                 difference="仅当前插件视图中当前可见会话和无会话标签的作业；watch_list轮询变化快照，follow为轮询非消耗双路独立字节游标及base64帧，kill等待实际退出并在返回前复核会话和作业标签，失效标记可能已变更。非DSH会话全局名册、事件驱动、单一输出游标或人工kill通知协议；HTTP需明确映射。")
                 if kind == "remotes" and name == "terminal.environment":
-                    # 说明：(仅建议真实会话目录与非pty环境，不冒充DSH可重连终端)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(仅建议真实会话目录与非pty环境，不冒充DSH可重连终端)。
                     item.update(suggestedContract="context.terminal_controller.environment", conversion="agent-required",
                                 difference="原可见会话的当前执行目录和存在状态，pty=false；环境结果经明确插件HTTP映射。没有DSH shell profile、PTY、attach/resize/重连或自动Remote控制。")
                 if kind == "remotes" and name == "terminal.shells":
-                    # 说明：(仅推荐原进程提供方确实解析到的Windows候选，不伪称已验证启动或PTY)。
+                    # user:“逐项核对固定上游源码及手册”+(仅推荐原进程提供方确实解析到的Windows候选，不伪称已验证启动或PTY)。
                     item.update(suggestedContract="context.terminal_controller.shells", conversion="agent-required",
                                 difference="仅当前可见会话及Windows原进程PATH解析到的cmd/pwsh/powershell，默认项未知，未启动验证或提供PTY；非上游远程执行环境、配置profile或自动Remote映射。")
                 if kind == "remotes" and name == "terminal.list":
-                    # 说明：(仅建议当前插件真实管道句柄列表，不冒充上游全宿主PTY清单)。
+                    # user:“逐项核对固定上游源码及手册”+(仅建议当前插件真实管道句柄列表，不冒充上游全宿主PTY清单)。
                     item.update(suggestedContract="context.terminal_controller.list_pipes", conversion="agent-required",
                                 difference="仅当前插件代及可见当前项目会话的管道ID、pty=false和完成状态；需明确HTTP映射，非DSH全宿主PTY、离线会话或终端元数据。")
                 if kind == "remotes" and name in {"terminal.create", "terminal.attach", "terminal.close"}:
-                    # 说明：(有界管道可人工接线，不能当作PTY或双向流)。
+                    # user:“第二阶段结束后 就继续开展第三阶段”+(有界管道可人工接线，不能当作PTY或双向流)。
                     method = {"terminal.create": "create_pipe", "terminal.attach": "send_pipe/follow_pipe", "terminal.close": "close_pipe"}[name]
                     item.update(suggestedContract="context.terminal_controller." + method, conversion="agent-required",
                                 difference="仅当前插件和可见会话的受管管道，随机ID、base64输入及消费驱动双路输出流；已关闭句柄可重试但仅保留128条，显式HTTP映射；非DSH PTY、调用方ID、attach双向流、resize或完整关闭协议。")
                 if kind == "remotes" and name == "workspace.create":
-                    # 说明：(仅当前目录接入原项目创建事务)。
+                    # user:“复用原宿主权威”+(仅当前目录接入原项目创建事务)。
                     item.update(suggestedContract="context.workspace_controller.create", conversion="agent-required",
                                 difference="只接受当前插件固定项目根的已有目录；原项目事务会确保初始会话，返回原项目及created标志；非DSH全局路径权限、空会话列表或完整协议。")
                 if kind == "remotes" and name == "workspace.rename":
-                    # 说明：(只映射当前项目的原CAS重命名，不冒充全局工作区权限或名称唯一性)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(只映射当前项目的原CAS重命名，不冒充全局工作区权限或名称唯一性)。
                     item.update(suggestedContract="context.workspace_controller.rename", conversion="agent-required",
                                 difference="仅当前插件项目，必须提交原项目修订，复用原project.update CAS；已派发取消等待结算。原宿主不保证DSH全局名称唯一性，参数/结果与Peer授权需人工移植。")
                 if kind == "remotes" and name == "workspace.follow":
-                    # 说明：(当前项目轮询快照仅作为受限流候选，不冒充全局有序事件)。
+                    # user:“第二阶段结束后 就继续开展第三阶段”+(当前项目轮询快照仅作为受限流候选，不冒充全局有序事件)。
                     item.update(suggestedContract="context.workspace_controller.follow", conversion="agent-required",
                                 difference="只轮询当前项目原记录，输出baseline和变化快照；可能合并中间变化，无DSH全局列表、归档/置顶、事件序列或Peer授权。")
                 if kind == "remotes" and name in {"workspace.pinSession", "workspace.unpinSession"}:
                     method = "pin_session" if name == "workspace.pinSession" else "unpin_session"
-                    # 说明：(复用Core会话行保存当前项目置顶，不冒充全局Peer顺序或归档)。
+                    # user:“宿主能力补齐和接口完善与文档更新”+(复用Core会话行保存当前项目置顶，不冒充全局Peer顺序或归档)。
                     item.update(suggestedContract="context.workspace_controller." + method, conversion="agent-required",
                                 difference="Sunday原Core会话行持久化的当前项目置顶子集，最近置顶优先且取消幂等；只可操作当前项目原可见会话。不是DSH全局Peer授权/排序事件，也不提供归档或跨项目插入顺序。")
                 if kind == "remotes" and name == "workspace.insertSessionBefore":
-                    # 说明：(仅建议当前项目可见会话顺序近似，不映射成全局Peer授权或排序事件)。
+                    # user:“第二阶段结束后 就继续开展第三阶段”+(仅建议当前项目可见会话顺序近似，不映射成全局Peer授权或排序事件)。
                     item.update(suggestedContract="context.workspace_controller.insert_session_before", conversion="agent-required",
                                 difference="只重排当前项目中原可见会话并保留隐藏会话槽位，顺序持久化于原Core会话行；非DSH全局Peer授权、归档/插入事件或精确错误协议，HTTP需显式映射。")
                 if kind == "remotes" and name == "pluginMarket.search":
-                    # 说明：(只搜索原固定市场目录，复杂查询和自定义索引仍需人工处理)。
+                    # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(只搜索原固定市场目录，复杂查询和自定义索引仍需人工处理)。
                     item.update(suggestedContract="context.plugin_market.search", conversion="agent-required",
                                 difference="搜索原Sunday固定官方市场目录并分页，保留缓存来源和可安装状态；简单子串匹配且各页不固定快照，非DSH配置索引、模糊排名或详情，不能自动安装或生成Remote映射。")
                 if kind == "remotes" and name == "pluginMarket.listIndexes":
-                    # 说明：(仅报告真实挂载的固定来源，不声称网络可用)。
+                    # user:“第二阶段结束后 就继续开展第三阶段”+(仅报告真实挂载的固定来源，不声称网络可用)。
                     item.update(suggestedContract="context.plugin_market.list_indexes", conversion="agent-required",
                                 difference="仅报告已挂载Sunday市场的单一固定来源URL，不发网络请求，不代表索引可用；无DSH多索引设置、缓存标题/错误或Peer协议。")
                 if kind == "remotes" and name.startswith("workspaceFiles."):
@@ -451,7 +451,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                     contracts = {"read": "read", "readBytes": "read_bytes", "stat": "stat",
                                  "list": "list", "changes": "changes"}
                     if method in contracts:
-                        # 说明：(文件Remote只交接到原会话目录SDK，不冒充上游scope lookup或binary wire)。
+                        # user:“每一个地方 sunday 都有等价或者近似接口”+(文件Remote只交接到原会话目录SDK，不冒充上游scope lookup或binary wire)。
                         details = {
                             "read": "行页使用1起算offset但Sunday返回offset/text/lines/eof及原stat字段；页最多1MiB、扫描前缀最多64MiB，需显式session_id由原可见性/执行目录推导根，不接受客户端root。",
                             "readBytes": "Sunday完整文件或字节窗口最多1MiB，支持同根base_file相对路径；Python bytes需显式resultEncoding=multipart并按附件路径读取，不是DSH Uint8Array codec。",
@@ -465,91 +465,91 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                 if kind == "remotes" and name.startswith("session."):
                     method = name.partition(".")[2]
                     if method == "control":
-                        # 说明：(Host-wide基线与逐项替换流没有Sunday对应的全局投影事件权威，不建议用单会话轮询伪装)。
+                        # user:“剩下问题交给 agent 来移植”+(Host-wide基线与逐项替换流没有Sunday对应的全局投影事件权威，不建议用单会话轮询伪装)。
                         item.update(conversion="agent-required",
                                     difference="固定上游session.control先发送Host-wide session projection baseline，再流送投影替换帧直至取消；Sunday没有对应的全局投影定义/事件流及同等准入来源。context.session_controller.observe_projections仅轮询单个当前项目会话的有限完整快照，不能映射为此方法；需另行移植生命周期与资源授权。")
                     elif method in {"state", "events", "wait"}:
-                        # 说明：(只读候选先限定原可见会话与当前项目，协议差异仍交agent移植)。
+                        # user:“复用原宿主权威”+(只读候选先限定原可见会话与当前项目，协议差异仍交agent移植)。
                         item.update(suggestedContract="context.session_controller." + method, conversion="agent-required",
                                     difference="复用原SESSIONS dataclass及会话可见性，读取前后限定当前项目，重复取消等待原只读调用清理；无Peer角色资源锁，字段非DSH codec，events为after_seq正向页；HTTP须显式映射。")
                     elif method == "page":
-                        # 说明：(旧history page仅建议原桌面有界历史快照，保留协议差异)。
+                        # user:“复用原宿主权威”+(旧history page仅建议原桌面有界历史快照，保留协议差异)。
                         item.update(suggestedContract="context.session_controller.history_page", conversion="agent-required",
                                     difference="当前项目可见会话原桌面倒序条目分页，使用before_seq及有界字节/回合，不返回完整快照；非DSH持久事件页、地址、固定截断或Peer协议。")
                     elif method == "projections":
-                        # 说明：(会话投影只建议已有有限摘要，不冒充上游扩展投影)。
+                        # user:“复用原宿主权威”+(会话投影只建议已有有限摘要，不冒充上游扩展投影)。
                         item.update(suggestedContract="context.session_projections.get", conversion="agent-required",
                                     difference="仅读取当前项目可见会话的原有限摘要，返回原标题/状态/修订与事件序号；非DSH扩展键、迁移缓存、Peer过滤或生成协议，HTTP须显式映射。")
                     elif method == "observeProjections":
-                        # 说明：(原有限投影轮询仅供人工迁移，不能声称DSH扩展投影)。
+                        # user:“第二阶段结束后 就继续开展第三阶段”+(原有限投影轮询仅供人工迁移，不能声称DSH扩展投影)。
                         item.update(suggestedContract="context.session_controller.observe_projections", conversion="agent-required",
                                     difference="当前项目可见会话原有限投影按消费驱动轮询，可能合并中间变化；没有DSH扩展投影、事件流或Peer/codec。")
                     elif method == "observeEvent":
-                        # 说明：(仅建议有准入的原持久事件观察，不冒充瞬态事件总线)。
+                        # user:“第二阶段结束后 就继续开展第三阶段”+(仅建议有准入的原持久事件观察，不冒充瞬态事件总线)。
                         item.update(suggestedContract="context.session_controller.observe_events", conversion="agent-required",
                                     difference="先准入可见会话并记录持久末尾，再轮询后续原事件；不包含瞬态事件、DSH ready语义或Peer/codec。")
                     elif method == "observeState":
-                        # 说明：(仅建议当前可见会话状态轮询，保留事件语义差异)。
+                        # user:“第二阶段结束后 就继续开展第三阶段”+(仅建议当前可见会话状态轮询，保留事件语义差异)。
                         item.update(suggestedContract="context.session_controller.observe_state", conversion="agent-required",
                                     difference="当前项目可见会话的原状态快照按消费驱动轮询，可能合并中间变化；非DSH事件驱动、Peer或精确codec，HTTP须显式映射。")
                     elif method in {"prompt", "cancel", "updateQueue"}:
-                        # 说明：(写入先限定当前项目，原回执和取消结算语义仍须移植)。
+                        # user:“复用原宿主权威”+(写入先限定当前项目，原回执和取消结算语义仍须移植)。
                         item.update(suggestedContract="context.session_controller." + ("update_queue" if method == "updateQueue" else method),
                                     conversion="agent-required", difference="当前项目可见会话经原SESSIONS写入；prompt使用原请求去重并捕获会话执行目录，已派发取消不代表回滚；参数和回执非DSH协议，非Peer资源授权。")
                     elif method == "follow":
-                        # 说明：(流按原事件分页且每条复核项目，协议差异交agent处理)。
+                        # user:“复用原宿主权威”+(流按原事件分页且每条复核项目，协议差异交agent处理)。
                         item.update(suggestedContract="context.session_controller.follow", conversion="agent-required",
                                     difference="当前项目原持久事件正向轮询流，每条前复核会话可见性；无DSH开场快照/token、Peer授权或精确流协议，HTTP需明确ndjson映射。")
                     elif method == "attachment":
-                        # 说明：(只映射当前会话原托管图片，不能当成任意上游附件引用)。
+                        # user:“复用原宿主权威”+(只映射当前会话原托管图片，不能当成任意上游附件引用)。
                         item.update(suggestedContract="context.session_controller.attachment", conversion="agent-required",
                                     difference="仅当前项目可见会话的原托管PNG/JPEG/GIF/WebP图片，最多512KiB，校验原指纹及格式并返回base64；不支持任意DSH图片引用、非托管文件或Peer协议。")
                     elif method == "selectModel":
-                        # 说明：(选模只修改当前会话的原输入参数，仍需人工移植上游行为)。
+                        # user:“复用原宿主权威”+(选模只修改当前会话的原输入参数，仍需人工移植上游行为)。
                         item.update(suggestedContract="context.session_controller.select_model", conversion="agent-required",
                                     difference="只接受当前可见项目会话及现有模型记录ID，要求原会话修订CAS，原提供方配置仅作本地检查；影响后续回合，不修改当前运行回合或全局默认，不放行审批；非DSH实时目录/Peer协议。")
                     elif method == "modelCatalog":
-                        # 说明：(真实配置目录只作元数据，不当成提供方可用状态)。
+                        # user:“不用静态扫描、空壳或未安装提供方冒充可用”+(真实配置目录只作元数据，不当成提供方可用状态)。
                         item.update(suggestedContract="context.models.list", conversion="agent-required",
                                     difference="只读取当前项目原模型配置的脱敏元数据，不代表提供方已安装、可连接或可用；非DSH实时提供方分组、失败列表、默认模型或Peer协议，HTTP须显式映射。")
                     elif method == "rename":
-                        # 说明：(会话标题写入采用原可见性、项目及修订CAS，事件协议交agent移植)。
+                        # user:“复用原宿主权威”+(会话标题写入采用原可见性、项目及修订CAS，事件协议交agent移植)。
                         item.update(suggestedContract="context.session_title.set", conversion="agent-required",
                                     difference="先用context.session_title.get读取修订，set限当前项目及可见会话并执行原CAS；返回标题与revision，不是DSH标题事件seq，HTTP需显式映射。")
                     elif method == "fork":
-                        # 说明：(仅映射原检查点或回合边界分叉，不冒充任意事件前缀)。
+                        # user:“复用原宿主权威”+(仅映射原检查点或回合边界分叉，不冒充任意事件前缀)。
                         item.update(suggestedContract="context.session_controller.fork", conversion="agent-required",
                                     difference="当前项目可见会话经原checkpoint或turn边界分叉；已派发后取消仍等待原提交结算，调用方仍收到取消且分叉可能已创建；仅对话历史、活动会话拒绝，不支持DSH任意事件序号、迁移preflight或精确codec。")
                     elif method == "create":
-                        # 说明：(当前项目新会话使用原项目创建事务，保留上游复用差异)。
+                        # user:“复用原宿主权威”+(当前项目新会话使用原项目创建事务，保留上游复用差异)。
                         item.update(suggestedContract="context.workspace_controller.create_session", conversion="agent-required",
                                     difference="仅当前项目，原事务新建并绑定项目；不复用已有空白会话、不接受指定ID或preset，非DSH Peer/codec，HTTP需显式映射。")
                     elif method == "list":
-                        # 说明：(session.list只映射到当前插件项目的原可见会话页，不能伪装全局Peer列表)。
+                        # user:“每一个地方 sunday 都有等价或者近似接口”+(session.list只映射到当前插件项目的原可见会话页，不能伪装全局Peer列表)。
                         item.update(suggestedContract="context.session_controller.list_current_project", conversion="agent-required",
-                                    # 说明：(保留DSH lastPromptAt与Core事件接收时间的已核实语义差异)。
+                                    # user:“剩下问题交给 agent 来移植”+(保留DSH lastPromptAt与Core事件接收时间的已核实语义差异)。
                                     difference="上游请求仅含可选cursor、响应仅含items；Sunday另接受limit（默认50，1–100）并返回next_cursor/has_more，需映射请求及响应。先按固定项目根解析原项目并读取原可见会话；summary限当前项目，running复用原SessionState.running（不等同agentAvailable），cwd仅近似为项目根（非逐会话运行目录），updated_at_ms取Core记录updated_at（非DSH lastPromptAt），last_prompt_received_at_ms取本页可见会话最新turn/accepted.created_at（输入接收时间近似，不等于DSH user/message事件时间；无事件时为null）；不推断blank。非DSH全局活动排序、完整summary或Peer授权。HTTP需明确映射。")
                     elif method == "search":
-                        # 说明：(人工候选仅搜索单会话原历史，保留上游全局当前消息差异)。
+                        # user:“第二阶段结束后 就继续开展第三阶段”+(人工候选仅搜索单会话原历史，保留上游全局当前消息差异)。
                         item.update(suggestedContract="context.session_controller.search_archive", conversion="agent-required",
                                     difference="单会话原历史的用户/助手文本有界检索，包含压缩隐藏内容，需显式会话ID和续页；不搜索工具数据，非DSH全局当前消息搜索/Peer/codec。")
                 if kind == "services":
                     row = known.get(name)
                     item.update({"status": row["status"] if row else "gap", "sunday": row["sunday"] if row else "补充未收录接口的公开契约", "phase": row["phase"] if row else 2})
                     if name == "workspaceRegistry":
-                        # 说明：(仅为真实受限读取提供人工候选，不能暗示写入和完整注册表可用)。
+                        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(仅为真实受限读取提供人工候选，不能暗示写入和完整注册表可用)。
                         item.update(candidateContract="context.workspace_registry.get", conversion="agent-required",
                             difference="按项目ID或resolve_by_path(绝对路径)只读取当前插件项目的原记录；sessions按固定项目根有界扫描原可见会话，扫描后再次核对已选记录，可能返回短页且非原子快照；非DSH持久成员账本。需人工适配字段；不提供上游全局列表、注册、排序、归档或跨工作区访问。")
                     if name == "fileUploads":
-                        # 说明：(只推荐真实附件持久化，不将附件ID当作DSH暂存凭证)。
+                        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(只推荐真实附件持久化，不将附件ID当作DSH暂存凭证)。
                         item.update(candidateContract="context.file_uploads.save_encoded", conversion="agent-required",
                             difference="显式session_id和标准base64最多512KiB；save_chunks接收有界异步分块并在内存汇总最多8MiB后写原附件，原始HTTP输入须人工声明http.uploads。返回原持久记录，不是DSH暂存凭证/消费绑定、进度或图像专用上传。")
                     if name == "remoteAccess":
-                        # 说明：(仅提供本插件实际声明名单，不声称DSH Peer授权)。
+                        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(仅提供本插件实际声明名单，不声称DSH Peer授权)。
                         item.update(candidateContract="context.remote_access.declared_methods", conversion="agent-required",
                             difference="只读当前插件实际声明且原操作归属/审批条件可用的方法名单；不是DSH Peer角色、资源授权决定或follow策略流。")
                     if name == "pluginRegistryProbe":
-                        # 说明：(后端只建议固定公共registry探测，浏览器安装源选择仍需移植)。
+                        # user:“第二阶段结束后 就继续开展第三阶段”+(后端只建议固定公共registry探测，浏览器安装源选择仍需移植)。
                         item.update(candidateContract="context.plugin_registry_probe.fastest", conversion="agent-required",
                             difference="Host按调用并发探测固定npm/npmmirror HTTPS ping，首个2xx胜出，失败结果也按短期TTL缓存，停用取消并等待清理；不包含Typert Remote、浏览器初始选择/安装界面或全局Profile配置。")
                     if row is None:
@@ -567,7 +567,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
                         add("services", name, match.start(1) + value.start())
             for match in re.finditer(receiver + r"\s*\.\s*(?:on|once)\s*\(\s*['\"]([^'\"]+)['\"]", text):
                 add("events", match[1], match.start())
-            # 说明：(按提示词方法逐项提示，未知方法仍保留给 agent，不把整个服务误标为可直接替换)。
+            # user:“自动化兼容脚本”+(按提示词方法逐项提示，未知方法仍保留给 agent，不把整个服务误标为可直接替换)。
             for match in re.finditer(receiver + r"\s*\.\s*systemPrompt\s*\.\s*([\w$]+)\s*\(", text):
                 add("promptMethods", match[1], match.start())
             for match in re.finditer(receiver + r"\s*\.\s*commands\s*\.\s*([\w$]+)\s*\(", text):
@@ -645,7 +645,7 @@ def analyze(source: Path | str, *, max_files: int = MAX_FILES, max_bytes: int = 
     if blockers:
         report["status"] = "needs-port"
     report["converted"]["skills"] = sorted(set(report["converted"]["skills"]))
-    # 说明：(按实际扫描到的服务冻结同版机器边界，供交接引用；仍不代表上游插件运行验收)。
+    # user:“保持迁移脚本、机器清单、文档同步”+(按实际扫描到的服务冻结同版机器边界，供交接引用；仍不代表上游插件运行验收)。
     used_services = {item["name"] for item in report["services"]}
     report["hostApproximationNotes"] = [
         {"service": name, **row} for name, row in catalog.get("phase2Acceptance", {}).items()
@@ -670,7 +670,7 @@ def _handoff(report: dict) -> str:
              "- 已验收的领域表与设置近似：agent_docs/plugin_phase2_public_ports.md；context.storage_domain.open 和 context.settings 仍需按机器清单调整参数、作用域和差异，不原样运行DSH协议。",
              "- 已验收的凭据引用子集：agent_docs/plugin_credentials.md；context.credentials.resolve/describe/set/unset，当前插件命名空间、同步调用、无环境回退或授权记录协议。",
              "- 已验收的配置文件子集：agent_docs/plugin_config_access.md；context.config.read/validate/replace，带修订号和基础校验，保存不代表运行时应用。",
-             # 说明：(只提供真实一元入口及人工声明方式，不将上游Remote盲映射到任意操作)。
+             # user:“保持迁移脚本、机器清单、文档同步”+(只提供真实一元入口及人工声明方式，不将上游Remote盲映射到任意操作)。
              "- 已验收的明确Remote一元入口：agent_docs/plugin_phase3_remote.md；人工声明 http.remote，映射到已有token POST路由和精确扁平argsSchema（支持可选原始类型字段，不应用省略字段的default，资源标识仍须必填），派发前拒绝无效Unicode；在读取请求体和方法声明前验证已配置令牌，派发前复核声明/操作注册身份/启动代和令牌，处理器结算后复核原应用宿主、目录和授权，失效标记可能已变更；流及上传持续复核注册身份，撤回时不自动重建；原始字节需显式resultEncoding=multipart并处理附件路径。resultEncoding=ndjson显式服务端JSON流要求顶层可aclose异步迭代器、断连/代际撤回回收，最后pull后也复核原授权再发送end；进程内Python处理器抛出的明确may_have_changed=True保留在原错误payload；外部进程操作异常也保守标记可能变化；正常错误结果、取消或自行捕获异常不保证；不是DSH envelope/codec/Peer/资源lookup/双向流；脚本不自动绑定方法，未做专项验收映射的Remote方法统一标记agent-required且不猜测Sunday契约。",
              "- 会话内容检索近似：context.session_controller.search_archive仅指定当前项目可见会话，search_project按当前项目分页扫描原历史用户/助手文本，重复取消等待原会话扫描及历史读取清理，可含压缩隐藏内容；项目复核等待后复核命中会话，扫描游标绑定精确查询、跨页非快照，不是DSH全局当前消息搜索。",
              "- 会话控制准入重复取消时等待原会话读取清理；写入派发后取消仍等待原操作结算，已提交内容可能保留；非DSH Peer授权或精确协议。",
@@ -719,7 +719,7 @@ def _handoff(report: dict) -> str:
     for kind in ("services", "events", "remotes", "slots", "promptMethods", "commandMethods", "skillMethods", "modelMethods", "storageMethods", "credentialMethods", "configMethods", "filesystemMethods", "compactionMethods", "permissionMethods", "processMethods", "durableMethods", "backgroundMethods", "subagentMethods", "questionMethods", "phase2Methods", "workspaceFileMethods"):
         for item in report[kind]:
             lines.append(f'- [ ] {kind}: `{item["name"]}` @ `{item["file"]}:{item["line"]}`，核对参数、返回值、作用域、取消、错误与卸载语义。')
-            # 说明：(将扫描器已知的候选和差异交给执行移植的agent，避免只给一条泛化待办)。
+            # user:“脚本不必能处理所有问题，剩下问题交给 agent 来移植”+(将扫描器已知的候选和差异交给执行移植的agent，避免只给一条泛化待办)。
             target = item.get("candidateContract") or item.get("suggestedContract")
             if target:
                 lines.append(f'  - 候选接口：`{target}`。')
@@ -775,7 +775,7 @@ def export_port(source: Path | str, output: Path | str, *, max_files: int = MAX_
                 raise ValueError("source changed into a link during export")
             dst = staging / "upstream" / relative
             dst.parent.mkdir(parents=True, exist_ok=True)
-            # 说明：(扫描后源仍可能增长；实际复制逐块执行同一总字节上限，超限不发布目标目录)。
+            # user:“自动化兼容脚本”+(扫描后源仍可能增长；实际复制逐块执行同一总字节上限，超限不发布目标目录)。
             with src.open("rb") as reader, dst.open("wb") as writer:
                 while chunk := reader.read(min(65536, max_bytes - copied_bytes + 1)):
                     copied_bytes += len(chunk)

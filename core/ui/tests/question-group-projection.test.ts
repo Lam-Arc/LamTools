@@ -6,7 +6,7 @@ import { hydrateSnapshot } from '@/appServer/snapshot.ts'
 import { selectCoreWorkbenchMessages } from '@/appServer/workbenchProjection.ts'
 
 /**
- * 说明：(提问组有两种进入前端的路径：逐事件应用与快照恢复。
+ * user:“连纯文本都没有”+(提问组有两种进入前端的路径：逐事件应用与快照恢复。
  * 两条都必须产出 questionGroup 分片，否则刷新后它就从时间线消失。)
  */
 

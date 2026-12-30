@@ -47,7 +47,7 @@
     <!-- Phones have no hover edge: one visible control opens the drawer, and it leaves
          as soon as the drawer is open. -->
     <button
-      v-if="showDrawerToggle && isNarrowViewport && leftDrawerAvailable && !leftOpen"
+      v-if="!props.titlebarLeftSidebar && showDrawerToggle && isNarrowViewport && leftDrawerAvailable && !leftOpen"
       class="mobile-drawer-toggle"
       type="button"
       data-mobile-drawer-toggle
@@ -58,7 +58,7 @@
       <PanelLeft :size="18" :stroke-width="1.8" aria-hidden="true" />
     </button>
 
-    <!-- 说明：
+    <!-- user:“左侧窄竖栏位置再分配…其余项做成左侧栏，与右侧栏保持样式同套系”+
          (左栏常驻：容器占住 --rail-width 这一列，内部只放应用导航；
           项目侧栏仍由按钮控制，唤出热区挪到左栏右缘)。 -->
     <div
@@ -83,7 +83,7 @@
         <PluginSystemContributions v-if="props.pluginRpc" :request-rpc="props.pluginRpc" region="appRail" />
       </div>
     </div>
-    <!-- 说明：(项目侧栏的唤出入口挪到左栏右缘的窄热区：
+    <!-- user:“左侧窄竖栏位置再分配”+(项目侧栏的唤出入口挪到左栏右缘的窄热区：
          指针贴上去就展开，和旧版“贴左边缘展开”的手感一致)。 -->
     <div
       v-if="!props.hideAppRail && compactChrome && !collapseLeftSidebar && !leftDrawerShown && !desktopLeftOverlay"
@@ -98,9 +98,9 @@
       class="core-root-bento-anchor"
       data-ws2-root-anchor
     >
-      <!-- 说明：(左上角同一按钮明确显示打开和收起状态)。 -->
+      <!-- user:“手动缩回后也应该有打开方式”+(左上角同一按钮明确显示打开和收起状态)。 -->
       <button
-        v-if="compactChrome && !collapseLeftSidebar && (desktopLeftOverlay || !requireLeftSidebar)"
+        v-if="!props.titlebarLeftSidebar && projectSidebarToggleAvailable"
         ref="projectSidebarToggle"
         class="btn btn--ghost project-sidebar-toggle"
         type="button"
@@ -108,14 +108,14 @@
         :aria-controls="leftDrawerId"
         :aria-expanded="leftDrawerShown"
         :aria-label="projectSidebarToggleLabel"
-        :title="projectSidebarToggleLabel"
+        :title="props.platform === 'desktop' ? t('更多') : projectSidebarToggleLabel"
         @click="toggleLeftDrawer"
       >
-        <PanelLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
+        <component :is="props.platform === 'desktop' ? Menu : PanelLeft" :size="16" :stroke-width="1.8" aria-hidden="true" />
       </button>
-      <!-- 说明：(优先放左下角，侧栏不可见时才回到可触及的入口)。 -->
+      <!-- user:“这个键挪到这个位置，同时，更新提示也在这个位置”+(优先放左下角，侧栏不可见时才回到可触及的入口)。 -->
       <slot v-if="!leftDrawerShown && !desktopSingleColumn" name="root-utilities" />
-      <slot v-if="!desktopSingleColumn" name="root-entry" />
+      <slot v-if="!desktopSingleColumn || props.titlebarLeftSidebar" name="root-entry" />
     </div>
     <div
       v-if="showRightPanel"
@@ -130,7 +130,7 @@
     ></div>
 
     <!-- ===== Left Drawer ===== -->
-    <!-- 说明：(手机端会话列表/项目切换/项目管理/插件/远程都已由
+    <!-- user:“侧栏的职责应可以退役掉了”+(手机端会话列表/项目切换/项目管理/插件/远程都已由
          L1、环境项目面板和设置承载；这里只给桌面渲染，手机不再生成抽屉 DOM)。 -->
     <LeftSidebarShell
       v-if="props.platform !== 'mobile'"
@@ -155,8 +155,8 @@
         <slot name="sidebar-header-action" />
       </template>
       <template v-if="$slots.primary" #primary>
-        <!-- 说明：(复用模式切换菜单，设备入口沿用抽屉页脚。) -->
-        <div v-if="desktopSingleColumn && $slots['root-entry']" class="drawer-mode">
+        <!-- user:“远程和‘agent’收进左侧栏”+(复用模式切换菜单，设备入口沿用抽屉页脚。) -->
+        <div v-if="desktopSingleColumn && !props.titlebarLeftSidebar && $slots['root-entry']" class="drawer-mode">
           <slot name="root-entry" />
         </div>
         <slot name="primary" />
@@ -177,16 +177,17 @@
       </template>
     </LeftSidebarShell>
 
-    <!-- 说明：
+    <!-- user:“会话栏与主区之间不应再有「两张卡片之间的空隙」…A. 让两者共用一个外层背景，
+         缝隙处只留选中行高度的内凹圆角过渡（其余高度上是同色连续面，看不出接缝）”+
          (这一层只是把那条 3px 的缝填成两侧同色：它不吃指针、不参与布局，
           上下两端贴着标题栏与底边，于是整条缝消失；选中行的高亮再由 .session-fusion 跨过去)。 -->
     <div class="session-seam" data-session-seam aria-hidden="true"></div>
-    <!-- 说明：
+    <!-- user:“当前选中的会话与右侧内容区形成连续轮廓…连接处上下用内凹圆角过渡”+
          (连接处必须画在聊天卡之上，所以这一层在壳上：几何由会话栏量出来写进变量，这里只负责画。
           装饰可被主题关掉/换掉：见 --session-fusion-plate-display 等令牌)。 -->
     <div class="session-fusion" data-session-fusion-plate aria-hidden="true"></div>
 
-    <!-- 说明：(会话栏与聊天卡之间那条缝
+    <!-- user:“让左侧栏和主内容区中间的边界可以被拖动”+(会话栏与聊天卡之间那条缝
          就是宽度把手：拖动改宽度、双击回默认档，键盘左右键逐档微调)。 -->
     <div
       v-if="sidebarResizable"
@@ -222,7 +223,7 @@
         :request-rpc="props.pluginRpc"
         region="titlebar"
       />
-      <!-- 说明：有接管者时默认内容让位（保持挂载，隐藏即可）。 -->
+      <!-- user:“replace 换主区”+有接管者时默认内容让位（保持挂载，隐藏即可）。 -->
       <div v-show="!isRegionReplaced('main')" class="workspace-main-default">
         <slot name="main-content">
         <section class="thread">
@@ -237,11 +238,18 @@
       />
     </main>
 
-    <!-- 说明：(标签页抽屉放在主区之外，绘制和命中均在工作区浮窗上方)。 -->
+    <!-- user:“层级应为红>绿>黄”+(标签页抽屉放在主区之外，绘制和命中均在工作区浮窗上方)。 -->
     <div v-if="$slots['workspace-overlays']" class="workspace-chrome-overlays">
       <slot name="workspace-overlays" />
     </div>
-    <slot name="window-controls" :single-column="desktopSingleColumn" />
+    <slot name="window-controls" :single-column="desktopSingleColumn"
+      :left-sidebar="props.titlebarLeftSidebar && projectSidebarToggleAvailable ? {
+        controls: leftDrawerId,
+        expanded: leftDrawerShown,
+        label: projectSidebarToggleLabel,
+        toggle: toggleLeftDrawer,
+        setElement: setProjectSidebarToggle,
+      } : undefined" />
 
     <!-- ===== Floating Composer ===== -->
     <ComposerBar
@@ -260,6 +268,8 @@
       :data-workflow-composer-has-value="workflowMode ? String(workflowComposerHasValue) : undefined"
       :inert="rightDrawerModal || desktopLeftDrawerOverlayShown || undefined"
       :variant="composerCompact ? 'compact' : 'floating'"
+      :mobile-adaptive="platform === 'mobile' && !workflowMode"
+      :mobile-options-open="mobileComposerOptionsOpen"
       :placeholder="defaultUiText(composerPlaceholder, '输入内容...')"
       :disabled="composerDisabled"
       :action-mode="composerActionMode"
@@ -296,8 +306,14 @@
           ></textarea>
         </slot>
       </template>
+      <template #attach-button>
+        <slot name="composer-attach-button" />
+      </template>
       <template #tools>
         <slot name="composer-tools" />
+      </template>
+      <template v-if="$slots['composer-before-action']" #before-action>
+        <slot name="composer-before-action" />
       </template>
       <template #action>
         <slot name="composer-action">
@@ -371,10 +387,10 @@ import { t } from '@/i18n/index.ts'
  * Product provides slots for actual content.
  */
 import { gsap } from 'gsap'
-import { computed, nextTick, onMounted, onUnmounted, ref, toRef, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, toRef, useId, watch } from 'vue'
 import { MOTION, shouldSkipMotion } from '@/motion/presets'
 import type { WorkspaceLayout } from '@/workspace'
-import { PanelLeft } from 'lucide-vue-next'
+import { Menu, PanelLeft } from 'lucide-vue-next'
 import { useComposerLayout } from '@/composables/useComposerLayout.ts'
 import {
   LEFT_DRAWER_WIDTH_MAX,
@@ -386,20 +402,20 @@ import { useOverlayGuard } from '@/split/browserOverlays'
 import type { ThemeData } from '@/composables/useShellLayout.ts'
 import ComposerBar from '@/components/ComposerBar.vue'
 import CoreSendStopButton from '@/components/CoreSendStopButton.vue'
-import CoreToastHost from '@/components/CoreToastHost.vue'
 import ErrorFeedbackDialog from '@/components/ErrorFeedbackDialog.vue'
 import { errorFeedbackKey } from '@/helpers/errorFeedback'
-import { provide as provideErrorFeedback, ref as feedbackRef } from 'vue'
+import CoreToastHost from '@/components/CoreToastHost.vue'
 import LeftSidebarShell from '@/components/LeftSidebarShell.vue'
 import { useComposerColumn } from '@/composables/useComposerColumn'
 
-const feedbackDraft = feedbackRef<string | null>(null)
-provideErrorFeedback(errorFeedbackKey, text => { feedbackDraft.value = text })
+const feedbackDraft = ref<string | null>(null)
+provide(errorFeedbackKey, draft => { feedbackDraft.value = draft })
 
 const props = withDefaults(
   defineProps<{
     compactChrome?: boolean
     requireLeftSidebar?: boolean
+    titlebarLeftSidebar?: boolean
     productName: string
     pluginRpc?: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
     sidebarTitle?: string
@@ -412,6 +428,7 @@ const props = withDefaults(
     platform?: string
     /** 输入栏是否收起成单行胶囊（由宿主按“没字、没附件、没在跑、没聚焦”决定）。 */
     composerCompact?: boolean
+    mobileComposerOptionsOpen?: boolean
     storageKey?: string
     density?: 'compact' | 'standard' | 'loose'
     contentWidth?: number
@@ -456,7 +473,7 @@ const props = withDefaults(
      * 先离开抽屉本体，此时不能按“离开竖栏”收起它。
      */
     rightPanelHold?: boolean
-    /** 说明：(撤掉应用窄列，项目抽屉继续独立显示)。 */
+    /** user:“别单独占据一列空间了吧”+(撤掉应用窄列，项目抽屉继续独立显示)。 */
     hideAppRail?: boolean
   }>(),
   {
@@ -564,8 +581,14 @@ const {
 })
 
 const projectSidebarToggle = ref<HTMLButtonElement | null>(null)
+const projectSidebarToggleAvailable = computed(() =>
+  props.compactChrome && !props.collapseLeftSidebar && (desktopLeftOverlay.value || !props.requireLeftSidebar),
+)
+function setProjectSidebarToggle(element: unknown): void {
+  projectSidebarToggle.value = element instanceof HTMLButtonElement ? element : null
+}
 const desktopLeftDrawerOverlayShown = computed(() => desktopLeftOverlay.value && leftDrawerShown.value)
-// 说明：(网页原生窗口不能盖住抽屉，关闭或离开窄屏立即释放。)
+// user:“左侧栏本身也变成全屏，半透”+(网页原生窗口不能盖住抽屉，关闭或离开窄屏立即释放。)
 const glassGuard = useOverlayGuard()
 watch(() => desktopSingleColumn.value && desktopLeftDrawerOverlayShown.value, shown => {
   if (shown) glassGuard.open('narrow-sidebar')
@@ -581,7 +604,7 @@ watch(desktopLeftDrawerOverlayShown, (shown) => {
     void nextTick(() => projectSidebarToggle.value?.focus())
   }
 })
-// 说明：(手机不再有会话侧栏：抽屉 DOM、左上角抽屉键、遮罩与左滑手势
+// user:“手机抽屉里的会话侧栏”+(手机不再有会话侧栏：抽屉 DOM、左上角抽屉键、遮罩与左滑手势
 // 一起收口；会话列表由 L1 列表页承载，桌面端保持原样)。
 const leftDrawerAvailable = computed(() => props.platform !== 'mobile')
 
@@ -662,7 +685,7 @@ async function switchWorkspaceLayout(from: WorkspaceLayout, to: WorkspaceLayout,
   }
   play('.workspace-main', () => `0 ${preset.mainTravel}px`)
   play('.floating-composer', () => `0 ${preset.mainTravel}px`)
-  // 说明：(侧栏由 .open 的真实切换驱动，不在布局动画结束时闪回)。
+  // user:“动画应该为收起左侧栏动画，也仅在左侧栏收起时播放”+(侧栏由 .open 的真实切换驱动，不在布局动画结束时闪回)。
   await Promise.allSettled(layoutAnimations.map(animation => animation.finished))
   if (id !== layoutMotionId) return
   if (leaving) { apply(); await nextTick() }
@@ -674,11 +697,11 @@ onUnmounted(() => {
   layoutMotionId++
   layoutAnimations.forEach(animation => animation.cancel())
 })
-// 说明：
+// user:“输入栏必须限制在主内容列内…若主列几何变量缺失，就回退到主区容器 getBoundingClientRect()”+
 // (把主区的实测矩形写成 --composer-measured-left/width，CSS 优先读它们；分屏/主内容=浏览器/聚焦全屏都覆盖)。
 useComposerColumn(shellElement)
 
-/* 说明：
+/* user:“让左侧栏和主内容区中间的边界可以被拖动”+
    (分界线把手贴在会话栏右缘：拖动改宽度，松手落盘，双击回默认档。
     拖拽期间在 body 上挂类，越过聊天区也不会把别人的文字选中)。 */
 const SIDEBAR_RESIZE_BODY_CLASS = 'sidebar-is-resizing'
@@ -687,7 +710,7 @@ const sidebarResizable = computed(
   () => leftOpen.value && leftPinned.value && !props.collapseLeftSidebar
     && !isNarrowViewport.value && !desktopLeftOverlay.value,
 )
-// 说明：(侧栏拖动与无障碍数值使用当前显示宽度)。
+// user:“找出 3 个及以上优化”+(侧栏拖动与无障碍数值使用当前显示宽度)。
 const sidebarResizeValue = computed(() => effectiveLeftWidth.value ?? undefined)
 
 type SidebarResizeState = { pointerId: number; startX: number; startWidth: number }
@@ -983,7 +1006,7 @@ function onSwipePointerCancel(): void {
   }
 }
 
-// 说明：(底部图标排开的是整版界面，手机上抽屉还盖在上面；
+// user:“点远程连接后看起来没反应”+(底部图标排开的是整版界面，手机上抽屉还盖在上面；
 // 打开视图时把抽屉收起来，用户才看得到结果)。
 function closeLeftDrawer(): void {
   leftOpen.value = false
@@ -1012,7 +1035,10 @@ watch(() => props.contentWidth, (val) => {
 
 defineExpose({
   desktopSingleColumn,
+  desktopLeftDrawerOverlayShown,
+  rightDrawerModal,
   switchWorkspaceLayout,
+  leftDrawerShown,
   leftPinned,
   closeLeftDrawer,
   rightPinned,

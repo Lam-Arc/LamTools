@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { canRebuildLostTab, nativeTabLost } from '../src/split/browserRecovery'
 
-// 说明：
+// user:“内置浏览器出现：这个浏览器标签已经关闭 导致无法点击操作网页”+
 // (判定只有两种来源算“标签丢了”：Rust 的 tab_not_found、前端映射缺失的原话；
 //  别的失败必须继续如实显示，不能被误当成“重建一下就好”)。
 describe('native tab loss detection', () => {
@@ -23,7 +23,7 @@ describe('native tab loss detection', () => {
   })
 })
 
-// 说明：
+// user:“同一个标签 2 秒内只重建一次，避免原生连续失败时空转”+
 // (闸门是纯函数，边界写死在一处；组件只读结论)。
 describe('lost tab rebuild throttle', () => {
   it('allows the first rebuild and blocks a second one inside the window', () => {

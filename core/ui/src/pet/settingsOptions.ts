@@ -1,4 +1,4 @@
-// 说明：(主设置与独立桌宠窗口共用真实遮挡及几何精度选项)
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(主设置与独立桌宠窗口共用真实遮挡及几何精度选项)
 export const petQualityOptions = [
   { value: 'low', label: '低（更快，线段更少）' },
   { value: 'balanced', label: '均衡' },

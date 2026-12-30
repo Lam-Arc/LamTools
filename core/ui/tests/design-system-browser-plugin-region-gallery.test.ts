@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(核对插件动作失败、保留输入与本地授权)。
+// user:“确保视觉、功能和交互不退化”+(核对插件动作失败、保留输入与本地授权)。
 describe('plugin region gallery browser', () => {
   it('retains failed inputs and responds to local consent in both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

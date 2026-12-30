@@ -28,9 +28,9 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
-// 说明：(侧栏与计划卡共享步骤状态样式)。
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(侧栏与计划卡共享步骤状态样式)。
 import '@/styles/sunday-task-indicator.css'
 import { runtimeStepStatusLabel as statusLabel } from '@/helpers/runtimeStepStatus.ts'
 import { t } from '@/i18n/index.ts'
@@ -58,8 +58,13 @@ withDefaults(defineProps<{
   color: color-mix(in srgb, var(--text) 72%, transparent);
 }
 
-.right-sidebar-checklist__step.is-running { color: var(--text); }
+.right-sidebar-checklist__step.is-running { color: color-mix(in srgb, var(--green) 78%, var(--text) 22%); }
 .right-sidebar-checklist__step.is-failed { color: color-mix(in srgb, var(--red) 78%, var(--text) 22%); }
+
+.right-sidebar-checklist__step.is-failed .right-sidebar-checklist__indicator {
+  border-color: var(--red);
+  color: var(--red);
+}
 
 .right-sidebar-checklist__step-body {
   display: grid;
@@ -92,7 +97,7 @@ withDefaults(defineProps<{
 .right-sidebar-checklist__deliverables li::before {
   content: '•';
   margin-right: var(--space-1);
-  color: color-mix(in srgb, var(--text) 56%, transparent);
+  color: color-mix(in srgb, var(--green) 72%, var(--text) 28%);
 }
 
 .right-sidebar-checklist__step-status {
@@ -102,7 +107,7 @@ withDefaults(defineProps<{
   white-space: nowrap;
 }
 .right-sidebar-checklist__step.is-running .right-sidebar-checklist__step-status {
-  color: var(--text);
+  color: color-mix(in srgb, var(--green) 76%, var(--text) 24%);
 }
 .right-sidebar-checklist__step.is-failed .right-sidebar-checklist__step-status {
   color: color-mix(in srgb, var(--red) 76%, var(--text) 24%);

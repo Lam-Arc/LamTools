@@ -1,7 +1,8 @@
 /**
  * 全局浮层登记：让原生子 webview 无条件让位（V2-B 起是**唯一登记口**）。
  *
- * 说明：
+ * user:“让位改为单一登记口：任何浮层（菜单/模态/右栏/浮窗/灯箱）打开时必须 openOverlay()，
+ * 由工作区统一计数；未登记不算数”+
  * (WebView2 子 webview 永远画在 DOM 之上，z-index 无用。只要登记数 > 0，网页就先藏起来；
  *  嵌套计数保证「两层浮层叠着时，关掉一层仍藏着网页」。)
  *
@@ -43,7 +44,7 @@ export function closeOverlay(release: (() => void) | null | undefined): void {
 /**
  * 浮层深度。
  *
- * 说明：(V2-B 契约要求可调用；同时保留 `.value` 读法给既有组件
+ * user:“overlayDepth(): number”+(V2-B 契约要求可调用；同时保留 `.value` 读法给既有组件
  * ——`CoreSplitBrowser.vue` 现在读 `overlayDepth.value`，V2-C 统一改成函数调用后再删。
  * 用 `defineProperty` 而不是 `Object.assign`：`assign` 会把 getter 求值一次、冻成常量。)
  */

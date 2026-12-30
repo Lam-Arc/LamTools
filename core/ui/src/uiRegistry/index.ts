@@ -4,7 +4,7 @@ import type { UiRegistryEntry } from './types.ts'
 /**
  * 注册表查询入口。
  *
- * 说明：
+ * user:“新增核心功能：主题设置 → 可视化界面编辑器”+
  * (编辑器与运行端都从这里取元素清单，不各自维护一份。)
  */
 export type { UiEditableProperty, UiProtectionLevel, UiRegistryEntry } from './types.ts'

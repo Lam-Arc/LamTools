@@ -1,7 +1,7 @@
 <template>
   <div class="core-session-title-editor" :class="{ 'is-editing': editing }">
     <h1>
-      <!-- 说明：
+      <!-- user:“会话标题需要先点击进入编辑才是正常文本”+
            (显示态是不可选中的标题文本，点一下才切成输入框；Esc 退回显示态)。 -->
       <input
         v-if="editing"
@@ -50,7 +50,7 @@ watch(() => props.title, (title) => {
   if (!editing.value && !saving.value) draft.value = title
 })
 
-// 说明：
+// user:“会话标题需要先点击进入编辑才是正常文本”+
 // (显示态只是文本，点击后才挂上输入框；进入编辑后光标落在末尾，正文仍可正常选择)。
 function startEditing(): void {
   editing.value = true
@@ -134,7 +134,7 @@ function cancel() {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: text;
-  /* 说明：(显示态不参与文本选择)。 */
+  /* user:“上方的所有标题文字无法被左键拖动选中”+(显示态不参与文本选择)。 */
   user-select: none;
 }
 
@@ -146,6 +146,7 @@ function cancel() {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .core-session-title-input {

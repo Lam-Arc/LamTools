@@ -1,7 +1,9 @@
 /**
  * dev-only 命中测试诊断：**点击到底落在谁身上**。
  *
- * 说明：
+ * user:“加一条 dev-only 的命中测试诊断——在标题栏最大/最小按钮中心、页眉「更多」按钮中心各取坐标，
+ * 用 document.elementFromPoint(x, y) 打一条 [hit-test] 日志（含命中的元素类名与层级路径），
+ * 并支持用一个临时键盘快捷键触发一次（仅 dev）”+
  * (原生 webview 已经被 Rust 侧证明不重叠，那就只能是 DOM 里某层把点击吃掉了。
  *  这条诊断不做任何推断：它只回答“这个坐标上最上层的元素是谁、它的 pointer-events / z-index 是多少”。
  *  快捷键：Ctrl+Alt+Shift+H，只在开发版接线。)
@@ -12,7 +14,7 @@ export interface HitProbe { name: string; selector: string }
 /**
  * 要验的四个点：窗口三键 + 页眉「更多」。
  *
- * 说明：
+ * user:“把 name:"titlebar-min" | "titlebar-max" | "titlebar-close" 那几行的 owner、hitSelf、point、path 原样贴出来”+
  * (第一版探针用 `nth-last-of-type` 选 `.titlebar-right button`，实测命中的是 `.titlebar-sidebar-controls`
  *  里的置顶按钮（`button.pin-btn`）——同父同类型计数会跨进别的容器，选错人。窗口三键的真实结构是
  *  `div.window-controls > button.ctrl-btn`，这里按 `:nth-of-type` 精确锁定，顺序与 TitleBar 模板一致)。
@@ -129,7 +131,7 @@ export interface HitTestReporter {
 }
 
 /**
- * 说明：
+ * user:“日志只打一次关键行 + 变化时才打…按 name + owner + hitSelf 做指纹，变化才打；每次带一个自增 seq”+
  * (dev 里布局一抖就会连着命中同一批元素，重复行没有信息量，还会把真正的变化淹掉)。
  */
 export function createHitTestReporter(options: {
@@ -163,7 +165,8 @@ export interface AutoHitTest {
 }
 
 /**
- * 说明：
+ * user:“自动触发点（都加 200ms 去抖）：挂载后 1 秒；分屏开/合、主内容切换、聚焦全屏/浮窗切换之后；
+ * 窗口 resize 结束；以及用户点「更多」但菜单没有打开时”+
  * (dev 跑起来不需要用户操作就能看到四条探针；之后只在结果变化时补一条)。
  */
 export function createAutoHitTest(options: {
@@ -201,7 +204,7 @@ export function createAutoHitTest(options: {
 }
 
 /**
- * 说明：
+ * user:“用户点「更多」但菜单没有打开时（这是最关键的失败现场）”+
  * (如果点击被别人吃掉，`toggleMoreMenu` 根本不会执行，任何组件内的自检都无从触发；
  *  所以这里在 pointerdown 捕获阶段比对坐标：落点在这枚按钮的矩形内、但事件目标不是它 →
  *  就是有人压在按钮上，当场把 elementFromPoint 的 owner 与层级路径抓下来)。

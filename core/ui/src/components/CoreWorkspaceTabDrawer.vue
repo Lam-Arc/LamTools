@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import SundayStatus from '@/components/SundayStatus.vue'
 /**
- * 说明：
+ * user:“agent 界面下分屏键替换后标签抽屉 / 无需搜索，标签页抽屉需要你自行设计实现 / 替换掉右上角的分屏键”+
  * (替换右上角原分屏键为统一工作区标签页抽屉：汇总分屏区标签、浮层与已收起窗口，支持一键切换、浮起/固定/恢复/关闭与新建网页)。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Columns2, FileText, Globe, Layers, PanelRightOpen, PictureInPicture2, Plus, RotateCcw, X } from 'lucide-vue-next'
+import { Columns2, FileText, Globe, Layers, PanelRightOpen, PictureInPicture2, Plus, RotateCcw, X  } from 'lucide-vue-next'
 import { t } from '@/i18n'
 import { openOverlay } from '@/split/browserOverlays'
 import type { SplitTab } from '@/workspace/types'
@@ -111,7 +111,7 @@ function closeItem(item: DrawerItem) {
     return
   }
   if (item.location === 'parked') {
-    // 说明：(删除收起的内容也经过关闭保护并清理存档)。
+    // user:“快速精准高效的解决”+(删除收起的内容也经过关闭保护并清理存档)。
     props.controller.closeTab('parked', item.tab)
     return
   }
@@ -318,7 +318,8 @@ onBeforeUnmount(() => {
   padding: var(--space-2);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
-  /* 说明：(抽屉表面盖住其下的活网页，文字与操作保持清晰)。 */
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  /* user:“层级应为红>绿>黄”+(抽屉表面盖住其下的活网页，文字与操作保持清晰)。 */
   background: var(--theme-main-solid, var(--theme-main-background));
   color: var(--theme-main-text);
   box-shadow: var(--shadow-md);
@@ -357,6 +358,7 @@ onBeforeUnmount(() => {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover, 8%), transparent);
   color: var(--theme-main-text);
   font: inherit;
@@ -381,6 +383,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: var(--space-1);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 2px var(--space-1);
 }
 
@@ -426,6 +429,7 @@ onBeforeUnmount(() => {
   font-size: 10px;
   padding: 0 5px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover, 8%), transparent);
   color: color-mix(in srgb, var(--theme-main-text) 70%, transparent);
 }
@@ -446,6 +450,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   cursor: pointer;
@@ -477,6 +482,7 @@ onBeforeUnmount(() => {
   height: 26px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 78%, transparent);
   font: inherit;

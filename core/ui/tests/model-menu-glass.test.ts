@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// 说明：(模型菜单承载玻璃，分组切换按钮留在实色操作层)。
+// user:“避免零散 UI 样式”+(模型菜单承载玻璃，分组切换按钮留在实色操作层)。
 const packageRoot = resolve(import.meta.dirname, '..')
 const source = (relativePath: string): string => readFileSync(resolve(packageRoot, relativePath), 'utf8')
 

@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import LibraryNotesView from '../src/components/LibraryNotesView.vue'
 
 const directoryKey = 'sunday.library.notes-directory'
-const demoRoot = 'D:/Example/.lam/Wiki 示例笔记'
+const demoRoot = 'E:/LamTools/.lam/Wiki 示例笔记'
 
 afterEach(() => {
   vi.unstubAllEnvs()

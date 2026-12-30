@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(展示工作流运行详情的状态与展开行为)。
+// user:“直接渲染项目真实组件…交互测试、参数调整、变体对比”+(展示工作流运行详情的状态与展开行为)。
 describe('workflow runtime gallery', () => {
   it('changes runtime states and expands the real runtime dock', async () => {
     const wrapper = mount(Gallery)

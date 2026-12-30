@@ -1,4 +1,4 @@
-// 说明：
+// user:“分屏系统重做…布局只描述区域，不描述内容；一个 Surface 同一时刻只有一个 Placement”+
 // (V2 引擎最底层：只有纯数据与纯函数。内容实例放 surfaces 注册表，位置只有三种——区域 / 浮层 / 聚焦，
 //  布局树只描述“区域怎么切”，绝不承载内容状态；任何变更后由 normalizeWorkspace 收拾不变量)。
 
@@ -15,7 +15,7 @@ export interface SurfaceRef {
   title: string
   resource?: string
   zoom?: number
-  /** 说明：(存档保留标签类型和所属范围，布局仍只计算位置)。 */
+  /** user:“快速精准高效的解决”+(存档保留标签类型和所属范围，布局仍只计算位置)。 */
   fileView?: 'page' | 'editor' | 'files'
   root?: string
   projectId?: string
@@ -38,7 +38,7 @@ export type SplitNode =
   | { kind: 'leaf'; area: Area }
   | { kind: 'split'; direction: 'row' | 'column'; ratio: number; a: SplitNode; b: SplitNode }
 
-// 说明：(z 序 = 数组顺序，末尾最上)。
+// user:“浮层独立矩形 + z 序；每层独立的「自由让位」开关（默认关）”+(z 序 = 数组顺序，末尾最上)。
 export interface FloatBox { id: SurfaceId; rect: Rect; yieldEnabled: boolean }
 
 export interface WorkspaceModel {
@@ -47,7 +47,7 @@ export interface WorkspaceModel {
   tree: SplitNode
   floats: FloatBox[]
   floatFocus: SurfaceId | null
-  // 说明：
+  // user:“解除固定时优先恢复该内容上一次合理的浮层尺寸；位置与当前区域保持视觉联系”+
   // (只记最近一次“真的浮动过”的矩形：pin 之后记录保留，unpin 优先按它恢复；纯 z 序/焦点操作不覆写)。
   lastFloatRect: Record<SurfaceId, Rect>
   prefs: { compact: boolean; layout?: WorkspaceLayout }
@@ -57,7 +57,7 @@ export type WorkspaceLayout = 'agent' | 'browser'
 
 export const WORKSPACE_VERSION = 4 as const
 
-/** 说明：(各类内容共用顶部标签，Agent 主区沿用左侧栏)。 */
+/** user:“目前库和file处于分屏时没有关闭键”+(各类内容共用顶部标签，Agent 主区沿用左侧栏)。 */
 export function axisForKind(kind: SurfaceKind): AreaAxis {
   return kind === 'agent' ? 'vertical' : 'horizontal'
 }
@@ -71,7 +71,7 @@ export function cloneModel(model: WorkspaceModel): WorkspaceModel {
 }
 
 /**
- * 说明：
+ * user:“主工作区始终存在，是视觉中心”+
  * (新建工作区就是“一块主区 + 一份内容”；没有浮层、没有折叠、没有聚焦，
  *  预设置全部取默认值，保证第一次 compute 的结果是确定且铺满的)。
  */
@@ -163,7 +163,7 @@ function sanitizeSurface(value: unknown): SurfaceRef | null {
 }
 
 /**
- * 说明：
+ * user:“一个 Surface 同一时刻只有一个 Placement；任何变更后跑一次 normalize（去重、收拢空区）”+
  * (这里只做结构收拾，不夹浮层几何——几何由 compute 按视口收紧，模型保留用户摆过的原值。
 //  空区口径：因“内容被去重/失效”而空掉的区域收拢；本来就空着的区域保留（新建分屏要能留一块空位）。
 //  另外保证恰好一个 main 区域、active 一定在 tabs 里、axis 跟着主内容类型走)。
@@ -207,7 +207,7 @@ export function normalizeWorkspace(model: WorkspaceModel): WorkspaceModel {
     tree = { kind: 'leaf', area: { id: 'main', tabs: [], active: null, role: 'main', axis: 'vertical' } }
   }
 
-  // 说明：(所有辅助分屏都沿顶部排列标签，打开子代理时保留标签和分屏操作)。
+  // user:“调查 UI/布局”+(所有辅助分屏都沿顶部排列标签，打开子代理时保留标签和分屏操作)。
   const areas = areasOf({ ...model, tree })
   const main = areas.find(area => area.role === 'main') ?? areas[0]
   for (const area of areas) {
@@ -224,7 +224,7 @@ export function normalizeWorkspace(model: WorkspaceModel): WorkspaceModel {
     floats.push({ id: box.id, rect: sanitizeRect(box.rect, DEFAULT_FLOAT_RECT), yieldEnabled: box.yieldEnabled === true })
   }
 
-  // 说明：(记录按注册表保留，与“当前是否浮动”无关；
+  // user:“解除固定优先恢复该内容上一次合理的浮层尺寸”+(记录按注册表保留，与“当前是否浮动”无关；
   //  正在浮动的矩形就是最新一次，顺手同步，避免历史/手工构造的模型里出现两份不一致)。
   const lastFloatRect: Record<SurfaceId, Rect> = {}
   for (const [id, value] of Object.entries(model.lastFloatRect ?? {})) {

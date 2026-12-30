@@ -901,7 +901,12 @@ def read_elf_abi(stream, abi: str, filename: str) -> None:
         raise ValueError(f"{filename} is not an ELF library for {abi}")
 
 
-def validate_runtime_manifest(manifest, abi: str, core_version: str, core_identity: str):
+def checkout_runtime_requirements_identity() -> str:
+    path = APP_DIR.parent / "android-runtime/tools/requirements.txt"
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def validate_runtime_manifest(manifest, abi: str, core_version: str, core_identity: str, requirements_identity: str):
     if not isinstance(manifest, dict):
         raise ValueError("runtime manifest must be a JSON object")
     if manifest.get("abi") != abi:
@@ -910,6 +915,8 @@ def validate_runtime_manifest(manifest, abi: str, core_version: str, core_identi
         raise ValueError(f"runtime Core version does not match this checkout ({core_version})")
     if manifest.get("coreSourceSha256") != core_identity:
         raise ValueError("runtime Core source differs from this checkout (or has no source fingerprint)")
+    if manifest.get("runtimeRequirementsSha256") != requirements_identity:
+        raise ValueError("runtime requirements differ from this checkout (or have no fingerprint)")
     name = f"rootfs-{abi}.targz"
     if manifest.get("rootfs") != name:
         raise ValueError(f"runtime manifest does not identify {name}")
@@ -950,7 +957,10 @@ def check_runtime_matches_core(env: dict[str, str], target: str) -> int:
         abi = runtime_abi(target, env)
         assets = runtime_assets_dir(target, env)
         manifest = json.loads((assets / "runtime/manifest.json").read_text(encoding="utf-8"))
-        name, size, _ = validate_runtime_manifest(manifest, abi, checkout_core_version(), checkout_core_identity())
+        name, size, _ = validate_runtime_manifest(
+            manifest, abi, checkout_core_version(), checkout_core_identity(),
+            checkout_runtime_requirements_identity()
+        )
         if (assets / "runtime" / name).stat().st_size != size:
             raise ValueError(f"{name} length does not match its manifest")
         for library in RUNTIME_JNI:
@@ -1175,7 +1185,8 @@ def verify(apk: Path, *, target: str | None = None, expected: dict[str, str] | N
             if abi not in ABI_DIR or attestation.get("abi") != abi:
                 raise ValueError("the APK runtime ABI does not match its build identity and target")
             name, size, digest = validate_runtime_manifest(
-                manifest, abi, checkout_core_version(), checkout_core_identity()
+                manifest, abi, checkout_core_version(), checkout_core_identity(),
+                checkout_runtime_requirements_identity()
             )
             rootfs = f"assets/runtime/{name}"
             if sorted(item for item in names if item.startswith("assets/runtime/rootfs-")) != [rootfs]:

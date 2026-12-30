@@ -11,7 +11,7 @@ import {
   type WorkspaceModel,
 } from '../src/workspace/model'
 
-// 说明：(模型层只钉结构不变量)。
+// user:“布局只描述区域，不描述内容；一个 Surface 只有一个 Placement”+(模型层只钉结构不变量)。
 
 const refs: SurfaceRef[] = [
   { id: 'agent', kind: 'agent', title: 'Agent' },

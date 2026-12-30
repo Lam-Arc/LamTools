@@ -1,4 +1,5 @@
-"""说明：(提问的数据模型在这里一次定清：题目身份、类型、必答性、选项与输入提示都在进入
+"""user:“Question 是纯提问工具，只负责向用户提出问题，不负责等待、收集或返回答案”
++(提问的数据模型在这里一次定清：题目身份、类型、必答性、选项与输入提示都在进入
 界面之前规范化；非法载荷直接拒绝，而不是让界面去猜。)
 
 The question tool used to accept a flat ``question``/``options``/``multiSelect``
@@ -132,7 +133,7 @@ def _question(raw: dict[str, Any], index: int) -> dict[str, Any]:
     if raw_type == "text":
         options = []
     elif not options:
-        # 说明：(没有可选项就不能展示选择控件。)
+        # user:“选项不存在时自动退化为纯文本交互”+(没有可选项就不能展示选择控件。)
         raw_type = "text"
     required = raw.get("required", True)
     # A strict tool schema advertises every property, so "not supplied" arrives

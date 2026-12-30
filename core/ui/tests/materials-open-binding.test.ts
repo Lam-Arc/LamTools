@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import MaterialsView from '../src/components/MaterialsView.vue'
 
 /**
- * 说明：
+ * user:“点产物，出现分屏是直接把 agent 区给占了”+
  * (资料库把“打开文件”交给宿主收口：整版页面下先收起自己，再让分屏出现在右边)。
  */
 describe('MaterialsView open binding', () => {

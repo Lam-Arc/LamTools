@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(文件树键盘浏览与打开只操作展厅示例)。
+// user:“直接渲染项目真实组件…交互测试”+(文件树键盘浏览与打开只操作展厅示例)。
 describe('split file tree gallery', () => {
   it('navigates folders and files by keyboard', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

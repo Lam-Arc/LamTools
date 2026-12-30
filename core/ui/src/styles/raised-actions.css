@@ -61,9 +61,9 @@
 .settings-root .model-catalog-view-toggle:not([inert] *):has(> button:enabled) {
   --text: var(--theme-main-text);
 }
-.mobile-settings-detail > button { border-radius: 50%; }
+.mobile-settings-detail > button { border-radius: 50%; corner-shape: round; }
 .library-local-files .lf-nav,
-.library-local-files .lf-actions { border-radius: var(--radius-sm); }
+.library-local-files .lf-actions { border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 /* Only compact, actionable strips get the action surface. Section headings and empty
    collections stay on the page, outside the rail's button groups. */
 .library-home .library-sections.sunday-action-group {
@@ -75,11 +75,13 @@
   padding: var(--space-1);
   border: 0;
   border-radius: calc(var(--radius-sm) + var(--space-1));
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .library-sections.sunday-action-group > button { flex: none; white-space: nowrap; }
 .library-local-files .lf-chips.sunday-action-group {
   padding: 2px;
   border-radius: 14px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .library-local-files .lf-rail-options {
   display: grid;
@@ -87,6 +89,7 @@
   gap: 2px;
   padding: 3px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .library-local-files .lf-rail-options:not(:has(> button)) { display: none; }
 .library-local-files .lf-rail-heading > .sunday-action { color: var(--theme-main-text); opacity: 1; }

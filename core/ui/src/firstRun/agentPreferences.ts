@@ -15,7 +15,7 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }
 
-// 说明：(语言独立保存，第二步只读写代理的其余全局设置。)
+// user:“语言配置应该在真·首屏”+(语言独立保存，第二步只读写代理的其余全局设置。)
 export async function loadAgentPreferences(rpc: PreferenceRpc): Promise<FirstRunAgentPreferences> {
   const [runtime, memory, agents] = await Promise.all([
     rpc('settings.get', { namespace: runtimeNamespace }),
@@ -25,7 +25,7 @@ export async function loadAgentPreferences(rpc: PreferenceRpc): Promise<FirstRun
   const runtimeSettings = record(runtime.value)
   const instructions = record(agents.agents_md).content
   return {
-    permissionPreset: normalizeCorePermissionPreset(runtimeSettings.permission_preset, runtimeSettings.approval_policy === 'auto_approve' ? 'auto' : 'ask'),
+    permissionPreset: normalizeCorePermissionPreset(runtimeSettings.permission_preset, runtimeSettings.approval_policy === 'require' ? 'ask' : 'auto'),
     instructions: typeof instructions === 'string' ? instructions : '',
     memoryEnabled: record(memory.value).enabled !== false,
   }
@@ -36,7 +36,7 @@ export async function saveAgentPreferences(
   next: FirstRunAgentPreferences,
   saved: FirstRunAgentPreferences,
 ): Promise<void> {
-  // 说明：(逐项记录已保存值，后续某项失败时可从实际保存状态重试。)
+  // user:“偏好”+(逐项记录已保存值，后续某项失败时可从实际保存状态重试。)
   if (next.permissionPreset !== saved.permissionPreset) {
     await rpc('settings.update', { namespace: runtimeNamespace, value: { permission_preset: next.permissionPreset } })
     saved.permissionPreset = next.permissionPreset

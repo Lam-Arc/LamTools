@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shlex
+import os
 import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -193,7 +194,7 @@ class CommandToolHandlers:
         handled by the caller's command policy before this method executes.
         """
         args = call.arguments if isinstance(call.arguments, dict) else {}
-        # 说明：(命令使用送审前固定的cwd，只影响这次启动，不修改项目根或已有进程)。
+        # user:“继续”+(命令使用送审前固定的cwd，只影响这次启动，不修改项目根或已有进程)。
         work_root = self._work_root
         if args.get("cwd") is not None:
             from lamtools_core.plugin_system.working_directory import directory_exists, WorkingDirectoryError
@@ -218,7 +219,7 @@ class CommandToolHandlers:
                 call_id=call.id, name=call.name,
                 status="failed", error="Missing or invalid 'command' argument",
             )
-        # 说明：(已走普通 command 审批；参数直接解析，不经过 shell 展开)。
+        # user:“把 MCP 从 toolbox 里面拿出去，通过 command 运行”+(已走普通 command 审批；参数直接解析，不经过 shell 展开)。
         if self._mcp_service is not None:
             try:
                 parsed = self._mcp_service.check_command(command)
@@ -286,7 +287,10 @@ class CommandToolHandlers:
             # must not leak into a spawned command.  WSL is the one exception:
             # prepare_environment already applied (and path-translated) them,
             # and keeps ``None`` as "inherit" when nothing is configured.
-            prepared_env = command_shell.prepare_environment()
+            # WSLENV otherwise drops the non-secret manifest path. Do not
+            # relay the key; invoke the host PowerShell when using its API.
+            manifest_names = ("SUNDAY_API_MANIFEST",) if os.environ.get("SUNDAY_API_MANIFEST") else ()
+            prepared_env = command_shell.prepare_environment(forward_names=manifest_names)
             subprocess_env = (
                 prepared_env
                 if command_shell.kind == "wsl"

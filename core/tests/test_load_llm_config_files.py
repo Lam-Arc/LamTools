@@ -287,3 +287,51 @@ def test_unified_config_dir_overrides_legacy_models(isolated_config_root: Path, 
     assert models["shadowed"]["display_name"] == "New Version"
     assert models["shadowed"]["capability"] == "multimodal"
     assert load_llm_config(model_ref="shadowed").provider_name == "New Provider"
+
+@pytest.mark.parametrize("replacement_name", ["Same display", "original-id"])
+def test_explicit_provider_identity_never_rebinds_to_replacement(isolated_config_root, replacement_name):
+    from lamtools_core.config.model_selection import model_is_usable
+    from lamtools_core.config.model_store import ModelStore
+    from lamtools_core.direct.service import DirectCallService
+
+    _write_provider(isolated_config_root, "replacement-id", replacement_name,
+                    api_key="replacement-test-key", base_url="https://replacement.invalid", api_type="anthropic")
+    _write_model(isolated_config_root, "saved-model", provider="Same display", provider_id="original-id",
+                 display_name="Saved", context_window=128000, max_output_tokens=4096,
+                 temperature=0.2, thinking_supported=False, thinking_budget=0)
+    model = ModelStore().get_sync("saved-model")
+    assert not model_is_usable(model)
+    with pytest.raises(ValueError, match="provider not found"):
+        load_llm_config(model_ref="saved-model")
+    row = next(row for row in list_llm_model_configs() if row["model_id"] == "saved-model")
+    assert row["provider_api_type"] != "anthropic"
+    direct = DirectCallService(data_dir=isolated_config_root / "direct-test")
+    row = next(row for row in direct.catalog()["models"] if row["model_id"] == "saved-model")
+    assert not row["has_api_key"]
+
+
+def test_provider_id_has_priority_over_a_different_provider_display_name(isolated_config_root):
+    _write_provider(isolated_config_root, "original-id", "A original",
+                    api_key="original-test-key", base_url="https://original.invalid")
+    _write_provider(isolated_config_root, "replacement-id", "original-id",
+                    api_key="replacement-test-key", base_url="https://replacement.invalid", api_type="anthropic")
+    _write_model(isolated_config_root, "saved-model", provider="A original", provider_id="original-id",
+                 display_name="Saved", context_window=128000, max_output_tokens=4096,
+                 temperature=0.2, thinking_supported=False, thinking_budget=0)
+    assert load_llm_config(model_ref="saved-model").base_url == "https://original.invalid"
+    row = next(row for row in list_llm_model_configs() if row["model_id"] == "saved-model")
+    assert row["provider_api_type"] == "openai"
+    assert row["provider_name"] == "A original"
+
+
+def test_legacy_provider_name_must_be_unambiguous(isolated_config_root):
+    _write_provider(isolated_config_root, "a-id", "Shared",
+                    api_key="a-test-key", base_url="https://a.invalid")
+    _write_model(isolated_config_root, "legacy-model", provider="Shared",
+                 display_name="Legacy", context_window=128000, max_output_tokens=4096,
+                 temperature=0.2, thinking_supported=False, thinking_budget=0)
+    assert load_llm_config(model_ref="legacy-model").base_url == "https://a.invalid"
+    _write_provider(isolated_config_root, "b-id", "shared",
+                    api_key="b-test-key", base_url="https://b.invalid")
+    with pytest.raises(ValueError, match="provider not found"):
+        load_llm_config(model_ref="legacy-model")

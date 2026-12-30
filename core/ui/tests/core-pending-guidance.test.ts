@@ -80,7 +80,7 @@ function createFixture(initial = snapshot()) {
 }
 
 describe('useCorePendingGuidance', () => {
-  // 说明：(排队还在等待时切换会话，失败回执只能恢复到引导原会话)。
+  // user:“全做”+(排队还在等待时切换会话，失败回执只能恢复到引导原会话)。
   it('restores failed guidance to the owning draft after a session switch', async () => {
     let fail!: (error: Error) => void
     const attempt = new Promise<void>((_resolve, reject) => { fail = reject })

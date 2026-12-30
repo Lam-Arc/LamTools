@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：
+  <!-- user:“wiki中的UI并没有良好的表现层级关系，建议以左侧以窄栏显示文件层级”+
        左窄栏放 README 的两级目录，正文居中，目录与进度悬浮在右侧。 -->
   <div class="wiki-view library-surface full-area-view" :class="{ 'wiki-view--with-toc': tocItems.length }" data-wiki-view>
     <div v-if="railOpen" class="wiki-scrim" data-wiki-scrim @click="railOpen = false" />
@@ -61,7 +61,7 @@
             </li>
           </ul>
         </section>
-        <!-- 说明：(失败和重试集中在正文区，左栏只说明筛选结果)。 -->
+        <!-- user:“桌面端的通用 UI 也公式化过一遍”+(失败和重试集中在正文区，左栏只说明筛选结果)。 -->
         <p v-if="!visibleGroups.length && listLoaded && !navError" class="wiki-rail-empty"><SundayStatus kind="empty">{{ railEmptyText }}</SundayStatus></p>
       </nav>
     </aside>
@@ -109,7 +109,7 @@
       <div ref="scrollEl" class="wiki-scroll" data-wiki-scroll @scroll.passive="onScroll">
         <article ref="articleEl" class="wiki-article" data-wiki-article @click.capture="onArticleClick">
           <MarkdownRenderer v-if="content" :content="content" :file-references="false" />
-          <!-- 说明：(读取失败与“没有文档”分开说：
+          <!-- user:“去找四个库中用户体验最差的点，处理掉”+(读取失败与“没有文档”分开说：
                失败给重试，空文档说明它随安装包分发，不再是一句没有出口的提示)。 -->
           <div v-else-if="navError" class="wiki-recover" data-wiki-error>
             <p class="wiki-error"><SundayStatus kind="error">{{ navError }}</SundayStatus></p>
@@ -162,7 +162,7 @@
 <script setup lang="ts">
 import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, BookOpen, ChevronRight, PanelLeft } from 'lucide-vue-next'
+import { ArrowLeft, BookOpen, ChevronRight, PanelLeft  } from 'lucide-vue-next'
 
 import { t } from '@/i18n/index.ts'
 import MarkdownRenderer from './MarkdownRenderer.vue'
@@ -181,7 +181,7 @@ import {
 /**
  * Wiki 阅读界面：左栏层级、中间正文、右侧悬浮目录与进度。
  *
- * 说明：文内的 .md 链接与 #小节
+ * user:“wiki中的各类链接点击后无法跳转与返回”+文内的 .md 链接与 #小节
  * 锚点都在本界面内解析：链接跳文章、锚点滚到小节、返回键按访问栈回退；
  * 指向仓库源码的链接不是 wiki 内容，拦下导航但不整页跳走。
  */

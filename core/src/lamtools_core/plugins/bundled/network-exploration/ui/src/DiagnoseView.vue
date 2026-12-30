@@ -1,6 +1,6 @@
 <script setup>
-// 说明：(一个动作、一条结论、下面才是逐层证据)。
-// 说明：(整机检查是唯一的主按钮；网站检查是第二件事，结果先给结论，证据要时才展开)。
+// user:“提供一个普通用户可以理解的「检查网络」按钮”+(一个动作、一条结论、下面才是逐层证据)。
+// user:“当把界面上的所有文字都去掉的时候，用户想干某些事，还能不能够猜到、知道应该怎么做”+(整机检查是唯一的主按钮；网站检查是第二件事，结果先给结论，证据要时才展开)。
 import { computed, ref, watch } from "vue";
 import { Activity, Check, X, ChevronRight, Search } from "lucide-vue-next";
 import { dateLabel } from "./session.mjs";
@@ -73,7 +73,7 @@ const history = computed(() => [...(props.session.state?.reports || [])].reverse
         <h2><Activity :size="16" :stroke-width="1.9" />检查这台电脑的网络</h2>
         <p class="nx2-note">本机、网关、域名解析、外网、代理五层一次看完，不用先想一个网址。</p>
       </div>
-      <button class="nx2-btn nx2-btn--primary nx2-btn--lg" data-network-check :disabled="networkBusy" @click="checkNetwork">
+      <button class="btn en-action btn--primary en-action--large" data-network-check :disabled="networkBusy" @click="checkNetwork">
         <Activity :size="15" />{{ networkBusy ? "检查中…" : "检查网络" }}
       </button>
     </section>
@@ -98,7 +98,7 @@ const history = computed(() => [...(props.session.state?.reports || [])].reverse
       <header class="nx2-group-head"><h2>检查某个网站</h2></header>
       <form class="nx2-composer nx2-composer--inline" data-diagnose-form @submit.prevent="diagnose">
         <input v-model="target" name="target" class="nx2-input nx2-input--lg" placeholder="例如 github.com" required aria-label="检测网站" />
-        <button class="nx2-btn" :disabled="Boolean(session.busy)"><Search :size="13" />{{ session.busy === "diagnose" ? "检查中…" : "开始检测" }}</button>
+        <button class="btn en-action btn--secondary" :disabled="Boolean(session.busy)"><Search :size="13" />{{ session.busy === "diagnose" ? "检查中…" : "开始检测" }}</button>
       </form>
       <div class="nx2-radio-row">
         <label><input v-model="kind" type="radio" value="basic" />快速检查</label>

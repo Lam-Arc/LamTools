@@ -21,7 +21,7 @@ vi.mock('@/helpers/openUrl', () => ({ openExternalUrl: vi.fn() }))
 
 afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks() })
 
-// 说明：
+// user:“浏览器地址栏里显示出 [object Object] 文本（不是输入的网址）”+
 // (地址栏只允许显示字符串：标签上带着对象时显示空串，状态推送带对象时保留上一次有效地址。
 //  这两条是 [object Object] 唯一的来源 —— `String(对象)`，所以断言里直接禁止这串文本出现在输入框。
 //  真实设备上的复现路径也在这里：串起「挂载 → 收到状态事件 → 看输入框 value」。)
@@ -89,7 +89,7 @@ describe('浏览器地址栏只显示字符串', () => {
   })
 })
 
-// 说明：(两条都要能证明：手打的字不会被状态推送抹掉；
+// user:“输入没有真正进到输入框”+(两条都要能证明：手打的字不会被状态推送抹掉；
 //  按 Enter 之后地址会写回标签记录，而不是只留在输入框里)。
 describe('地址栏输入链路', () => {
   it('does not let a state push overwrite what is being typed', async () => {

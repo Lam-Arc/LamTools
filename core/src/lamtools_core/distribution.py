@@ -3,10 +3,9 @@
 Two things make a 90 MB installer fast on a slow link, and both live here:
 
 * **The local EasyNet route.**  When the bundled network plugin runs, it hands
-  this module a loopback HTTP proxy (the DoH accelerator, or the subscription
-  proxy behind it).  Every HTTPS distribution request prefers that route and
-  keeps a direct attempt as the fallback, so an update never depends on the
-  plugin being healthy.
+  the shared network policy the subscription and accelerator endpoints.
+  Explicit proxy choices never retry directly. Optional DoH acceleration can
+  fall back to direct when no proxy was selected.
 * **Several connections per file.**  Range-capable servers are fetched with
   ``connections`` parallel ranges; a server that ignores ranges simply falls
   back to one stream.  The digest is still computed over the assembled file, so
@@ -15,45 +14,25 @@ Two things make a 90 MB installer fast on a slow link, and both live here:
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
+import re
 import threading
 from contextlib import ExitStack, contextmanager
 from urllib.parse import urlsplit
 
 import httpx
 
-from .config.network import httpx_client_kwargs
+from .config.network import (
+    clear_local_route, easynet_routes, httpx_route_candidates, local_route, register_local_route,
+)
 
 #: Below this the extra round trips cost more than they save.
 PARALLEL_MIN_BYTES = 4 * 1024 * 1024
 #: Enough to saturate a link without opening a wall of tunnels.
 DEFAULT_CONNECTIONS = 4
 
-_lock = threading.Lock()
-#: (owner, kind, proxy) — ``kind`` is ``accelerator`` or ``proxy``.
-_local_route: tuple[object, str, str] | None = None
-
-
 class RangeUnsupported(Exception):
     """The server ignored a range request; the caller must stream sequentially."""
-
-
-def register_local_route(owner, proxy: str, *, kind: str = "accelerator") -> None:
-    # 说明：(本机加速与订阅代理都注册成宿主分发路由，只提供本机端口，不改系统代理、不替换下载地址和 TLS 身份)。
-    parsed = urlsplit(proxy)
-    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or not parsed.port:
-        raise ValueError("distribution route must be a loopback HTTP proxy")
-    global _local_route
-    with _lock:
-        _local_route = (owner, kind, proxy)
-
-
-def clear_local_route(owner) -> None:
-    global _local_route
-    with _lock:
-        if _local_route and _local_route[0] is owner:
-            _local_route = None
 
 
 def register_accelerator(owner, proxy: str) -> None:
@@ -64,35 +43,42 @@ def clear_accelerator(owner) -> None:
     clear_local_route(owner)
 
 
-def local_route():
-    """The registered ``(owner, kind, proxy)`` route, or ``None``."""
-    with _lock:
-        return _local_route
-
-
-def _is_loopback(host: str) -> bool:
-    if not host:
-        return False
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
-    try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
-    except ValueError:
-        return False
-
-
 def route_candidates(url: str) -> list[dict]:
-    """httpx kwargs to try in order: the local route first, then the plain route.
+    return httpx_route_candidates(url, accelerate=True)
 
-    A configured proxy in 设置 → 通用 stays authoritative — the user said where
-    their traffic goes.  Loopback targets never take a detour through it.
-    """
-    configured = httpx_client_kwargs(url)
-    host = (urlsplit(url).hostname or "").lower().rstrip(".")
-    route = local_route()
-    if route and not configured.get("proxy") and host and not _is_loopback(host):
-        return [{**configured, "proxy": route[2]}, configured]
-    return [configured]
+
+# user:“尤其是代理、加速和下载的关系”+(匿名资源每次请求重新检查线路，显式配置或例外规则绝不尝试其他出口)
+class _AssetTransport(httpx.AsyncBaseTransport):
+    """Use one connection pool per route for the lifetime of this download."""
+
+    def __init__(self):
+        self._pools = {}
+
+    async def handle_async_request(self, request):
+        if request.method not in {"GET", "HEAD"}:
+            raise ValueError("asset transport only supports anonymous reads")
+        routes = route_candidates(str(request.url))
+        for index, route in enumerate(routes):
+            key = (route.get("proxy"), route.get("verify"))
+            if key not in self._pools:
+                self._pools[key] = httpx.AsyncHTTPTransport(**route)
+            try:
+                return await self._pools[key].handle_async_request(request)
+            except httpx.TransportError:
+                if index + 1 == len(routes):
+                    raise
+
+    async def aclose(self):
+        for pool in self._pools.values():
+            await pool.aclose()
+        self._pools.clear()
+
+
+def asset_client(*, timeout):
+    return httpx.AsyncClient(
+        transport=_AssetTransport(), timeout=timeout, trust_env=False,
+        follow_redirects=False, headers={"Accept-Encoding": "identity"},
+    )
 
 
 def route_kind(route: dict) -> str:
@@ -100,34 +86,51 @@ def route_kind(route: dict) -> str:
     proxy = route.get("proxy")
     if not proxy:
         return "direct"
-    local = local_route()
-    if local and proxy == local[2]:
-        return local[1]
+    easy_proxy, accelerator = easynet_routes()
+    if proxy == easy_proxy:
+        return "proxy"
+    if proxy == accelerator:
+        return "accelerator"
     return "configured"
+
+
+def _distribution_url(url: str) -> None:
+    target = urlsplit(url)
+    if target.scheme != "https" and target.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("distribution requires HTTPS")
 
 
 @contextmanager
 def stream_get(url: str, *, timeout=30.0, headers=None, route=None):
-    # 说明：(共享加速与直连回退；下游仍对原始地址的内容执行摘要校验)。
-    if urlsplit(url).scheme != "https" and urlsplit(url).hostname not in {"localhost", "127.0.0.1", "::1"}:
-        raise ValueError("distribution requires HTTPS")
-    routes = [route] if route is not None else route_candidates(url)
-    for index, route in enumerate(routes):
-        stack = ExitStack()
-        try:
-            client = stack.enter_context(httpx.Client(timeout=timeout, follow_redirects=True, **route))
-            response = stack.enter_context(client.stream("GET", url, headers=headers or {}))
-            response.raise_for_status()
-        except (httpx.TransportError, httpx.HTTPStatusError):
-            stack.close()
-            if index + 1 == len(routes):
-                raise
-            continue
-        try:
-            yield response
-        finally:
-            stack.close()
-        return
+    # Select the initial attempt explicitly when a caller is tracking progress.
+    # Redirects get their own policy: an origin's route must not leak to a CDN
+    # host or swallow a target the user marked direct.
+    current_headers = headers
+    for hop in range(21):
+        _distribution_url(url)
+        routes = [route] if hop == 0 and route is not None else route_candidates(url)
+        with ExitStack() as stack:
+            for index, options in enumerate(routes):
+                try:
+                    with ExitStack() as attempt:
+                        client = attempt.enter_context(httpx.Client(
+                            timeout=timeout, follow_redirects=False, **options,
+                        ))
+                        response = attempt.enter_context(client.stream("GET", url, headers=current_headers))
+                        next_request = response.next_request if response.is_redirect else None
+                        if next_request is None:
+                            response.raise_for_status()
+                        stack.enter_context(attempt.pop_all())
+                        break
+                except (httpx.TransportError, httpx.HTTPStatusError):
+                    if index + 1 == len(routes):
+                        raise
+            if next_request is None:
+                yield response
+                return
+            url = str(next_request.url)
+            current_headers = next_request.headers
+    raise httpx.TooManyRedirects("too many distribution redirects")
 
 
 def get_json(url: str, *, timeout=10.0, headers=None):
@@ -162,9 +165,16 @@ def download_file(
     fallback_urls=(),
     connections=1,
     on_route=None,
+    resume_size=0,
 ):
-    # 说明：(完整传输失败才切换路由/备用 GitHub 入口，每次从零写入并独立校验，绝不拼接半包)。
+    # user:“自动通过网络拓展加速…自动优化网络”+(完整传输失败才切换路由/备用 GitHub 入口，每次从零写入并独立校验，绝不拼接半包)。
     attempts = [(address, route) for address in (url, *fallback_urls) for route in route_candidates(address)]
+    if resume_size:
+        if resume_size != max_bytes or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256):
+            raise ValueError("resumable downloads require a pinned size and digest")
+        return _download_resumable(attempts, target, expected_sha256.lower(), resume_size,
+                                   timeout=timeout, headers=headers, progress=progress,
+                                   cancel=cancel, on_route=on_route)
     try:
         for index, (address, route) in enumerate(attempts):
             if on_route:
@@ -180,7 +190,7 @@ def download_file(
                 continue
             if cancel:
                 cancel()
-            # 说明：(代理或 GitHub API 可能成功返回错误内容：丢弃后试下一条路径，所有路径都必须通过原校验值。)
+            # user:“用户说无法自动更新”+(代理或 GitHub API 可能成功返回错误内容：丢弃后试下一条路径，所有路径都必须通过原校验值。)
             if expected_sha256 and digest.lower() != expected_sha256.lower():
                 target.unlink(missing_ok=True)
                 if index + 1 < len(attempts):
@@ -191,6 +201,94 @@ def download_file(
         target.unlink(missing_ok=True)
         raise
     raise ValueError("no route attempted")
+
+
+def _download_resumable(attempts, target, expected, size, *, timeout, headers,
+                        progress, cancel, on_route):
+    # A single contiguous byte prefix can be retained and checked across routes,
+    # download attempts, and fresh processes; sparse parallel pieces cannot.
+    headers = {**(headers or {}), "Accept-Encoding": "identity"}
+    if not attempts:
+        raise ValueError("no route attempted")
+    routes = (*attempts, attempts[-1])
+    for index, (address, route) in enumerate(routes):
+        if cancel:
+            cancel()
+        if target.is_symlink() or not target.is_file():
+            raise ValueError("unsafe partial file")
+        offset = target.stat().st_size
+        if offset > size:
+            target.write_bytes(b"")
+            offset = 0
+        if on_route:
+            on_route(route_kind(route))
+        if progress:
+            progress(offset, size)
+        try:
+            if offset < size:
+                _resume_stream(address, target, route, offset, size, timeout, headers, progress, cancel)
+            if cancel:
+                cancel()
+            with target.open("rb") as source:
+                digest = hashlib.sha256()
+                while chunk := source.read(1 << 20):
+                    if cancel:
+                        cancel()
+                    digest.update(chunk)
+                actual = digest.hexdigest()
+            if target.stat().st_size != size or actual != expected:
+                # Do not keep, install, or append to a corrupted complete file.
+                target.write_bytes(b"")
+                error = ValueError(f"sha256 mismatch: expected {expected}, got {actual}")
+                if index + 1 < len(routes):
+                    continue
+                raise error
+            return {"bytes": size, "sha256": actual}
+        except httpx.HTTPStatusError as exc:
+            if offset and exc.response.status_code == 416:
+                target.write_bytes(b"")
+            error = exc
+        except RangeUnsupported as exc:
+            target.write_bytes(b"")
+            error = exc
+        except httpx.TransportError as exc:
+            # Keep only the contiguous prefix streamed under validated headers.
+            error = exc
+    raise error
+
+
+def _resume_stream(address, target, route, offset, size, timeout, headers, progress, cancel):
+    request_headers = {**headers, "Range": f"bytes={offset}-"} if offset else headers
+    with stream_get(address, timeout=timeout, headers=request_headers, route=route) as response:
+        if response.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+            raise RangeUnsupported("unexpected content encoding")
+        if response.status_code == 206 and offset:
+            content_range = response.headers.get("Content-Range", "")
+            if content_range.strip().lower() != f"bytes {offset}-{size - 1}/{size}":
+                raise RangeUnsupported("unexpected Content-Range")
+        elif response.status_code == 200 and "Content-Range" not in response.headers:
+            # Range ignored: replace the old prefix, never append a full body.
+            offset = 0
+        else:
+            raise RangeUnsupported("unexpected range response")
+        length = response.headers.get("Content-Length", "")
+        if length and (not length.isascii() or not length.isdecimal() or int(length) != size - offset):
+            raise RangeUnsupported("unexpected Content-Length")
+        received = offset
+        if progress:
+            progress(received, size)
+        with target.open("ab" if offset else "wb") as sink:
+            for chunk in response.iter_raw(64 * 1024):
+                if cancel:
+                    cancel()
+                received += len(chunk)
+                if received > size:
+                    raise RangeUnsupported("download exceeds pinned size")
+                sink.write(chunk)
+                if progress:
+                    progress(received, size)
+            if received < size:
+                raise httpx.ReadError("download ended before the pinned size")
 
 
 def _download_once(address, target, route, *, timeout, headers, max_bytes, progress, cancel, connections):

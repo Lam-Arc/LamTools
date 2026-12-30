@@ -39,7 +39,7 @@ _STATUS_ALIASES = {
 }
 
 #: The plan-type vocabulary（PRD §3）：一级分类 + 扩展分类。
-#: 说明：(类型是第一级元数据；扩展类型不必进 UI 一级入口)。
+#: user:“统一方案分类与编写规范”+(类型是第一级元数据；扩展类型不必进 UI 一级入口)。
 PLAN_TYPES: dict[str, str] = {
     "PRD": "产品需求文档",
     "SPEC": "技术规范",
@@ -184,7 +184,7 @@ _PLAN_SKELETON = """---
 def _skeleton_for(plan_type: str, title: str) -> str:
     """新建文档的骨架：有类型时按该类型的核心内容（PRD §4）铺一节提示。
 
-    说明：
+    user:“不同类型的方案应具有各自的核心内容要求，而非共用一套僵化模板”+
     (骨架只给读者列提纲，正文仍由 Agent 按复杂度自行决定篇幅与结构)。
     扩展类型沿用其建议归属的一级分类骨架。
     """
@@ -235,7 +235,7 @@ def plan_type_label(code: str | None) -> str:
 def _infer_plan_type(*texts: str) -> str:
     """Guess a plan's type from its filename and title (frontmatter stays authoritative).
 
-    说明：“保留无法自动判断的历史方案”+(读侧推断，
+    user:“识别现有方案的类型与专题”“保留无法自动判断的历史方案”+(读侧推断，
     不写回文件；推断不出就留空，由用户或 Agent 后续整理)。
     """
     for text in texts:
@@ -280,7 +280,7 @@ def normalize_impl_status(raw: str | None) -> str:
 def _read_statuses(fields: dict[str, str]) -> tuple[str, str]:
     """设计状态与实施状态两条轴：旧文档的单一 状态 也能拆成两条。
 
-    说明：(历史文档只写了一个 状态，
+    user:“方案设计状态与实施状态相互独立”+(历史文档只写了一个 状态，
     读的时候按旧词推断实施轴，不改文件)。
     """
     raw_status = (fields.get("状态") or fields.get("status") or "").strip()
@@ -524,7 +524,8 @@ def _resolve_folder(work_root: str | Path, folder: str, *, must_exist: bool = Tr
 
 
 @contextmanager
-def _metadata_lease(work_root: str | Path) -> Iterator[None]:
+def plan_mutation_lease(work_root: str | Path) -> Iterator[None]:
+    """Coordinate plan editor/metadata publication and path changes without waiting."""
     lease = SchedulerLease(plan_library_root(work_root) / ".metadata.lock")
     if not lease.acquire():
         raise PlanLibraryConflict("方案正在更新，请稍后重试")
@@ -596,7 +597,7 @@ def write_project_text_file(
     plan_root = plan_library_root(root).resolve()
     scoped_plan = plan_root.is_relative_to(root) and target.is_relative_to(plan_root)
     if scoped_plan:
-        lease = _metadata_lease(root)
+        lease = plan_mutation_lease(root)
     else:
         lock_id = hashlib.sha256(os.path.normcase(str(target)).encode("utf-8")).hexdigest()
         lock_root = (root / ".lam" / "project-file-locks").resolve()
@@ -628,7 +629,7 @@ def create_plan(
 ) -> dict[str, Any]:
     """Create one skeleton plan document; refuses to overwrite.
 
-    说明：(类型与专题
+    user:“用户创建一个简单方案：无需填写大量字段或经过复杂流程”+(类型与专题
     都可以不填；填了类型才按该类型的核心内容铺骨架)。
     """
     code = normalize_plan_type(plan_type) if plan_type else ""
@@ -683,30 +684,32 @@ def delete_folder(work_root: str | Path, path: str) -> dict[str, str]:
 def rename_plan(work_root: str | Path, path: str, new_name: str) -> dict[str, Any]:
     """Rename one plan document in place (same folder)."""
     target = _resolve_library_path(work_root, path)
-    if not target.is_file() or target.suffix.lower() != ".md":
-        raise PlanLibraryError("只有方案文档可以重命名")
-    cleaned = _clean_segment(new_name, kind="方案名称")
-    stem = cleaned if cleaned.lower().endswith(".md") else f"{cleaned}.md"
-    renamed = target.with_name(stem)
-    if renamed.exists():
-        raise PlanLibraryError("同名方案已存在")
-    renamed = renamed.resolve()
-    renamed.relative_to(plan_library_root(work_root).resolve())
-    target.rename(renamed)
-    return _entry_for(renamed, work_root)
+    with plan_mutation_lease(work_root):
+        if not target.is_file() or target.suffix.lower() != ".md":
+            raise PlanLibraryError("只有方案文档可以重命名")
+        cleaned = _clean_segment(new_name, kind="方案名称")
+        stem = cleaned if cleaned.lower().endswith(".md") else f"{cleaned}.md"
+        renamed = target.with_name(stem)
+        if renamed.exists():
+            raise PlanLibraryError("同名方案已存在")
+        renamed = renamed.resolve()
+        renamed.relative_to(plan_library_root(work_root).resolve())
+        target.rename(renamed)
+        return _entry_for(renamed, work_root)
 
 
 def move_plan(work_root: str | Path, path: str, folder: str = "") -> dict[str, Any]:
     """Move one plan document to the library root ('') or any existing folder."""
     target = _resolve_library_path(work_root, path)
-    if not target.is_file() or target.suffix.lower() != ".md":
-        raise PlanLibraryError("只有方案文档可以移动")
-    destination_dir = _resolve_folder(work_root, folder) if folder else plan_library_root(work_root).resolve()
-    destination = destination_dir / target.name
-    if destination.exists():
-        raise PlanLibraryError("目标文件夹里有同名方案")
-    shutil.move(str(target), str(destination))
-    return _entry_for(destination, work_root)
+    with plan_mutation_lease(work_root):
+        if not target.is_file() or target.suffix.lower() != ".md":
+            raise PlanLibraryError("只有方案文档可以移动")
+        destination_dir = _resolve_folder(work_root, folder) if folder else plan_library_root(work_root).resolve()
+        destination = destination_dir / target.name
+        if destination.exists():
+            raise PlanLibraryError("目标文件夹里有同名方案")
+        shutil.move(str(target), str(destination))
+        return _entry_for(destination, work_root)
 
 
 def set_plan_favorite(work_root: str | Path, path: str, *, favorite: bool) -> dict[str, Any]:
@@ -714,7 +717,7 @@ def set_plan_favorite(work_root: str | Path, path: str, *, favorite: bool) -> di
     target = _resolve_library_path(work_root, path)
     if not target.is_file() or target.suffix.lower() != ".md":
         raise PlanLibraryError("只有方案文档可以收藏")
-    with _metadata_lease(work_root):
+    with plan_mutation_lease(work_root):
         original, text, encoding = _read_plan_bytes(target)
         updated = _upsert_frontmatter_field(text, "收藏", "true" if favorite else None)
         if updated != text:
@@ -735,14 +738,14 @@ def set_plan_meta(
 ) -> dict[str, Any]:
     """Edit one plan's frontmatter only — the body is never rewritten.
 
-    说明：“优先复用现有 Library 元数据能力”“不建立复杂的方案对象
+    user:“最小元数据”“优先复用现有 Library 元数据能力”“不建立复杂的方案对象
     模型”+(类型/专题/两条状态都落在同一份 Markdown 的 frontmatter 里；
     正文与其它未知字段原样保留，文件仍然是普通文档)。
     """
     target = _resolve_library_path(work_root, path)
     if not target.is_file() or target.suffix.lower() != ".md":
         raise PlanLibraryError("只有方案文档可以修改信息")
-    with _metadata_lease(work_root):
+    with plan_mutation_lease(work_root):
         original, text, encoding = _read_plan_bytes(target)
         fields, _body = _parse_frontmatter(text)
         if plan_type is not None:
@@ -792,7 +795,7 @@ def set_plan_meta(
 def import_plan(work_root: str | Path, source: str | Path, *, folder: str = "") -> dict[str, Any]:
     """Copy an existing markdown file into 「方案/」; the source stays untouched.
 
-    说明：“不擅自删除历史文件”+(导入是复制，不是搬家；
+    user:“从现有文件导入方案”“不擅自删除历史文件”+(导入是复制，不是搬家；
     同名时自动加序号，绝不覆盖库里已有的方案)。
     """
     source_path = Path(source).expanduser()

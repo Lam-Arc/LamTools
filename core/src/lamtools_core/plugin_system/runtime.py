@@ -4,7 +4,7 @@ The legacy agent keeps its own assembly during the rewrite. This runtime turns
 one manifest set into the artifact kinds the agent consumes, behind one object,
 so later steps can swap the agent over without touching the declarative layer.
 
-说明：先把六类产物一次装配出来；开关插件时六类一起消失或回来。
+user:“六样都生效”+先把六类产物一次装配出来；开关插件时六类一起消失或回来。
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from lamtools_core.tool import ToolSpec
 
 from .agent import AgentAssembly, AgentPlan, assemble_agents, resolve_agent_plan
 from .capabilities import (
+    CapabilityAssembly,
     PluginCommandSpec,
     PluginContextSpec,
     PluginHookSpec,
@@ -60,7 +61,7 @@ def _tool_spec(tool: PluginToolSpec, dependencies: tuple[str, ...] = ()) -> Tool
         "visibility": tool.visibility,
         "skill": tool.skill,
     }
-    # 说明：插件声明的依赖随工具元数据下发，
+    # user:“依赖缺失不静默降级”+插件声明的依赖随工具元数据下发，
     # 工具箱据此换上带安装提示的占位 handler。
     if dependencies:
         metadata["dependencies"] = list(dependencies)
@@ -70,7 +71,7 @@ def _tool_spec(tool: PluginToolSpec, dependencies: tuple[str, ...] = ()) -> Tool
     input_schema = dict(tool.input_schema)
     output_schema = dict(tool.output_schema)
     if not description or not input_schema:
-        # 说明：插件工具与核心工具同名时，缺的描述与 schema 从核心
+        # user:“换芯声明”+插件工具与核心工具同名时，缺的描述与 schema 从核心
         # 工具表补全（handler 换成插件的，schema 沿用核心，字段必兼容）。
         base = _core_tool_base(tool.name)
         if base is not None:
@@ -123,9 +124,14 @@ class PluginSystemRuntime:
     def __init__(self, host: PluginHost) -> None:
         self.host = host
 
-    def assemble(self, manifests: list[Any] | None = None) -> RuntimeArtifacts:
+    def assemble(
+        self, manifests: list[Any] | None = None, *, assembly: CapabilityAssembly | None = None
+    ) -> RuntimeArtifacts:
         manifests = self.host.runtime_manifests() if manifests is None else manifests
-        assembly = assemble_capabilities(manifests)
+        # A caller assembling multiple artifacts may pass the capabilities
+        # read from these exact manifests. The snapshot does not outlive the
+        # current assembly; callers without one still discover and read afresh.
+        assembly = assemble_capabilities(manifests) if assembly is None else assembly
         artifacts = RuntimeArtifacts(errors=[*self.host.errors, *assembly.errors])
         plugin_dependencies = self._declared_dependencies(manifests)
         artifacts.tools = [

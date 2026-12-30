@@ -1,7 +1,7 @@
 """Active workflow run records and process-wide coordination locks."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 import hashlib
@@ -39,6 +39,14 @@ class _ActiveWorkflowRun:
     current_node_id: str = ""
     steps_taken: int = 0
     execution_context: WorkflowExecutionContext | None = None
+
+
+def _remaining_steps(order: list[str], node_states: Mapping[str, WorkflowNodeState]) -> int:
+    """Count unsettled nodes across attempts, resumes and skipped paths."""
+    return sum(
+        1 for node_id in order
+        if node_id not in node_states or node_states[node_id].status not in {"done", "skipped", "error"}
+    )
 
 
 def _claim_request_fingerprint(identity: Mapping[str, Any]) -> str:

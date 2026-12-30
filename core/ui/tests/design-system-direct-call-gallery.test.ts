@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(调用台只使用内存模型和结果，不读写真实参数)。
+// user:“直接渲染项目真实组件…交互测试”+(调用台只使用内存模型和结果，不读写真实参数)。
 it('previews model selection, calls and history in isolation', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

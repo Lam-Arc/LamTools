@@ -1,12 +1,12 @@
 <template>
-  <!-- 说明：
+  <!-- user:“重做一下插件页面，精致高级、高可交互性，动画流畅自然”+
        插件页是一块可搜索、可筛选、可展开的工作台：每张卡片承载一个插件的
        身份、运行状态、能力和入口；安装、依赖、配置、卸载都在卡片内完成，
        诊断信息收在页尾折叠区，不再把所有控件平铺成一行。 -->
   <section ref="pageEl" class="settings-panel plugin-page">
-    <!-- 说明：
+    <!-- user:“上方那个标题只用保留两个字‘插件’，而且字号不用太大，以简洁为主”+
          页头只留标题与右侧操作，不再放图标和说明句。 -->
-    <!-- 说明：(插件页与其他整版页面共用标题与内容面板)。 -->
+    <!-- user:“这个组内的 UI 设计与风格”+(插件页与其他整版页面共用标题与内容面板)。 -->
     <header class="sunday-page-heading">
       <h1 class="sunday-page-title" data-section-heading>{{ t("插件") }}</h1>
 
@@ -44,7 +44,7 @@
         </button>
       </div>
     </header>
-    <!-- 说明：(市场与已安装并列，原有管理功能保持可达)。 -->
+    <!-- user:“插件页再加上插件市场的界面”+(市场与已安装并列，原有管理功能保持可达)。 -->
     <SundaySegmented v-model="pluginSection" :options="[{ value: 'installed', label: t('已安装') }, { value: 'market', label: t('插件市场') }]" :label="t('插件页面')" />
     <PluginMarket v-if="pluginSection === 'market'" :request-rpc="props.requestRpc" @changed="fetchPlugins" />
     <div v-show="pluginSection === 'installed'">
@@ -127,7 +127,8 @@
     <div v-if="error || notice || restartRequired" class="plugin-feedback-stack" aria-live="polite">
       <p v-if="error" class="plugin-feedback is-error" role="alert">
         <SundayStatusMark kind="error" :size="18" />
-        <span>{{ error }}</span><ErrorFeedback area="Plugins" :error="error" />
+        <span>{{ error }}</span>
+        <ErrorFeedback area="Plugins" :error="error" />
         <button class="feedback-dismiss" type="button" :aria-label="t('关闭')" @click="error = ''">
           <X :size="13" aria-hidden="true" />
         </button>
@@ -149,7 +150,7 @@
     </div>
 
     <div class="plugin-toolbar">
-      <!-- 说明：(插件搜索保留快捷键、清除和原有外观)。 -->
+      <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(插件搜索保留快捷键、清除和原有外观)。 -->
       <LibrarySearchField ref="searchInputEl" v-model="query" class="plugin-search" type="text" :label="t('搜索插件、能力或路径')" :icon-size="15" :icon-stroke-width="1.9" icon-class="plugin-search-icon" :input-attrs="{ 'data-plugin-search': '', spellcheck: 'false', autocomplete: 'off' }" @keydown.esc="clearSearch">
         <button v-if="query" class="plugin-search-clear" type="button" :aria-label="t('清除搜索')" @click="clearSearch">
           <X :size="13" aria-hidden="true" />
@@ -255,7 +256,7 @@
               <span class="plugin-root" :title="plugin.root">{{ plugin.root }}</span>
             </div>
           </div>
-          <!-- 说明：(插件开关使用共享控件并保留忙碌提示和失败回退) -->
+          <!-- user:“合并冗余实现，通过参数、变体和组合保留必要差异”+(插件开关使用共享控件并保留忙碌提示和失败回退) -->
           <SundaySwitch
             class="plugin-switch"
             :model-value="plugin.enabled"
@@ -497,7 +498,7 @@
     </section>
 
     <PluginSystemContributions :request-rpc="props.requestRpc" region="settings" />
-    <!-- 说明：(卡片已展示的窗口不重复列出，没有卡片的入口仍可使用)。 -->
+    <!-- user:“统一与去重”+(卡片已展示的窗口不重复列出，没有卡片的入口仍可使用)。 -->
     <PluginWindowLauncher :windows="unmatchedWindows" @open="openWindow" />
 
     <CoreConfirmDialog
@@ -518,7 +519,7 @@
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
-// 说明：(插件管理加载反馈使用共享旋转动效)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(插件管理加载反馈使用共享旋转动效)。
 import '@/styles/sunday-spinner.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, type Component } from 'vue'
 import {
@@ -546,7 +547,7 @@ import {
   Terminal,
   Trash2,
   Wrench,
-  X,
+  X
 } from 'lucide-vue-next'
 
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
@@ -616,8 +617,8 @@ interface CapabilityChip {
   icon: Component
 }
 
-// 说明：(展厅可接管窗口操作，正式应用默认使用桌面窗口入口)。
-// 说明：(插件管理标签中的页面入口走主 Browser 标签栏)。
+// user:“交互测试”+(展厅可接管窗口操作，正式应用默认使用桌面窗口入口)。
+// user:“全部都变成browser统一为browser的标签页”+(插件管理标签中的页面入口走主 Browser 标签栏)。
 const props = defineProps<{ requestRpc: PluginSystemRpc; openWindow?: (target: PluginWindowTarget) => Promise<boolean>; openPageInBrowser?: boolean }>()
 const pluginSection = ref('installed')
 const splitWorkspace = useOptionalWorkspace()
@@ -710,7 +711,7 @@ const filteredPlugins = computed(() => {
   })
 })
 
-// 说明：
+// user:“插件你最好贴紧一点。比如说，你这里面那个 broken 应该是和上面那个贴着的”+
 // 每列独立向下堆叠，卡片高度不同时不会在短卡片下面空出整行。
 const pluginColumns = computed<PluginSystemEntry[][]>(() => {
   const count = Math.max(1, Math.min(columnCount.value, filteredPlugins.value.length || 1))
@@ -937,7 +938,7 @@ async function fetchPlugins(): Promise<void> {
 async function retry(plugin: PluginSystemEntry): Promise<void> {
   busy.value = plugin.name
   try {
-    // 说明：(重试或开关均保留宿主返回的重启提示)。
+    // user:“该重建就重建”+(重试或开关均保留宿主返回的重启提示)。
     const result = await props.requestRpc('plugin.system.enable', { name: plugin.name }) as { restart_required?: boolean }
     restartRequired.value ||= result.restart_required === true
     await fetchPlugins()

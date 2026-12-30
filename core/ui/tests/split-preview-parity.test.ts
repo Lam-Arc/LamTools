@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 说明：
+ * user:“分屏预览的能力应该要比灯箱更多，即灯箱有的，分屏也该有，多什么你自己设计，跟随第一性即可”+
  * (验收：① 灯箱那套图片查看器原样搬进分屏——缩放/拖动/双击/标注都在；
  *  ② 灯箱有的动作分屏一个不少：标注、复制、引用、在灯箱打开；
  *  ③ 分屏多出来的三件事：文档大纲可跳转、文档内查找带命中计数、选中文字能引用给 Agent)。
@@ -151,7 +151,7 @@ describe('split preview does things the lightbox cannot', () => {
     expect(outline).not.toBeNull()
     const labels = [...document.querySelectorAll('.split-preview-outline-item')].map(item => item.textContent?.trim())
     expect(labels).toEqual(['第一章', '小节'])
-    // 说明：(收起后不占地方，状态记在本机)。
+    // user:“目录这种东西还是设成可折叠吧”+(收起后不占地方，状态记在本机)。
     const toggle = document.querySelector('[data-split-outline-toggle]') as HTMLElement
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     toggle.click()

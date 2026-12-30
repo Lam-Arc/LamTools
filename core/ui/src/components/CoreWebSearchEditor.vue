@@ -122,11 +122,12 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { onMounted, reactive, ref } from 'vue'
+
 import UiSelect from '@/components/UiSelect.vue'
 
 const props = defineProps<{
@@ -308,6 +309,7 @@ onMounted(fetchConfig)
   margin: 0;
   padding: 9px 12px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
@@ -340,6 +342,7 @@ onMounted(fetchConfig)
 .kernel-badge {
   padding: 4px 10px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   font-weight: 600;
   color: var(--green);
@@ -362,6 +365,7 @@ onMounted(fetchConfig)
   width: 100%;
   padding: 7px 10px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
@@ -373,6 +377,7 @@ onMounted(fetchConfig)
   width: 100%;
   min-height: 34px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--settings-main-text, #fff)) 12%, transparent);
   background: color-mix(in srgb, var(--settings-control-solid, #343331) 70%, transparent);
   color: var(--settings-control-text, var(--settings-main-text, #fff));
@@ -394,6 +399,7 @@ onMounted(fetchConfig)
   min-height: 140px;
   padding: 10px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
@@ -408,6 +414,7 @@ onMounted(fetchConfig)
   margin: 6px 0;
   padding: 9px 12px;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, #fff) 6%, transparent);
   font-family: var(--mono, ui-monospace, 'Cascadia Code', Consolas, monospace);
   font-size: 12px;

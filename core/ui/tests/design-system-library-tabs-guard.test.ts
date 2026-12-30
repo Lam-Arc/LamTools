@@ -9,7 +9,7 @@ vi.mock('../src/components/PlanLibraryView.vue', () => ({ default: defineCompone
 vi.mock('../src/components/WikiView.vue', () => ({ default: defineComponent({ setup: () => () => h('div', 'Wiki') }) }))
 import LibraryHomeView from '../src/components/LibraryHomeView.vue'
 
-// 说明：(手动激活标签时保留草稿保护)。
+// user:“确保视觉、功能和交互不退化”+(手动激活标签时保留草稿保护)。
 describe('library section keyboard navigation', () => {
   it('moves focus without switching and respects an open draft on activation', async () => {
     const wrapper = mount(LibraryHomeView, { attachTo: document.body, props: { client: {} as never, requestRpc: async () => ({}) } })

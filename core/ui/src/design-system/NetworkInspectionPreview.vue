@@ -3,7 +3,7 @@ import { reactive, ref } from 'vue'
 import ConnectionsView from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ConnectionsView.vue'
 import DiagnoseView from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/DiagnoseView.vue'
 
-// 说明：(连接列表和网站检测仅使用示例数据，不读取系统连接或访问网络)。
+// user:“交互测试”+(连接列表和网站检测仅使用示例数据，不读取系统连接或访问网络)。
 defineProps<{ view: 'connections' | 'diagnose' }>()
 const kind = ref('')
 const examples = [

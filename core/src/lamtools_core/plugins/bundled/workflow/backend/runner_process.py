@@ -1,7 +1,7 @@
 """Process lifecycle, shell environment and script value conversion."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 import json
@@ -100,7 +100,7 @@ async def _create_workflow_process(
         "stderr": asyncio.subprocess.PIPE,
     }
     if sys.platform == "win32":
-        # 说明：(workflow runner 的 node 进程
+        # user:“启动后台任务时会弹命令行窗，能不能隐藏掉？”+(workflow runner 的 node 进程
         # 不许弹窗；它自己的独立进程组照旧，取消时仍能整组收掉)。
         from lamtools_core.win_spawn import apply_hidden_window
 

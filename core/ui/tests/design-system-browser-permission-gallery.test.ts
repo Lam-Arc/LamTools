@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(核对权限模式及目录访问状态与本地撤销)。
+// user:“确保视觉、功能和交互不退化”+(核对权限模式及目录访问状态与本地撤销)。
 describe('permission settings gallery browser', () => {
   it('switches presets and enforces the full access switch state', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

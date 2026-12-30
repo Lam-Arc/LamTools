@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import CoreSettings from '../src/components/CoreSettings.vue'
 import { DEFAULT_THEME } from '../src/helpers/theme'
 
-// 说明：(上下文优先级零按输入保存，移除按钮说明目标)。
+// user:“确保视觉、功能和交互不退化”+(上下文优先级零按输入保存，移除按钮说明目标)。
 describe('context settings controls', () => {
   it('preserves zero priority and labels removal of excluded files', async () => {
     const rpc = vi.fn(async (method: string) => method === 'config.load_context.get' ? { addition: [{ name: 'RULES.md', priority: 0, kind: 'system' }], except: ['AGENTS.md'] } : {})

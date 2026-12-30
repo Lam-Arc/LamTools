@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(文件预览切换类型与失败重试均使用本地数据)。
+// user:“直接渲染项目真实组件…交互测试”+(文件预览切换类型与失败重试均使用本地数据)。
 describe('split file preview gallery', () => {
   it('previews markdown and text, handles errors, and simulates external opening', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
@@ -21,7 +21,7 @@ describe('split file preview gallery', () => {
       await page.getByLabel('模拟读取失败').uncheck(); await preview.getByRole('button', { name: '重试' }).click()
       expect(await preview.innerText()).toContain('示例纯文本')
       await page.getByRole('button', { name: '图片示例' }).click()
-      // 说明：(图片交给共用查看器：缩放、拖动、双击、标注都在它里面，
+      // user:“灯箱有的，分屏也该有”+(图片交给共用查看器：缩放、拖动、双击、标注都在它里面，
       //  所以这里按查看器自己的工具坞来验，分屏工具条不再重复一套缩放按钮)。
       const stage = preview.locator('[data-preview-image]'); await stage.waitFor()
       expect(await preview.getByRole('button', { name: '标注', exact: true }).count()).toBe(1)

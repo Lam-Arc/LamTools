@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import SearchShell from '../src/components/SearchShell.vue'
 
-// 说明：(全局搜索结果和键盘当前项可被辅助技术识别)。
+// user:“确保视觉、功能和交互不退化”+(全局搜索结果和键盘当前项可被辅助技术识别)。
 describe('search result semantics', () => {
   it('can avoid stealing focus when embedded in a preview', async () => {
     const opener = document.createElement('button'); document.body.append(opener); opener.focus()

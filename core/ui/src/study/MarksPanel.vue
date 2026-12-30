@@ -6,7 +6,7 @@ import { computed } from 'vue'
 import { marks, showMark, jumpMark, deleteMark } from '@/study/annotations.ts'
 import type { StudyMark, TextAction } from '@/study/types.ts'
 
-// 说明：(可注入隔离的标记与操作，实际应用默认沿用共享标记和事件)。
+// user:“交互测试”+(可注入隔离的标记与操作，实际应用默认沿用共享标记和事件)。
 const props = defineProps<{ items?: StudyMark[]; onShow?: (mark: StudyMark, action: TextAction) => void; onJump?: (mark: StudyMark) => void; onDelete?: (mark: StudyMark) => void }>()
 const displayed = computed(() => props.items ?? marks.value)
 function show(mark: StudyMark, action: TextAction) { (props.onShow ?? showMark)(mark, action) }

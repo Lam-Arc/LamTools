@@ -1,7 +1,7 @@
 <template>
   <!-- 系统事件行：机器写入转录的一行短提示（成员完成 / 记忆续跑），不是用户气泡，
        也不是助手正文。安静、单行起高、可换行，不主动抢聊天内容的注意力。
-       说明：
+       user:“子代理信息结束…那条消息 UI 显示的时候记得折叠成一行胶囊”+
        (成员唤醒默认只占一行：图标 + 子代理 + 成员/状态/结论，超出省略；
         点一下展开成原来的多条明细，再点收起。) -->
   <div
@@ -70,6 +70,7 @@ const pillAria = computed(() => (pillOpen.value ? t("收起子代理明细") : t
   padding: var(--space-1) var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: color-mix(in srgb, var(--text) 68%, transparent);
   font-size: 12px;
@@ -91,13 +92,14 @@ const pillAria = computed(() => (pillOpen.value ? t("收起子代理明细") : t
   /* 一行起高；成员消息稍长时自然换行，但不做成长段正文。 */
   overflow-wrap: anywhere;
 }
-/* 说明：(默认单行、超出省略；点开才换成原来的多条明细)。 */
+/* user:“折叠成一行胶囊”+(默认单行、超出省略；点开才换成原来的多条明细)。 */
 .core-system-event--pill {
   align-items: center;
   gap: var(--space-1);
   min-height: 26px;
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
@@ -143,6 +145,7 @@ const pillAria = computed(() => (pillOpen.value ? t("收起子代理明细") : t
 .core-system-event--open {
   align-items: flex-start;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--space-1) var(--space-2);
   white-space: normal;
   overflow: visible;

@@ -2,8 +2,19 @@ import { mount } from '@vue/test-utils'
 import { vi } from 'vitest'
 import { describe, expect, it, afterEach } from 'vitest'
 import CoreQueuedInputTray from '../src/components/CoreQueuedInputTray.vue'
+import AndroidQueuedInputTray from '../android/components/CoreQueuedInputTray.vue'
 
 describe('CoreQueuedInputTray', () => {
+  it.each([CoreQueuedInputTray, AndroidQueuedInputTray])('shows failed guidance feedback in either actual renderer', async (Tray) => {
+    const wrapper = mount(Tray, {
+      props: { items: [{ id: 'q1', text: 'next task', status: 'queued' }], error: 'guidance unavailable' },
+    })
+    expect(wrapper.get('[role="alert"]').text()).toBe('guidance unavailable')
+    await wrapper.setProps({ error: '' })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('renders queued input actions and emits edit, guide, delete', async () => {
     const wrapper = mount(CoreQueuedInputTray, {
       props: {
@@ -53,7 +64,7 @@ describe('CoreQueuedInputTray', () => {
     expect(wrapper.findAll('button.core-queued-input-action').every(button => button.attributes('disabled') !== undefined)).toBe(true)
   })
 
-  // 说明：(按住行拖到目标行松手：按落点在目标行的
+  // user:“排队项可拖拽上下移动重新排序”+(按住行拖到目标行松手：按落点在目标行的
   //   上/下半区决定插到它之前还是之后，提交一份完整新顺序；拖回原位不提交)。
   afterEach(() => {
     vi.restoreAllMocks()

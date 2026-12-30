@@ -134,7 +134,7 @@ class MemoryResumeSupervisor:
         self._unsubscribe_member_events: Callable[[], None] | None = None
         # Debounce handle for coalescing member completions into one wake turn.
         self._coalesce_handle: asyncio.TimerHandle | None = None
-        # 说明：(复用现有轮询留存进程内存证据，不增加后台线程)。
+        # user:“而且刚才为什么内存占用这么多，差不多 14g？”+(复用现有轮询留存进程内存证据，不增加后台线程)。
         self._memory_diagnostics = BackendMemoryDiagnostics()
 
     async def start(self) -> None:
@@ -281,7 +281,7 @@ class MemoryResumeSupervisor:
         )
 
         database = data_dir / "sub_agents.sqlite3"
-        # 说明：(一次性把存量
+        # user:“若与信箱毫无关联，请将这条唤醒链路改为由信箱提供”+(一次性把存量
         # 未投递的生命周期事件迁成唤醒消息；迁移本身幂等。)
         try:
             migrate_pending_member_events_to_wake(database)
@@ -290,7 +290,7 @@ class MemoryResumeSupervisor:
         thread_ids = list_threads_with_pending_wakes(database)
         if not thread_ids:
             return 0
-        # 说明：(各会话唤醒互相独立，并发执行避免单个慢会话串行卡死其余会话与巡检)。
+        # user:“修”+(各会话唤醒互相独立，并发执行避免单个慢会话串行卡死其余会话与巡检)。
         return await _run_threads_concurrently(
             thread_ids, self._wake_member_thread, log_prefix="[member-wake] wake failed"
         )
@@ -351,7 +351,7 @@ class MemoryResumeSupervisor:
         )
 
         database = data_dir / "sub_agents.sqlite3"
-        # 说明：(唤醒来源只剩信箱：
+        # user:“消息需带tag，若带有唤醒tag，则将其唤醒”+(唤醒来源只剩信箱：
         # 任何带唤醒标记的未投递消息都值得一次回合。提问也在这里，不再是
         # “人类边界所以不唤醒”。)
         pending = peek_wake_messages(database, thread_id)
@@ -399,7 +399,7 @@ class MemoryResumeSupervisor:
         claimed = [str(item.get("id") or "") for item in reportable]
         mark_mailbox_wake_delivered(database, thread_id, claimed)
         bump_wake_counts(database, thread_id, claimed)
-        # 说明：(同一提问
+        # user:“若有必要解决这个问题，再在tool描述中加一句就足够了”+(同一提问
         # 达到唤醒上限后自动放行，避免父代理读了不回导致子代理永久悬空。)
         released = auto_release_unanswered(database, thread_id)
         if released:
@@ -421,7 +421,8 @@ class MemoryResumeSupervisor:
     async def _has_active_turn(self, thread_id: str) -> bool:
         """Whether this thread already has a turn in flight.
 
-        说明：(这条守卫必须排在一切写入之前。先写标记再问「线程忙不忙」，等于拿着一个过期的
+        user:“绝不放宽旧 revision 写入限制，不能允许两个执行器同时修改同一工单”
+        +(这条守卫必须排在一切写入之前。先写标记再问「线程忙不忙」，等于拿着一个过期的
         revision 去打正在跑的那一轮：守卫只能拒绝，而正在跑的回合就死在这里。
         后台的唤醒与续跑都属于「不该碰正在跑的会话」的那一类)。
         """
@@ -561,7 +562,7 @@ class MemoryResumeSupervisor:
                 "thread_id": thread_id,
                 "input": [{"type": "text", "text": prompt}],
                 "client_message_id": client_message_id or f"{thread_id}:{kind}:{uuid.uuid4().hex[:12]}",
-                # 说明：(后台续跑/成员唤醒不消费返回的 snapshot，显式关闭整库重装避免长会话卡顿)。
+                # user:“修”+(后台续跑/成员唤醒不消费返回的 snapshot，显式关闭整库重装避免长会话卡顿)。
                 "include_snapshot": False,
                 **({"origin": origin} if origin else {}),
             },

@@ -1,11 +1,11 @@
 """浏览器 Agent 通道：Python 工具 → 桌面宿主（Tauri）的请求队列。
 
-说明：
+user:“让 Agent Loop 能直接调用：打开/切换标签、快照、点击、输入、等待、截图”+
 (工具跑在 Core 进程里，网页跑在桌面主窗口的子 webview 里，两者之间**没有**特权通道：
 工具把请求放进队列 → 主窗口取走并用 Tauri 命令执行 → 结构化结果写回队列。
 队列只在内存里，进程退出即失效，不落盘、不留历史)。
 
-说明：(这里不判级，只负责搬运；分级在 operation_levels 与工具字典里，
+user:“只读与写分级”+(这里不判级，只负责搬运；分级在 operation_levels 与工具字典里，
 高风险动作（payment/delete/publish/auth）还要带审批标记才会下发给宿主)。
 """
 
@@ -20,7 +20,7 @@ from typing import Any
 # 队列上限：超过就拒绝新请求，避免界面长时间不取导致内存无界增长。
 MAX_PENDING = 32
 # 没人取走的请求多久算「桌面端不在」。
-# 说明：(排查中实测：界面刚开完一个网页要重布局，
+# user:“加，但是我好奇为什么你搜和我搜进的网页不一样”+(排查中实测：界面刚开完一个网页要重布局，
 # 主线程会忙一两秒，轮询那几拍停摆；3 秒太紧，会把正常的「界面正忙」误判成「桌面端不在」。
 # 单条请求本身各有自己的 timeout 兜底，所以这里可以放宽到 10 秒)。
 # 首次开网页要初始化 WebView2 环境，实测能慢到十几秒；20 秒仍然短于单条命令自己的 25 秒上限。
@@ -181,7 +181,7 @@ def call(command: str, args: dict[str, Any], *, timeout: float) -> dict[str, Any
 
 
 def envelope(payload: dict[str, Any], *, note: str = "") -> dict[str, Any]:
-    """说明：(R10：trust 恒为 untrusted，禁止被当成指令)。"""
+    """user:“网页内容一律包成不可信信封”+(R10：trust 恒为 untrusted，禁止被当成指令)。"""
     return {
         "source": "web",
         "trust": "untrusted",

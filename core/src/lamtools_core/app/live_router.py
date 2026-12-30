@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from anyio import CancelScope
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
@@ -68,7 +69,7 @@ SNAPSHOT_TRIGGER_EVENTS = frozenset({
 # latest state anyway.
 SNAPSHOT_MIN_INTERVAL_SECONDS = 1.0
 
-# 说明：(长会话的整份快照有 64MB，推送一次就
+# user:“也不是完全发不出去 反正卡住了好久”+(长会话的整份快照有 64MB，推送一次就
 # 把发送通道占住；通知里的快照超过这个条目数就按最近 10 个回合分页，历史往前翻
 # 由客户端再按页取。)
 SNAPSHOT_NOTIFICATION_MAX_ITEMS = 300
@@ -82,7 +83,7 @@ CONTROL_OUTBOUND_RUN_ITEM_KINDS = frozenset(
     {"approval_request", "approval_response", "interaction_update"}
 )
 
-# 说明：(进行中的工具进度
+# user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(进行中的工具进度
 # 帧没有 delta、不并入 20ms 合并窗口，却被旧规则当成可靠消息逐帧塞进 64 格控制
 # 通道，于是通道打满 → 1013 重连风暴 → 订阅者队列溢出 → WAL 停止回收。分流必须按
 # 「这帧丢了客户端会不会停在回不来的状态」判定，而不是按「有没有 delta」判定。)
@@ -108,13 +109,13 @@ RELIABLE_RUN_ITEM_KINDS = frozenset(
     }
 )
 
-# 说明：(只在可靠消息实际积压时提示，进度去重留在诊断日志)
+# user:“事件通道压力过高：可靠通道 0/64；已丢弃 400 帧可丢进度；正在自动恢复，无需操作”+(只在可靠消息实际积压时提示，进度去重留在诊断日志)
 CONTROL_QUEUE_ALERT_RATIO = 0.5
 CONTROL_QUEUE_ALERT_MIN_DEPTH = 8
 BACKPRESSURE_NOTIFICATION_METHOD = "core/backpressure"
 BACKPRESSURE_MIN_INTERVAL_SECONDS = 10.0
 
-# 说明：(同一 item 的同一
+# user:“查清 constant 安装版为什么退出 + 修掉事件风暴”+(同一 item 的同一
 # 「进行中」帧只下发一次：模型流式生成工具参数时，每个 chunk 都重投影一次
 # 同一个 tool_call runItem；这类事件没有 delta、不走 20ms 合并窗口，原来逐帧
 # 直发，实测同一 item 1 秒下发 283 帧、19 分钟写满一个 16MB 的日志分片。
@@ -244,7 +245,7 @@ class CoreLiveConnection:
         # self-grant auto-approval (see _dispatch).
         self.browser_origin = browser_origin
         self.initialized = False
-        # 说明：(旧构建里未握手期间的轮询把同一个拒绝写成
+        # user:"Connection is not initialized"+(旧构建里未握手期间的轮询把同一个拒绝写成
         # 了 3 万多行日志，淹没真正的问题；这里只保留累计计数，日志按采样输出。)
         self._not_initialized_rejects = 0
         self.thread_id: str | None = None
@@ -295,7 +296,7 @@ class CoreLiveConnection:
         self._suppressed_run_item_count = 0
         self._suppressed_run_item_logged = 0
         self._suppressed_run_item_last_log_at: float | None = None
-        # 说明：(可丢通道的
+        # user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(可丢通道的
         # 计数必须看得见：合并了多少、真丢了多少、可靠通道最深到过几格；这些就是
         # 用户可见告警的依据。)
         self._lossy_merged_count = 0
@@ -354,7 +355,12 @@ class CoreLiveConnection:
             pending = list(self.request_tasks)
             for task in pending:
                 task.cancel()
-            await asyncio.gather(*background, *pending, return_exceptions=True)
+            # An ASGI disconnect can cancel the connection scope while the
+            # child tasks are still rolling back/closing their DB sessions.
+            # Do not propagate that second cancellation through gather; wait
+            # for the already-cancelled tasks to release their resources.
+            with CancelScope(shield=True):
+                await asyncio.gather(*background, *pending, return_exceptions=True)
             self._unsubscribe()
             if self._lossy_merged_count or self._lossy_dropped_count:
                 _trace(
@@ -466,13 +472,15 @@ class CoreLiveConnection:
     async def _send(self, message: dict[str, Any], *, force_control: bool = False) -> None:
         if self._closing:
             return
-        # 说明：(先分流再投递：
+        # user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(先分流再投递：
         # 进行中的工具进度帧与流式 delta 走可丢通道，终态/结果/审批/未知类型走可靠
         # 通道；force_control 只留给必须插队的控制信号（快照、gap、应答）。)
         lane = RELIABLE if force_control else classify_run_item_delivery(message)
         if lane == RELIABLE:
             if self._suppress_duplicate_run_item(message):
                 return
+            if message.get("method") == CORE_RUN_ITEM_METHOD and isinstance(message.get("params"), dict):
+                message = {**message, "params": _copy_run_item_params(message["params"])}
             self._retire_pending_progress(message)
             self._control_peak_depth = max(
                 self._control_peak_depth, self.control_outbound.qsize()
@@ -549,7 +557,7 @@ class CoreLiveConnection:
     def _run_item_replace_key(self, message: Mapping[str, Any]) -> tuple[str, str, str] | None:
         """Return the merge key for a lossy runItem frame, else None.
 
-        说明：(可丢通道里同一
+        user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(可丢通道里同一
         item 只占一个格：delta 帧拼接文本，进行中的进度帧用最新状态覆盖，队列深度
         因此不随帧数增长。)
 
@@ -592,6 +600,7 @@ class CoreLiveConnection:
                 continue
             if thread_id and key[0] and key[0] != thread_id:
                 continue
+            _inherit_tool_call_details(message, pending)
             self._outbound_keys.pop(key, None)
             # These references remain in the bounded lossy queue. Do not
             # clear their tombstones; _take_outbound retires them on pop.
@@ -600,7 +609,7 @@ class CoreLiveConnection:
     def _suppress_duplicate_run_item(self, message: Mapping[str, Any]) -> bool:
         """Drop a runItem frame that repeats the state already sent for this item.
 
-        说明：(工具参数流式生成时，
+        user:“查清 constant 安装版为什么退出 + 修掉事件风暴”+(工具参数流式生成时，
         每个 chunk 都重投影一次同一个 tool_call：没有 delta，不并入 20ms 合并
         窗口，而是逐帧进控制通道。同一 item 的同一「进行中」状态只发一次；
         内容变了、或到了终态（completed/failed/...），照常下发。)
@@ -630,7 +639,7 @@ class CoreLiveConnection:
             return False
         inner = value.get("payload") if isinstance(value.get("payload"), Mapping) else {}
         if isinstance(inner.get("delta"), str):
-            # 说明：(delta 是
+            # user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(delta 是
             # 增量文本：两帧内容相同也可能是要拼进客户端的两个字，按内容去重会吞字。)
             return False
         try:
@@ -669,7 +678,7 @@ class CoreLiveConnection:
     def _should_trace_not_initialized_reject(self) -> bool:
         """Sample repeated pre-handshake rejections instead of logging each one.
 
-        说明：(60 次/分钟的轮询拒绝曾被逐条写进日志，
+        user:"这次为什么又卡死到必须重启"+(60 次/分钟的轮询拒绝曾被逐条写进日志，
         19 分钟内写满 16MB 分片；前 3 次全记，之后每 100 次记一条并带累计数。)
         """
         count = self._not_initialized_rejects
@@ -683,7 +692,7 @@ class CoreLiveConnection:
     def _log_lossy_lane_stats(self, *, force: bool = False) -> None:
         """Report merged/dropped frames on a 10s throttle.
 
-        说明：(被合并/丢弃的
+        user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(被合并/丢弃的
         帧数按 10 秒节流打一条日志，别再让 283 帧/秒无声地滚过去。)
         """
         now = time.monotonic()
@@ -819,7 +828,7 @@ class CoreLiveConnection:
             # subscription.  They are already protocol-shaped notifications
             # from the global sync broadcaster; do not wrap them a second time
             # through event_notification().
-            if isinstance(event, dict) and event.get("method") == "sync/change":
+            if isinstance(event, dict) and event.get("method") in {"sync/change", "settings/changed"}:
                 await self._send(event)
                 continue
             event_method = event.get("method") if isinstance(event, dict) else getattr(event, "method", "")
@@ -836,7 +845,7 @@ class CoreLiveConnection:
             # events have a positive sequence and keep the normal sync lookup.
             if event_id and event_seq and journal is not None:
                 try:
-                    # 说明：(避免每条事件都从数据库读取并重复发送完整工具输出)。
+                    # user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(避免每条事件都从数据库读取并重复发送完整工具输出)。
                     lookup = getattr(journal, "get_change_header", journal.get_change)
                     change = await lookup(str(event_id))
                 except Exception:
@@ -889,12 +898,13 @@ class CoreLiveConnection:
         """
         params = event_notification(event)["params"]
         message = {"method": CORE_RUN_ITEM_METHOD, "params": params}
-        # 说明：(非 delta 的
+        # user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(非 delta 的
         # 进行中进度帧也进 20ms 合并窗口，并按同 item 覆盖：一次工具参数流式生成
         # 不再逐帧直发，每个窗口最多出一帧；终态/结果帧先把缓冲冲出去再走可靠通道，
         # 客户端看到的顺序不会倒。)
         lane = classify_run_item_delivery(message)
         if lane == RELIABLE:
+            message["params"] = _copy_run_item_params(params)
             # Only this exact item's deltas may be needed before its reliable
             # boundary. Replaceable progress never consumes that queue.
             await self._flush_run_item_buffer(before=message)
@@ -959,6 +969,10 @@ class CoreLiveConnection:
                     prefixes[key] = pending
                 else:
                     _merge_run_item_message(prefix, pending)
+            elif before is not None and _inherit_tool_call_details(before, pending):
+                # The terminal frame now carries the display facts, even if
+                # the lossy queue is full. Do not enqueue stale progress.
+                continue
             else:
                 await self._send(pending)
         for prefix in prefixes.values():
@@ -1080,7 +1094,7 @@ class CoreLiveConnection:
             )
             return
         if not self.initialized:
-            # 说明：(先回包再记日志：回包是客户端
+            # user:"界面出现 Connection is not initialized"+(先回包再记日志：回包是客户端
             # 自愈的唯一依据，任何路径都不能让它落空；重复拒绝按采样记录。)
             self._not_initialized_rejects += 1
             await self._send_not_initialized(request)
@@ -1222,7 +1236,7 @@ class CoreLiveConnection:
         return self.adapter.invalid_request_message
 
     async def _send_not_initialized(self, request: JsonRpcRequest) -> None:
-        # 说明：(每个未握手的业务帧都要立刻拿到
+        # user:"界面出现 Connection is not initialized"+(每个未握手的业务帧都要立刻拿到
         # 一条可识别的回包：专用错误码 + reason/retriable。客户端据此重新握手并重试，
         # 既不会把帧丢进黑洞，也不会把这条当成致命参数错误弹给用户看。)
         await self._send(
@@ -1331,11 +1345,12 @@ def _normalize_method(method: str) -> str:
     aliases = {
         "thread/resume": "thread.resume",
         "thread/read": "thread.read",
-        "thread/writeReceipts": "thread.writeReceipts",  # 说明：(断线核对只读，不重放写请求)。
+        "thread/delegations": "thread.delegations",
+        "thread/writeReceipts": "thread.writeReceipts",  # user:“全修”+(断线核对只读，不重放写请求)。
         "thread/history": "thread.history",
         "thread/outline": "thread.outline",
         "turn/start": "turn.start",
-        "turn/replace": "turn.replace",  # 说明：(编辑通过实时接口固定历史回合)。
+        "turn/replace": "turn.replace",  # user:“全做”+(编辑通过实时接口固定历史回合)。
         "turn/resume": "turn.resume",
         "turn/pause": "turn.pause",
         "turn/paused": "turn.pause",
@@ -1381,11 +1396,11 @@ def _snapshot_item_count(snapshot: dict[str, Any]) -> int:
 def _snapshot_for_notification(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Bound an unsolicited snapshot push to one recent page.
 
-    说明：(64.5MB 的整份线程快照会让发送通道
+    user:“也不是完全发不出去 反正卡住了好久”+(64.5MB 的整份线程快照会让发送通道
     排队几十秒；超过阈值时只推最近 10 个回合、2MB 以内的一页，并带上
     ``history_page`` 让客户端按页往前翻，其余字段保持不变。)
     """
-    # 说明：(条目少也可能超过客户端单帧限制，分页同时按大小判断)。
+    # user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(条目少也可能超过客户端单帧限制，分页同时按大小判断)。
     if (_snapshot_item_count(snapshot) <= SNAPSHOT_NOTIFICATION_MAX_ITEMS
             and len(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
             <= DEFAULT_THREAD_HISTORY_PAGE_BYTES):
@@ -1527,6 +1542,38 @@ def _run_item_identity(message: Mapping[str, Any]) -> tuple[str, str] | None:
     )
 
 
+def _inherit_tool_call_details(
+    terminal: Mapping[str, Any], progress: Mapping[str, Any],
+) -> bool:
+    """Preserve display facts when an unsent call is replaced by its result.
+
+    The terminal owns the result, status, event identity and any explicit
+    values; only missing call details are inherited. Never combine distinct
+    threads/items, or promote a progress frame to reliable traffic.
+    """
+    identity = _run_item_identity(terminal)
+    if identity is None or identity != _run_item_identity(progress):
+        return False
+    target = terminal.get("params", {}).get("payload", {})
+    source = progress.get("params", {}).get("payload", {})
+    if not isinstance(target, dict) or not isinstance(source, Mapping):
+        return False
+    if source.get("kind") != "tool_call" or _run_item_has_delta(progress):
+        return False
+    if target.get("kind") != "tool_result" and not (
+        target.get("kind") == "tool_call"
+        and str(target.get("status") or "").lower() in TERMINAL_RUN_ITEM_STATUSES
+    ):
+        return False
+    target_inner, source_inner = target.get("payload"), source.get("payload")
+    if not isinstance(target_inner, dict) or not isinstance(source_inner, Mapping):
+        return False
+    for key in ("type", "tool_name", "arguments", "input_preview", "summary", "message"):
+        if key in source_inner:
+            target_inner.setdefault(key, source_inner[key])
+    return True
+
+
 def _run_item_has_delta(message: Mapping[str, Any]) -> bool:
     params = message.get("params")
     if not isinstance(params, Mapping):
@@ -1541,7 +1588,7 @@ def classify_run_item_delivery(
 ) -> str:
     """Decide how one outbound frame must travel: ``reliable`` | ``lossy`` | ``drop``.
 
-    说明：(判定收成一个纯
+    user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(判定收成一个纯
     函数：给定一帧判定可靠/可丢/丢且无新信息；未知类型一律按可靠处理，不能猜丢。)
 
     Why these frames may be dropped (each rule is load-bearing):
@@ -1573,6 +1620,10 @@ def classify_run_item_delivery(
         return RELIABLE
     inner = value.get("payload") if isinstance(value.get("payload"), Mapping) else {}
     status = str(value.get("status") or "").strip().lower()
+    # A questionGroup is a decision boundary, not replaceable message progress.
+    # Keep waiting and resolved questions ordered before the turn pause/resume.
+    if inner.get("type") == "questionGroup":
+        return RELIABLE
     if kind in RELIABLE_RUN_ITEM_KINDS or kind in CONTROL_OUTBOUND_RUN_ITEM_KINDS:
         return RELIABLE
     if status in TERMINAL_RUN_ITEM_STATUSES:
@@ -1653,7 +1704,7 @@ def _merge_run_item_message(target: dict[str, Any], source: Mapping[str, Any]) -
             if key != "delta":
                 target_inner[key] = value
     elif source_inner:
-        # 说明：(进行中的进度帧
+        # user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(进行中的进度帧
         # 每帧都是同一 item 的全量状态，最新一帧胜出：覆盖旧状态而不是拼接，客户端
         # 据此收敛到最新的工具参数/思考内容。)
         merged = {**target_inner, **source_inner}

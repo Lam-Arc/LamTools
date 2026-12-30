@@ -5,7 +5,7 @@ import { CORE_PLUGIN_MODE_CONTEXT, type CorePluginModeContext } from '@/plugins/
 import { normalizeMark } from '@/study/api'
 import { marks, showMark } from '@/study/annotations'
 
-// 说明：(解释请求和标记只在展厅内存中模拟，卸载后恢复原状态)。
+// user:“交互测试”+(解释请求和标记只在展厅内存中模拟，卸载后恢复原状态)。
 const previousMarks = marks.value
 const failed = ref(false)
 const sample = normalizeMark({ id: 'gallery-selection', anchor: { document_id: 'gallery-example', quote: '示例文本', session_id: 'gallery' }, explain: '', translate: '', thread: [] })

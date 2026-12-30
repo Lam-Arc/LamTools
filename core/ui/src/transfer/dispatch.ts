@@ -1,7 +1,7 @@
 /**
  * 发起一次互传：谁能收、用哪张票、命令叫什么。
  *
- * 说明：
+ * user:“发送入口：…选中后开始传输；对端离线/未配对给可读原因，不要静默失败”+
  * (桌面宿主不链 `sunday-p2p` crate（iroh 的 windows 依赖与桌面冲突），发送是让宿主起一个
  * `sunday-p2p send` 进程；因此界面必须把「对方的地址票」一起交出去——票只存在界面这边
  * （配对时记在 localStorage），宿主不知道它是谁)。
@@ -61,7 +61,7 @@ export function sendArgs(request: SendRequest): Record<string, unknown> {
 /**
  * 真正把请求交给宿主。
  *
- * 说明：(返回宿主给的 transferId，界面用它把这一行和源文件绑起来，
+ * user:“选中后开始传输”+(返回宿主给的 transferId，界面用它把这一行和源文件绑起来，
  * 失败之后才知道该重发哪一个)。
  */
 export async function sendFileToDevice(
@@ -89,7 +89,7 @@ export function rememberSendSource(sources: Record<string, string>, transferId: 
 /**
  * 本窗口所有发送入口共用的一张登记表：传输 id → 本机源文件。
  *
- * 说明：(源文件路径只有发起方知道，而发起可能是资料库、预览器或设备页；
+ * user:“失败可重试”+(源文件路径只有发起方知道，而发起可能是资料库、预览器或设备页；
  * 如果每个入口各记各的，面板就只知道设备页发出去的那几条。这里收成一张窗口级表，
  * 面板按它补上宿主没带回来的 source)。
  */

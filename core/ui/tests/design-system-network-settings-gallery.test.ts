@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(网络设置、防护与计划均使用内存示例)。
+// user:“直接渲染项目真实组件…交互测试”+(网络设置、防护与计划均使用内存示例)。
 it('previews DNS, protection and scheduled checks without changing the system', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

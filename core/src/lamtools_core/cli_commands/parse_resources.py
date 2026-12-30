@@ -1,7 +1,7 @@
 """Parse resources responsibilities."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 
@@ -11,7 +11,7 @@ def register_plugin(sub: argparse._SubParsersAction) -> None:
     from .plugins import cmd_plugin_config_get, cmd_plugin_config_set, cmd_plugin_deps, cmd_plugin_disable, cmd_plugin_enable, cmd_plugin_install, cmd_plugin_list, cmd_plugin_operations_list, cmd_plugin_uninstall, cmd_plugin_widget_action, cmd_plugin_widget_list, cmd_plugin_widget_show
     plugin = sub.add_parser("plugin", help="Manage LamTools plugins (list/install/uninstall/enable/disable/deps/config)")
     plugin_sub = plugin.add_subparsers(dest="plugin_command", required=True)
-    # 说明：(同一市场功能也提供命令行入口)。
+    # user:“插件页再加上插件市场的界面”+(同一市场功能也提供命令行入口)。
     from .plugins import cmd_plugin_market
     market = plugin_sub.add_parser("market", help="Browse or install verified GitHub plugins")
     market.add_argument("action", choices=("list", "install"))
@@ -347,7 +347,7 @@ def register_artifact(sub: argparse._SubParsersAction) -> None:
     artifact_restore.add_argument("--work-root", default="")
     artifact_restore.add_argument("--core-db", default="")
     artifact_restore.set_defaults(func=cmd_artifact_restore)
-    # 说明：(素材清单可重复执行：带用法的入库，其余文件重打标签)。
+    # user:“收纳、整理、再利用”+(素材清单可重复执行：带用法的入库，其余文件重打标签)。
     artifact_seed = artifact_sub.add_parser("seed", help="File reusable project materials with tags and usage")
     artifact_seed.add_argument("--manifest", required=True, help="Seed manifest (JSON)")
     artifact_seed.add_argument("--work-root", default="", help="Project work_root (default: current directory)")

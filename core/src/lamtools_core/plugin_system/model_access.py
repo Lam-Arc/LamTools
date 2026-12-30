@@ -1,4 +1,4 @@
-"""说明：(模型目录和场景查询复用原存储与选择权威，禁止跨场景猜测与重名路由误选)。"""
+"""user:“宿主能力补齐和接口完善与文档更新”+(模型目录和场景查询复用原存储与选择权威，禁止跨场景猜测与重名路由误选)。"""
 
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ class PluginModelAPI:
         try:
             records = list(self._store_factory().list_sync(work_root=self._work_root))
         except Exception as error:
-            # 说明：(发现失败不能伪装成空目录，也不把底层异常中的配置数据暴露给调用方)。
+            # user:“接口完善”+(发现失败不能伪装成空目录，也不把底层异常中的配置数据暴露给调用方)。
             raise ModelAccessError("model/store-error", "Unable to read configured model records") from error
-        # 说明：(原读取结束后撤回的启动代不得发布旧模型目录)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(原读取结束后撤回的启动代不得发布旧模型目录)。
         self._scope.check_open()
         return records
 
@@ -122,7 +122,7 @@ class PluginModelAPI:
             usable = model_selection.model_is_usable(record, work_root=self._work_root)
         except Exception as error:
             raise ModelAccessError("model/store-error", "Unable to read model provider configuration") from error
-        # 说明：(提供方检查后再次确认调用代仍有效)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(提供方检查后再次确认调用代仍有效)。
         self._scope.check_open()
         if not usable:
             raise ModelAccessError("model/unavailable", "Selected model is disabled, or its provider is missing or has an invalid endpoint")

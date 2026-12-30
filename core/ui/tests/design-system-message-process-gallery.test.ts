@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(消息展厅比较运行中与已完成的工具过程)。
+// user:“参数调整、变体对比及交互测试”+(消息展厅比较运行中与已完成的工具过程)。
 describe('message process gallery', () => {
   it('shows live process and allows inspecting completed process', async () => {
     const wrapper = mount(Gallery)

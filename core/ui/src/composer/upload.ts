@@ -1,4 +1,4 @@
-// 说明：(主聊天与辅助会话共用附件编码)。
+// user:“尽可能的复用能力或维修原有能力”+(主聊天与辅助会话共用附件编码)。
 // The P2P 64 MiB frame cap includes base64 (4/3 of the raw body), plus
 // multipart and JSON metadata. The local Core still enforces its own 50 MiB cap.
 const REMOTE_FILE_LIMIT_MIB = 47

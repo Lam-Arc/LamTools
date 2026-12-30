@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(配对和复制均为本地模拟，不启动服务或修改剪贴板)。
+// user:“直接渲染项目真实组件…交互测试”+(配对和复制均为本地模拟，不启动服务或修改剪贴板)。
 it('previews desktop pairing and failure states in isolation', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

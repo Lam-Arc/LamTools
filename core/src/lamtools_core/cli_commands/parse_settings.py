@@ -1,7 +1,7 @@
 """Parse settings responsibilities."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 from lamtools_core.context_compaction_budget import DEFAULT_RETAINED_STEPS, MAX_RETAINED_STEPS
@@ -167,7 +167,8 @@ def register_context_compaction(sub: argparse._SubParsersAction) -> None:
 
 
 def register_direct(sub: argparse._SubParsersAction) -> None:
-    """说明：(GUI 的调用台必须有等价的命令行入口，脚本与排障才能走同一条链路。)"""
+    """user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
+    +(GUI 的调用台必须有等价的命令行入口，脚本与排障才能走同一条链路。)"""
     from .direct import (
         cmd_direct_catalog,
         cmd_direct_import_imagegen,

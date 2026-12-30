@@ -1,7 +1,7 @@
 """Runtime task startup, completion, failures and turn mirroring."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 import time as time_module
@@ -103,7 +103,7 @@ async def _mirror_turn_status(
             active_run_id=run_id or turn.active_run_id,
             bump_epoch=True,
         )
-        # 说明：(比较写入失败说明控制权已改变，镜像不得绕过版本约束强写)。
+        # user:“修 问题严重的话 就重新设计”+(比较写入失败说明控制权已改变，镜像不得绕过版本约束强写)。
         if transitioned is None:
             return
     except BaseException:
@@ -314,7 +314,7 @@ async def _fail_runtime_start(
                 if str(state_payload.get("run_id") or "") != attempt or not is_own_token(read_owner(rt_metadata)):
                     raise TerminalRepairDeferred()
         if _turn_is_terminal(snapshot, turn_id):
-            # 说明：(长会话也必须保留真实终态，后来的工具事件不是回合终态)。
+            # user:“该修修，相关插件也要修”+(长会话也必须保留真实终态，后来的工具事件不是回合终态)。
             event = await context.persistence.find_turn_event(
                 db, thread_id=thread_id, turn_id=turn_id, terminal_only=True, **lookup,
             )
@@ -361,7 +361,7 @@ async def _fail_runtime_start(
         snapshot = await context.persistence.load(db, thread_id)
         return event, snapshot
 
-    # 说明：(终态写入失败时保留待修复记录，不能只释放运行登记而遗留 running 快照)。
+    # user:“失败回合结束后会话仍被判为‘有活跃回合’”+(终态写入失败时保留待修复记录，不能只释放运行登记而遗留 running 快照)。
     pending_key = (thread_id, turn_id, attempt)
     ledger = context.host.terminal_repair_ledger
     context.host.pending_terminal_failures[pending_key] = message
@@ -511,10 +511,10 @@ async def _run_core_turn(*, context: CoreLiveContext, runtime_start: dict[str, A
                 )
             # The periodic DreamSupervisor collects durable turns in batches;
             # returning from start_runtime (including approval waits) is no trigger.
-        # 说明：(本回合没有
+        # user:“最终 Step 开始后收到的所有引导，都应开启下一回合”+(本回合没有
         # 消费的尾部引导在这里投成新回合；先投递，再走队列派发，一次收口)。
         try:
-            # 说明：(旧回合收尾只交接自己的引导)。
+            # user:“去找消息发送/引导/排队/分叉/编辑中最应优化/重构的地方”+(旧回合收尾只交接自己的引导)。
             await hand_off_pending_guidance(context=context, thread_id=thread_id, completed_turn_id=turn_id)
         except BaseException:
             _logger.exception(
@@ -525,7 +525,8 @@ async def _run_core_turn(*, context: CoreLiveContext, runtime_start: dict[str, A
             thread_id=thread_id,
             work_root=str(runtime_start.get("work_root") or ""),
             completed_turn_id=turn_id,
-            # 说明：错误、重试、暂停和停止都不续跑，避免卡在供应商错误上无限循环。
+            # user:“只有在模型像是自然终止的时候，才会给目标开一个新回合”
+            # +错误、重试、暂停和停止都不续跑，避免卡在供应商错误上无限循环。
             active_goal=(
                 result.payload.get("active_goal")
                 if isinstance(result, OperationResult)
@@ -603,7 +604,8 @@ async def _ensure_turn_terminal(
     from .events import _append_run_item
     from .recovery import _turn_is_terminal
     async with context.session_factory() as db:
-        snapshot = await context.persistence.load(db, thread_id)
+        # The queue/terminal guard only consumes turn metadata, never item bodies.
+        snapshot = await context.persistence.load_metadata(db, thread_id)
     queue = snapshot.get("queue")
     if not isinstance(queue, list) or not queue:
         return

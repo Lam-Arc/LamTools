@@ -1,0 +1,50 @@
+/* (Android 的导航和系统
+   边缘由实际宿主管理，不因旋转、Pad 或分屏跨过桌面断点就换成桌面窗口。
+   仅 main-android.ts 引入；Desktop/Tauri 继续用原本的布局。) */
+
+:root {
+  --mobile-bottom-nav-height: 56px;
+}
+
+.workspace-shell.workspace-shell--no-app-rail {
+  --main-x-padding: clamp(14px, 3vw, 32px);
+  --shell-bottom-inset: 0px;
+}
+
+.workspace-shell .workspace-main {
+  inset: 0;
+  width: auto;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  /* 列表、会话标题及全页导航各自处理一次顶部安全区。 */
+  padding-top: 0;
+}
+
+.workspace-shell .workspace-main--no-composer {
+  padding-bottom: calc(var(--mobile-bottom-nav-height) + var(--safe-area-bottom) + 1px);
+}
+
+.workspace-shell--mobile-chat-detail {
+  --mobile-bottom-nav-height: 0px;
+}
+
+.workspace-shell--mobile-chat-detail .thread {
+  padding-top: var(--space-3);
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.workspace-shell .workspace-runtime-overlay { display: none; }
+
+/* 打开键盘后，两个计量来源取较大值，不在已被键盘遮住的区域中滚动消息或搜索结果。 */
+.workspace-shell--mobile-chat-detail .workspace-main:not(.workspace-main--no-composer) {
+  padding-bottom: calc(var(--composer-height, 120px) + var(--composer-bottom-offset, 0px));
+}
+
+.workspace-shell .mobile-chat-list {
+  bottom: max(
+    calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px),
+    var(--native-keyboard-inset, 0px)
+  );
+}

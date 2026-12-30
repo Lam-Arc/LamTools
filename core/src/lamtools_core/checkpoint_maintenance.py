@@ -723,7 +723,7 @@ async def prune_superseded_checkpoints(
             return report
 
         if backup:
-            # 说明：(安装版整库动辄十几 GB，复制一份只会把维护时间翻倍；
+            # user:“无需备份”+(安装版整库动辄十几 GB，复制一份只会把维护时间翻倍；
             # 删除是单事务、可重复的，需要时显式加 --backup。)
             report.backup = backup_database_files(
                 db_path,

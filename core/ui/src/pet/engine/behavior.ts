@@ -1,7 +1,8 @@
 /**
  * 本地自主行为。
  *
- * 说明：
+ * user:“本地计时/事件驱动地选择休息、探索、移动、停留与互动；目的地软偏向
+ * 鼠标附近，但不会始终追踪鼠标”+
  * (目标一旦选中，除非失效/用户操作/更高优先级任务，否则不反复改选；
  *  全程不请求模型。)
  */
@@ -26,7 +27,7 @@ export interface BehaviorConfig {
   restMaxMs: number
 }
 
-// 说明：
+// user:"偶尔动一下就行了，为什么我感觉他永远都处在探索状态"+
 // (默认改成"大部分时间待着"：每次决策 45% 休息、剩下的只有 30% 真的出门，
 //  停留窗口 8–20 秒；一次探索平均间隔约半分钟，而不是每 1–4 秒就换目标。)
 export const DEFAULT_BEHAVIOR: BehaviorConfig = {
@@ -50,7 +51,7 @@ const ARRIVAL_RADIUS_PX = 24
 /**
  * 鼠标偏置的最大跨楼层高差（物理像素，6 格）。
  *
- * 说明："改"+
+ * user:"那我问你，这个桌宠它站在最下边，凭什么会认为它离最上边这么更近？"+"改"+
  * (鼠标只是"想让它待在哪一块桌面"的软偏好，不该变成爬楼指令：目标比脚下高
  *  超过这个高度时鼠标分线性衰减到 0，鼠标放在上方窗口里也不会把角色拉上去。)
  */
@@ -129,7 +130,7 @@ export class BehaviorController {
         return { intent: 'wander', target: this.target.point, cell: null, reason: '保持已选目标' }
       }
       if (done) {
-        // 说明：
+        // user:"本地计时/事件驱动地选择休息、探索、移动、停留与互动"+
         // (到点视同路径完成：清目标并进入随机停留空闲窗，与 onArrived 同一节奏，
         //  避免到达瞬间立刻改选下一个目标。)
         this.onArrived(input.now)
@@ -158,7 +159,7 @@ export class BehaviorController {
       return decision
     }
 
-    // 说明：
+    // user:"偶尔动一下就行了"+
     // (设计里的"停留"：没休息也不一定出门。掷骰决定继续待着，只是把下一次
     //  决策窗口往后推；这样角色不会永远在探索/走路的循环里。)
     if (this.random() > this.config.wanderChance) {
@@ -177,7 +178,7 @@ export class BehaviorController {
       return { intent: 'idle', target: null, cell: null, reason: '还没有可站立地形' }
     }
 
-    // 说明：
+    // user:"莫名其妙走到角落，调试面板就显示目标不可达，但他一直在往左走"+
     // (可达性过滤：只在"从这里可达"的瓦片里挑目标——泰拉瑞亚语义：不可达的
     //  目标不会被选中。贴边时"脚下"判定按判定框半宽放宽，否则墙角原地走。)
     const nearRadius = Math.max(TILE_SIZE * 0.9, input.halfWidth * 1.2)
@@ -199,7 +200,7 @@ export class BehaviorController {
       const travel = reachable?.get(input.tiles.index(point.col, point.row))
       // 有可达图时用瓦片路程（≈像素），没有时退化为直线距离。
       const fromHere = travel !== undefined ? travel * TILE_SIZE : distance(point, input.position)
-      // 说明：（字段语义：探索强度越高越愿意走远）+
+      // user:"ACT-11 活跃度/范围/休息倾向可调并保存"（字段语义：探索强度越高越愿意走远）+
       // (偏好距离随活跃度从 0 增长到活动半径：activity=0 只在脚下附近挑，
       //  activity=1 愿意走满半径。)
       const preferred = this.config.exploreRadius * 0.9 * this.config.activity

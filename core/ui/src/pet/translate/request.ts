@@ -1,7 +1,8 @@
 /**
  * 屏幕取字之后的「翻译」：语言对、请求构造、模型挑选，全部是纯函数。
  *
- * 说明：
+ * user:“在 OCR 结果面板加「翻译」…语言对默认「自动 → 简体中文」，至少支持中/英切换；
+ * 失败给可读原因（无可用模型、语言不支持、无文字）”+
  * (这一层不碰网络也不碰 DOM：谁调用、走哪条通道由 client.ts 决定，单测里零替身
  *  就能验证「请求怎么拼、哪种语言对不成立、没有模型时说什么」)。
  */
@@ -25,7 +26,7 @@ export const SOURCE_LANGUAGES: readonly LanguageOption[] = [
   { value: 'ko', label: '한국어' },
 ]
 
-/** 说明：(目标语言里不出现「自动检测」这一项)。 */
+/** user:“语言对默认「自动 → 简体中文」”+(目标语言里不出现「自动检测」这一项)。 */
 export const TARGET_LANGUAGES: readonly LanguageOption[] = SOURCE_LANGUAGES.filter(item => item.value !== 'auto')
 
 export const DEFAULT_SOURCE: TranslateLanguage = 'auto'
@@ -70,7 +71,7 @@ export function languageLabel(value: unknown): string {
 /**
  * 语言对是否成立。
  *
- * 说明：(界面上的下拉本来只会给出合法项，
+ * user:“失败给可读原因（…语言不支持…）”+(界面上的下拉本来只会给出合法项，
  * 但通道是可以被别处调用的，所以不合法时就当场说清楚，而不是偷偷改成默认语言)。
  */
 export function normalizePair(source: unknown, target: unknown): TranslatePair {
@@ -93,7 +94,7 @@ export function normalizePair(source: unknown, target: unknown): TranslatePair {
 /**
  * 一次翻译的提示词。
  *
- * 说明：
+ * user:“按行叠加显示（用 lines[].bounds 画回屏幕）如果成本可控就做”+
  * (所以提示词明确要求「输入几行就输出几行」，让逐行译文能在本地和原文行对上；
  *  只允许输出译文本身，界面里不会出现「以下是翻译」这类废话)。
  */
@@ -120,7 +121,7 @@ export function buildTranslateRequest(input: {
 /**
  * 从直调目录里挑一个文本模型。
  *
- * 说明：(没有文本模型时不要走到「点了没反应」：
+ * user:“失败给可读原因（无可用模型…）”+(没有文本模型时不要走到「点了没反应」：
  * 先把原因说清楚，并指向「去设置里加一个」这条动作)。
  */
 export function pickTextModel(models: unknown): ModelPick {

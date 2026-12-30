@@ -1,7 +1,8 @@
 /**
  * 把宿主给的互传名册整理成界面能直接画的行。
  *
- * 说明：(宿主只转述传输进程说过的事实
+ * user:“传输面板：在「远程连接」面板或文件屏里列出 transfers[]（方向、文件名、进度、状态），
+ * 支持取消；失败可重试；完成后可「打开所在文件夹」”+(宿主只转述传输进程说过的事实
  * （`p2p_status.transfers[]` / `received[]`），这里负责三件确定的事：字段类型收窄、
  * 百分比自洽（缺了就用字节算，越界就夹住）、顺序（在传的在前，同组新的在前）)。
  *
@@ -87,7 +88,7 @@ function percentOf(rawPercent: unknown, transferred: number, total: number, stat
 /**
  * transfers[] → 界面行。
  *
- * 说明：(所以每行都带 `active`/
+ * user:“支持取消；失败可重试；完成后可「打开所在文件夹」”+(所以每行都带 `active`/
  * `retryable`/`path` 三个判定结果，组件里不再重复判断)。
  */
 export function normalizeTransfers(raw: unknown): TransferRow[] {

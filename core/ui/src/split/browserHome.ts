@@ -1,12 +1,12 @@
 import type { Component } from 'vue'
 
-// 说明：
+// user:“browser 首页 UI参考，核心仅为中间的输入栏，上方的网址栏和标签页，其余均为可选自定义组件或不实现”+
 // (首页什么时候出现、问候语说哪一句、偏好记在哪、哪些快捷入口是真能落地的 —— 全是纯函数，
 //  组件只负责画和触发；地址解析仍然只有 browserAddress.resolveAddress 一份，这里不另写判断)。
 
 /**
  * 首页可见性输入。
- * 说明：
+ * user:“当浏览器标签没有地址（tab.resource 为空、尚未创建 webview）时，在 pane 内渲染一张首页而不是空白”+
  * (原生 webview 永远盖在 DOM 之上，所以判据只有一条硬约束：这个标签没有活着的网页。
  *  “地址为空”或“上次没建起来”是它的两个来源，不是第二套规则)。
  */
@@ -42,11 +42,11 @@ export function greetingText(hour: number): string {
 }
 
 /**
- * 说明：
+ * user:“问候语…可关闭并记住偏好”+
  * (关掉是跨会话的：切标签、重开应用都不该再冒出来。存储不可用时退回“显示”，
  *  但本次会话里用户点过一次关，组件内部的 ref 一样生效)。
  */
-// 说明：
+// user:“可选组件做成可关闭并记住偏好：问候语（按时段）+ 四个快捷入口”+
 // (两块的开关共用一个存储形状：'off' 才算关，其余（含没有记录）都算开；
 //  关掉后还能从首页的「设置」再打开，不是单向不可逆的消失)。
 export type HomeOptionalId = 'greeting' | 'actions'
@@ -75,18 +75,19 @@ export function writeGreetingVisible(visible: boolean): void { writeOptionalVisi
 export type BrowserHomeActionId = 'web' | 'media'
 
 /**
- * 说明：
+ * user:“四个方形快捷入口做成可选：Web（聚焦输入栏）、Workspace（打开分屏文件树）、
+ * Media（打开资料库）、Saved（打开资料库收藏或最近项）——能对上的真实入口就接，接不上就不要放假的”+
  * (Web 不需要任何外部能力；Workspace / Media 都得先能在这块分屏里开标签，拿不到控制器就不出现。
  *  Saved 暂时不放：资料库的「收藏 / 最近」筛选是 MaterialsView 内部状态，页面入口只能整版打开，
  *  没有可深链的地址，硬接一个按钮点下去只会打开同一张资料库首页 —— 那就是假的)。
  */
 export function homeQuickActionIds(input: { hasController: boolean; hasPane: boolean }): BrowserHomeActionId[] {
   const ids: BrowserHomeActionId[] = ['web']
-  // 说明：(文件与资料只保留一个首页入口)。
+  // user:“把库和easy file统合到一起”+(文件与资料只保留一个首页入口)。
   if (input.hasController && input.hasPane) ids.push('media')
   return ids
 }
-// 说明：(首页与工作区菜单使用同一个入口定义)。
+// user:“新标签页这里下方加上那几个浏览器项”+(首页与工作区菜单使用同一个入口定义)。
 export interface BrowserHomeShortcut {
   id: string
   label: string

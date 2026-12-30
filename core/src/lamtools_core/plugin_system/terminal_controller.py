@@ -1,4 +1,4 @@
-"""说明：(会话目录下使用原受管管道进程，不冒充PTY)。"""
+"""user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(会话目录下使用原受管管道进程，不冒充PTY)。"""
 import asyncio
 import base64
 import binascii
@@ -37,13 +37,13 @@ class PluginTerminalController:
 
     async def _admit(self, session_id):
         from .session_controller import _cancel_owned_read
-        # 说明：(重复取消等待原会话准入读取及其作用域清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(重复取消等待原会话准入读取及其作用域清理)。
         return await _cancel_owned_read(self._admit_owned(session_id), name="terminal-session-admission")
 
     async def _admit_owned(self, session_id):
         self._check()
         state = await self._host.for_scope(self._scope).get(session_id)
-        # 说明：(工作目录和可见性均从原会话宿主取得，不接受客户端授权根)。
+        # user:“复用原宿主权威”+(工作目录和可见性均从原会话宿主取得，不接受客户端授权根)。
         self._check()
         if Path(state.project_root).resolve() != self._root:
             raise WorkingDirectoryError("working-directory/not-found", "Session is unavailable in this project")
@@ -63,7 +63,7 @@ class PluginTerminalController:
                 if os.name != "nt":
                     raise ProcessAccessError("process/platform-unavailable", "Managed native process owner is Windows desktop only")
                 shells = []
-                # 说明：(只使用原进程PATH解析结果，缺失候选不冒充可用或默认shell)。
+                # user:“复用原宿主权威”+(只使用原进程PATH解析结果，缺失候选不冒充可用或默认shell)。
                 for candidate in _SHELL_CANDIDATES:
                     try:
                         path = self._processes.resolve_executable(candidate)
@@ -133,7 +133,7 @@ class PluginTerminalController:
         async def list_owned():
             self._scope.acquire()
             try:
-                # 说明：(只列当前插件代和可见会话拥有的真实受管管道，不冒充PTY名册)。
+                # user:“逐项核对固定上游源码及手册”+(只列当前插件代和可见会话拥有的真实受管管道，不冒充PTY名册)。
                 await self._admit(session_id)
                 pipes = self._pipes() or {}
                 result = [{"id": key, "pty": False, "complete": terminal.read().complete}
@@ -157,7 +157,7 @@ class PluginTerminalController:
         if type(interval) not in {int, float} or not math.isfinite(interval) or not 0.01 <= interval <= 2:
             raise TerminalPipeError("terminal/invalid-interval", "Polling interval must be 0.01–2 seconds")
         await self.read_pipe(session_id, terminal_id, stdout_after=stdout_after, stderr_after=stderr_after)
-        # 说明：(输出流复用原受管管道，不因观察者关闭而停止进程)。
+        # user:“继续”+(输出流复用原受管管道，不因观察者关闭而停止进程)。
         yield {"kind": "opened", "id": terminal_id, "pty": False}
         output = await self.read_pipe(session_id, terminal_id, stdout_after=stdout_after, stderr_after=stderr_after)
         while True:
@@ -184,7 +184,7 @@ class PluginTerminalController:
         terminal = self._pipe(session_id, terminal_id)
         try:
             written = await terminal.send(payload, timeout=timeout)
-            # 说明：(输入后复核原会话和句柄，失败不假定输入未送达)。
+            # user:“第二阶段结束后 就继续开展第三阶段”+(输入后复核原会话和句柄，失败不假定输入未送达)。
             await self._admit(session_id)
             if self._pipe(session_id, terminal_id) is not terminal:
                 raise TerminalPipeError("terminal/host-changed", "Terminal binding changed")
@@ -199,12 +199,12 @@ class PluginTerminalController:
         try:
             self._check()
             closed = getattr(self._scope, "_session_terminal_closed", {})
-            # 说明：(仅对本插件该会话真实关闭过的有限句柄允许重试)。
+            # user:“逐项核对固定上游源码及手册”+(仅对本插件该会话真实关闭过的有限句柄允许重试)。
             if type(terminal_id) is str and terminal_id in closed and closed[terminal_id] == session_id:
                 return None
             terminal = self._pipe(session_id, terminal_id)
             try:
-                # 说明：(只关闭当前插件拥有的句柄，允许原会话失效后清理)。
+                # user:“复用原宿主权威”+(只关闭当前插件拥有的句柄，允许原会话失效后清理)。
                 await finish_on_cancel(terminal.close(), name="terminal-pipe-close")
             finally:
                 pipes = self._pipes()
@@ -217,7 +217,7 @@ class PluginTerminalController:
                     while len(closed) > 128:
                         closed.popitem(last=False)
         finally:
-            # 说明：(关闭真实结算后才允许启动代清理重试记录)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(关闭真实结算后才允许启动代清理重试记录)。
             self._scope.release()
 
     def _watch_session(self, session_id, terminal):
@@ -242,7 +242,7 @@ class PluginTerminalController:
                         await asyncio.wait_for(asyncio.shield(terminal._process._task), timeout=0.2)
                         return
                     except TimeoutError:
-                        # 说明：(终端存活时轮询原会话准入，失效则回收原受管进程)。
+                        # user:“第二阶段结束后 就继续开展第三阶段”+(终端存活时轮询原会话准入，失效则回收原受管进程)。
                         await self._admit(session_id)
             except Exception:
                 pass
@@ -266,7 +266,7 @@ class PluginTerminalController:
                                                        max_output_bytes=max_output_bytes)
         try:
             self._check()
-            # 说明：(进程已启动后重新核对会话可见性与执行目录，失效则回收实际进程)。
+            # user:“复用原宿主权威”+(进程已启动后重新核对会话可见性与执行目录，失效则回收实际进程)。
             current = await self._admit(session_id)
             if not current.exists or Path(current.path).resolve() != Path(state.path).resolve():
                 raise WorkingDirectoryError("working-directory/changed", "Session execution directory changed during terminal start")
@@ -274,6 +274,6 @@ class PluginTerminalController:
             self._watch_session(session_id, terminal)
             return terminal
         except BaseException:
-            # 说明：(准入后绑定失效时先等待实际终端回收再传播错误)。
+            # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(准入后绑定失效时先等待实际终端回收再传播错误)。
             await finish_on_cancel(terminal.close(), name="session-terminal-stale-close")
             raise

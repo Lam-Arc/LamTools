@@ -19,6 +19,7 @@ const props = defineProps<{
   loadSessions: (projectId: string) => void
   chooseSession: (sessionId: string) => void
   close: () => void
+  chooseQuick?: () => void
 }>()
 
 function isCurrent(sessionId: string): boolean {
@@ -44,6 +45,7 @@ function isCurrent(sessionId: string): boolean {
           : '桌宠的右键临时切换重启后恢复默认，不影响 Ping。' }}
       </p>
 
+      <button v-if="props.picker.mode === 'ping' && props.chooseQuick" type="button" class="picker__session" :class="{ 'is-current': !props.picker.targetSessionId }" @click="props.chooseQuick()">快速问答 · 不保留会话</button>
       <div class="picker__body">
         <aside class="picker__projects">
           <div class="picker__label">项目</div>
@@ -109,6 +111,7 @@ function isCurrent(sessionId: string): boolean {
   flex-direction: column;
   padding: var(--space-4) var(--space-4) var(--space-3);
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
   background: var(--theme-main-background);
   background-image: var(--theme-main-image, none);
@@ -150,6 +153,7 @@ function isCurrent(sessionId: string): boolean {
   place-items: center;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 14px;
@@ -212,6 +216,7 @@ function isCurrent(sessionId: string): boolean {
   padding: 7px 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 80%, transparent);
   text-align: left;
@@ -235,6 +240,7 @@ function isCurrent(sessionId: string): boolean {
   width: 5px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: currentColor;
   opacity: 0.35;
 }
@@ -276,6 +282,7 @@ function isCurrent(sessionId: string): boolean {
   padding: 9px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 5%, transparent);
   color: var(--theme-main-text);
   text-align: left;
@@ -303,6 +310,7 @@ function isCurrent(sessionId: string): boolean {
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--green, #6fcf97) 16%, transparent);
   color: color-mix(in srgb, var(--green, #6fcf97) 88%, white);
   font-size: 10px;

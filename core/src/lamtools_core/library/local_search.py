@@ -1,6 +1,6 @@
 """Bounded, metadata-only search when the optional Windows index is unavailable.
 
-说明：(没有索引时，优先查常用位置，
+user:“这个everything依赖，你重做一下，让它更稳定一些”+(没有索引时，优先查常用位置，
 明确标注未查完的范围。不开文件，不跟随链接、不下载工具、不另建全盘索引。)
 """
 from __future__ import annotations
@@ -53,7 +53,17 @@ def default_roots(recent: bool) -> list[str]:
     return roots
 
 
-def _predicate(spec: SearchSpec):
+@dataclass(frozen=True)
+class SearchFilters:
+    required: list[set[str]]
+    low: int | None
+    high: int | None
+    dm: date | None
+    dc: date | None
+    words: list[tuple[str, bool, bool]]
+
+
+def parse_filters(spec: SearchSpec) -> SearchFilters:
     # Subset exposed by LocalFilesView. Never return a false zero or a broader
     # result for an expression whose meaning requires the index.
     def unsupported():
@@ -94,6 +104,15 @@ def _predicate(spec: SearchSpec):
     today = date.today()
     dm = today - timedelta(days=modified) if modified else None
     dc = today - timedelta(days=created) if created else None
+
+    return SearchFilters(required, low, high, dm, dc, words)
+
+
+def _predicate(spec: SearchSpec):
+    filters = parse_filters(spec)
+    required, low, high, dm, dc, words = (
+        filters.required, filters.low, filters.high, filters.dm, filters.dc, filters.words
+    )
 
     def matches(entry: os.DirEntry, info: os.stat_result, folder: bool, ext: str) -> bool:
         if spec.folders_only and not folder:

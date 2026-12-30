@@ -1,4 +1,4 @@
-"""说明：(原项目读取限定当前插件项目并检查启动代)。"""
+"""user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(原项目读取限定当前插件项目并检查启动代)。"""
 from pathlib import Path
 
 
@@ -23,7 +23,7 @@ class PluginWorkspaceRegistryAPI:
 
     async def get(self, project_id):
         from .session_controller import _cancel_owned_read
-        # 说明：(重复取消等待原项目读取及作用域清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(重复取消等待原项目读取及作用域清理)。
         return await _cancel_owned_read(self._get_owned(project_id), name="workspace-registry-get")
 
     async def _get_owned(self, project_id):
@@ -37,9 +37,9 @@ class PluginWorkspaceRegistryAPI:
             binding = self._catalog.binding_token("project.get")
             result = await self._catalog.execute("project.get", {"project_id": project_id},
                 metadata={"source": "plugin-sdk", "plugin": self._scope.owner})
-            # 说明：(等待后重新检查当前项目、原操作目录和启动代；其他项目不可见)。
+            # user:“复用原宿主权威”+(等待后重新检查当前项目、原操作目录和启动代；其他项目不可见)。
             self._check()
-            # 说明：(原项目操作重注册后不发布旧查询结果)。
+            # user:“复用原宿主权威”+(原项目操作重注册后不发布旧查询结果)。
             if binding is None or self._catalog.binding_token("project.get") is not binding or not self._catalog.has("project.get"):
                 raise WorkspaceRegistryError("workspace-registry/host-changed", "Native project lookup changed")
             if result.status != "ok":
@@ -57,7 +57,7 @@ class PluginWorkspaceRegistryAPI:
 
     async def resolve_by_path(self, path):
         from .session_controller import _cancel_owned_read
-        # 说明：(路径解析取消后仍等待原查询退出)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(路径解析取消后仍等待原查询退出)。
         return await _cancel_owned_read(self._resolve_by_path_owned(path), name="workspace-registry-resolve")
 
     async def _resolve_by_path_owned(self, path):
@@ -73,9 +73,9 @@ class PluginWorkspaceRegistryAPI:
             binding = self._catalog.binding_token("project.resolve")
             result = await self._catalog.execute("project.resolve", {"work_root": str(self._root)},
                 metadata={"source": "plugin-sdk", "plugin": self._scope.owner})
-            # 说明：(等待原只读查询后再次检查根、目录和启动代)。
+            # user:“复用原宿主权威”+(等待原只读查询后再次检查根、目录和启动代)。
             self._check()
-            # 说明：(同名替换原目录解析器后拒绝旧结果)。
+            # user:“复用原宿主权威”+(同名替换原目录解析器后拒绝旧结果)。
             if binding is None or self._catalog.binding_token("project.resolve") is not binding or not self._catalog.has("project.resolve"):
                 raise WorkspaceRegistryError("workspace-registry/host-changed", "Native project lookup changed")
             if result.status != "ok" or type(result.payload) is not dict:
@@ -92,7 +92,7 @@ class PluginWorkspaceRegistryAPI:
             self._scope.release()
 
     async def sessions(self, project_id, *, limit=50, cursor=None):
-        # 说明：(重复取消仍等待实际查询及最后复核退出)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(重复取消仍等待实际查询及最后复核退出)。
         from .session_controller import _cancel_owned_read
         return await _cancel_owned_read(self._sessions_page(project_id, limit=limit, cursor=cursor, binding=None),
                                         name="workspace-session-page")
@@ -107,8 +107,8 @@ class PluginWorkspaceRegistryAPI:
             host = self._context.service("session_query")
             if host is None or not callable(getattr(host, "query", None)):
                 raise WorkspaceRegistryError("workspace-registry/unavailable", "Native bounded session query is unavailable")
-            # 说明：(只用固定项目根过滤原可见会话扫描，游标绑定项目与插件代)。
-            # 说明：(不同搜索词的分页游标不能互用)。
+            # user:“复用原宿主权威”+(只用固定项目根过滤原可见会话扫描，游标绑定项目与插件代)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(不同搜索词的分页游标不能互用)。
             owner = (self._scope.owner, self._scope.epoch, project_id) if binding is None else (self._scope.owner, self._scope.epoch, project_id, binding)
             result = await host.query(owner, limit=limit, cursor=cursor,
                                       title_contains="", project_root=str(self._root))
@@ -120,7 +120,7 @@ class PluginWorkspaceRegistryAPI:
             self._check()
             if self._context.service("session_query") is not host:
                 raise WorkspaceRegistryError("workspace-registry/host-changed", "Session query provider changed")
-            # 说明：(项目复核等待后复用原会话权威，过滤已经隐藏或移出的记录)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(项目复核等待后复用原会话权威，过滤已经隐藏或移出的记录)。
             if not callable(getattr(host, "revalidate_project_page", None)):
                 raise WorkspaceRegistryError("workspace-registry/unavailable", "Native session revalidation is unavailable")
             result = await host.revalidate_project_page(result, str(self._root))

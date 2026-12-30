@@ -1,7 +1,7 @@
 """Plugin management, widgets and skill command handlers."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 import json
@@ -10,7 +10,7 @@ from typing import Any
 
 
 async def cmd_plugin_market(args: argparse.Namespace) -> int:
-    # 说明：(CLI 与界面共用市场目录和校验安装流程)。
+    # user:“插件页再加上插件市场的界面”+(CLI 与界面共用市场目录和校验安装流程)。
     from .connection import _invoke_live
     if args.action == "install" and not args.name:
         raise ValueError("plugin market install requires a name")
@@ -316,7 +316,7 @@ async def cmd_skill_list(args: argparse.Namespace) -> int:
     return 0
 
 
-# 说明：(与技能页同数据源：
+# user:“我希望能够在插件界面中看见 skill 的调用统计”+(与技能页同数据源：
 # skill.usage 直接读用量账本，命令行也能看每个技能的调用次数与最近调用时间。)
 async def cmd_skill_usage(args: argparse.Namespace) -> int:
     from .connection import _invoke_live
@@ -388,7 +388,7 @@ async def cmd_skill_delete(args: argparse.Namespace) -> int:
     return 0
 
 
-# 说明：(分组管理与 GUI 同能力集：
+# user:“skill 界面也做成瀑布流，并分组管理”+(分组管理与 GUI 同能力集：
 # list/create/rename/delete/assign 全部转发宿主 skill.group.* RPC。)
 async def cmd_skill_group_list(args: argparse.Namespace) -> int:
     from .connection import _invoke_live

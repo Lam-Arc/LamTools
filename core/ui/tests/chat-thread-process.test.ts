@@ -163,7 +163,7 @@ describe('ChatThread process cards', () => {
   it('mixes process row icons from theme text and gray while preserving status colors', () => {
     const source = readChatThreadSource(resolve(__dirname, '../src'));
 
-    // 说明：— 常规图标随主题文字色与中性灰混合。
+    // user:“把过程行那个图标从现在的浅紫色改成文字色与灰色混合” — 常规图标随主题文字色与中性灰混合。
     expect(source).not.toContain('--theme-process-icon-color');
     expect(source).toMatch(/\.process-card-state-icon--running\s*\{[\s\S]*?color-mix\(in srgb, var\(--theme-main-text, #fff\) 50%, gray\)/);
     expect(source).toMatch(/\.process-card-state-icon--completed\s*\{[\s\S]*?color-mix\(in srgb, var\(--theme-main-text, #fff\) 50%, gray\)/);
@@ -351,7 +351,7 @@ describe('ChatThread process cards', () => {
     const diffRule = source.match(/\.diff-block\s*\{[^}]+\}/)?.[0] || '';
     const wrapToggleRule = source.match(/\.wrap-toggle\s*\{[^}]+\}/)?.[0] || '';
     const commandOutputRule = source.match(/\.command-output\s*\{[^}]+\}/)?.[0] || '';
-    const processToolRowRule = source.match(/\.process-tool-row\s*\{[^}]+\}/)?.[0] || '';
+    const processToolHeaderRule = source.match(/\.tool-card-header\.process-card-header,\s*\.thread \.process-card-header\s*\{[^}]+\}/)?.[0] || '';
 
     expect(source).not.toContain('.context-tool-card {');
     expect(contextRowRule).not.toContain('border:');
@@ -366,11 +366,13 @@ describe('ChatThread process cards', () => {
     expect(wrapToggleRule).toContain('background: transparent');
     expect(source).toContain('@media (max-width: 720px)');
     expect(source).toMatch(/prefers-reduced-motion: reduce[\s\S]*\.process-tool-row/);
-    expect(processToolRowRule).toContain('display: flex');
-    expect(processToolRowRule).toContain('justify-content: flex-start');
-    expect(processToolRowRule).toContain('flex-wrap: nowrap');
+    // Shared grid intentionally replaced the old flex row: the preview is the
+    // only shrinkable column; status and disclosure stay aligned in one row.
+    expect(processToolHeaderRule).toContain('display: grid');
+    expect(processToolHeaderRule).toContain('grid-template-columns: 16px minmax(0, 1fr) max-content max-content');
+    expect(processToolHeaderRule).toContain('grid-template-areas: "state preview meta chevron"');
 
-    // 说明：“不然的话 我选了无，结果命令还是带个框”
+    // user:“直接把自带的那层给处理掉 为新系统让位”+“不然的话 我选了无，结果命令还是带个框”
     // +(命令窗不再自带窗框：底色/描边/圆角只由「消息流」的容器配置给，选「无」就没有框。)
     expect(commandOutputRule).not.toContain('border:');
     expect(commandOutputRule).not.toContain('border-radius:');
@@ -571,7 +573,7 @@ describe('ChatThread process cards', () => {
         status: 'completed',
         label: 'run_command',
         toolName: 'run_command',
-        toolArgs: { command: 'npm test', cwd: 'D:/Example' },
+        toolArgs: { command: 'npm test', cwd: 'E:/LamTools' },
         toolResult: '[stdout]\nok\n[exit_code] 0\n[duration_seconds] 1.25',
       }],
     }];
@@ -608,7 +610,7 @@ describe('ChatThread process cards', () => {
         status: 'error',
         label: 'run_command',
         toolName: 'run_command',
-        toolArgs: { command: 'npm test', cwd: 'D:/Example' },
+        toolArgs: { command: 'npm test', cwd: 'E:/LamTools' },
         toolResult: 'boom: one test failed\n[exit_code] 1',
         toolError: 'Command exited with code 1',
       }],
@@ -646,7 +648,7 @@ describe('ChatThread process cards', () => {
         status: 'completed',
         label: 'run_command',
         toolName: 'run_command',
-        toolArgs: { command: 'npm test', cwd: 'D:/Example' },
+        toolArgs: { command: 'npm test', cwd: 'E:/LamTools' },
         // 后端成功：content 进 tool_result，detail 是它的前缀摘要。
         toolResult: '[stdout]\nok\n[exit_code] 0\n[duration_seconds] 1.25',
         detail: '[stdout]\nok',
@@ -970,14 +972,14 @@ describe('ChatThread process cards', () => {
     const headers = wrapper.findAll('.tool-card-header');
     const rowWith = (text: string) => headers.find(row => row.text().includes(text));
 
-    // 说明：(成败标记改成图标，文字里不再出现 ✓/✗)。
+    // user:“工具行那个✔和✕，用图标，不要纯勾纯 x”+(成败标记改成图标，文字里不再出现 ✓/✗)。
     // 命令成功：绿勾图标；命令失败：红叉图标带退出码。
-    // 说明：(成败一律不画图标：成功只留
+    // user:“对的不用显示勾，错的直接标红，也不要显示叉”+(成败一律不画图标：成功只留
     // 结论文字（这里为空），失败只把摘要置红。)
     const okFlag = rowWith('运行 echo ok')!.find('.process-tool-flag--good');
     expect(okFlag.find('.process-tool-flag-icon').exists()).toBe(false);
     expect(okFlag.text()).toBe('');
-    // 说明：(失败行不留
+    // user:“把过程行的对勾给失败去掉，失败直接把那一行的摘要置红就行了”+(失败行不留
     // 勾叉图标，成败只看摘要颜色与结论文字。)
     const failFlag = rowWith('运行 exit 3')!.find('.process-tool-flag--bad');
     expect(failFlag.find('.process-tool-flag-icon').exists()).toBe(false);

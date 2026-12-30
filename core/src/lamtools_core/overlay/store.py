@@ -1,6 +1,8 @@
 """桌面交互层的状态：标记集合、过期、窗口绑定、用户批注队列。
 
-说明：(标注是屏幕上的临时表达，状态放进程内存即可；窗口跟随的
+user:“AI 直接在屏幕上标记、绘制、互动、发弹幕：箭头、框选、高亮、涂鸦、文字、
+悬浮控件、动态提示。标记可跟随窗口和对象，用户能直接点击、圈选、批注，与
+Agent 实时互动。”+(标注是屏幕上的临时表达，状态放进程内存即可；窗口跟随的
 几何换算交给覆盖层做，这里只记住标记创建时窗口的原矩形)。
 
 坐标一律是虚拟桌面的物理像素，和 ``computer_use``、桌宠覆盖层保持同一套约定。
@@ -55,7 +57,7 @@ KIND_POINT_RULES: dict[str, tuple[int, int]] = {
 }
 
 # 受控 SVG：只接受这些图形，每个图形只接受这些属性。
-# 说明：(给 Agent 任意线条和图形，但不解析原始
+# user:“可以直接绘制 svg 上去吗”+(给 Agent 任意线条和图形，但不解析原始
 # SVG 字符串：白名单形状 + 白名单属性，脚本、外链和事件处理器一律进不来)。
 SVG_SHAPE_FIELDS: dict[str, set[str]] = {
     "path": {"d", "fill", "stroke", "strokeWidth", "opacity", "fillOpacity", "strokeOpacity", "transform"},
@@ -124,7 +126,7 @@ def _normalize_width(raw: Any) -> float:
 def _danmaku_auto_ttl(text: str) -> float:
     """弹幕的默认寿命：按跨完一屏需要的时间估算。
 
-    说明：(默认 3 秒时，一句二十来字的弹幕在
+    user:“速度根据长度调整快慢，越长越慢”+(默认 3 秒时，一句二十来字的弹幕在
     宽屏上要飘六到九秒，走到屏幕三分之一就被寿命抹掉，等于没飘完；默认寿命必须
     跟着句子长短走，长句给更久)。
     """
@@ -212,7 +214,7 @@ def _normalize_draw(raw: Any, kind: str, ttl: float) -> dict[str, Any] | None:
     duration = min(ttl * 0.6, 0.8) if duration in (None, "") else _number(duration, "draw.duration")
     if not 0.05 <= duration <= MAX_TTL:
         raise ValueError("draw.duration 需要 0.05 秒以上")
-    # 说明：(每个图形从它到达屏幕的那一刻开始画，
+    # user:“不用专门分段，而是做流式渲染”+(每个图形从它到达屏幕的那一刻开始画，
     # 后续追加的图形接着画；不加人为的整批延迟)。
     return {"mode": mode, "duration": round(duration, 3)}
 
@@ -478,7 +480,7 @@ class Store:
 
     @_locked
     def clear(self, *, ids: Iterable[str] | None = None, all_marks: bool = False) -> int:
-        # 说明：(外部调用者传字符串
+        # user:“对代码进行审查，不要出错或者低级漏洞或问题”+(外部调用者传字符串
         # ids 时会被按字符迭代误删，传字符串 "false" 会被当成真清空整屏)。
         if not isinstance(all_marks, bool):
             raise ValueError("all 需要布尔值 true/false")

@@ -13,7 +13,7 @@ const headerSource = read('src/components/MobileChatHeader.vue')
 const shellCss = read('src/styles/workspace-shell.css')
 
 /**
- * 说明：
+ * user:“桌面的分屏标签页对于手机来说，等于换页”+
  * “注意出入口，进来页之后要能切、能返回”+(手机没有并排：标签就是页；抽屉既是入口、
  * 也是页与页之间的切换器，还是回到会话与关掉某一页的出口)。
  */

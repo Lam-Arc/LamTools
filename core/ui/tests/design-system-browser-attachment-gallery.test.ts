@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(用真实浏览器核对附件组合与主题)。
+// user:“确保视觉、功能和交互不退化”+(用真实浏览器核对附件组合与主题)。
 describe('attachment tray gallery browser', () => {
   it('keeps attachment layout and local interactions in both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })

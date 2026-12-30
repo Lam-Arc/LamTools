@@ -33,7 +33,7 @@ function entry(now: number, overrides: Partial<PendingWrite> = {}): PendingWrite
 }
 
 describe('pending writes', () => {
-  // 说明：(回执丢了要跨重启记得，不能当成没发过)。
+  // user:“断线后恢复未确认的消息与任务状态”+(回执丢了要跨重启记得，不能当成没发过)。
   it('remembers an unconfirmed write across a reload and settles it on the receipt', () => {
     const storage = new MemoryStorage()
     rememberPendingWrite(entry(1_000), 1_000, storage)
@@ -52,7 +52,7 @@ describe('pending writes', () => {
     expect(pending[0].method).toBe('turn/resume')
   })
 
-  // 说明：(过了一天还留着只会让用户重发一条早就翻页的消息)。
+  // user:“支持 TTL”+(过了一天还留着只会让用户重发一条早就翻页的消息)。
   it('drops entries whose TTL has passed', () => {
     const storage = new MemoryStorage()
     rememberPendingWrite(entry(1_000, { expiresAt: 2_000 }), 1_000, storage)

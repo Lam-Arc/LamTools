@@ -12,7 +12,7 @@ import { parseWorkspace, serializeWorkspace } from '@/workspace'
 const menu = vi.hoisted(() => vi.fn())
 vi.mock('@/components/context-menu/context-menu', () => ({ openContextMenu: menu, contextMenuState: { open: false } }))
 
-// 说明：(插件管理和已打开的插件页复用自绘图标)。
+// user:“现在的插件图标太丑了，你自绘一个吧”+(插件管理和已打开的插件页复用自绘图标)。
 it('uses the custom plugin glyph for plugin management and plugin page tabs', () => {
   const wrapper = mount(CoreWorkspaceTabs, { props: {
     areaId: 'main', axis: 'horizontal', activeId: 'management',
@@ -35,7 +35,7 @@ it('offers only Agent and Browser and keeps the layout name when a file tab is s
     await wrapper.get('[data-content-root]').trigger('click')
     const actions = menu.mock.lastCall![0].items
     expect(actions.map((item: { label: string }) => item.label)).toEqual(['Agent', 'Browser'])
-    // 说明：(两个工作区选项都显示图标)。
+    // user:“agent无图标，修一下”+(两个工作区选项都显示图标)。
     expect(actions.map((item: { icon: unknown }) => item.icon)).toEqual([Bot, Globe])
     actions[1].action()
     await wrapper.vm.$nextTick()

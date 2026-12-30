@@ -16,7 +16,7 @@ from lamtools_core.plugins.bundled.workflow.backend.runtime import (
     WorkflowPort,
     WorkflowRunner,
 )
-import lamtools_core.plugins.bundled.workflow.backend.runtime as workflow_runtime
+import lamtools_core.plugins.bundled.workflow.backend.runner_process as workflow_process
 import lamtools_core.tool.command_runner as command_runner
 from lamtools_core.runtime import RuntimeTaskRegistry
 from lamtools_core.tool.command_runner import CommandShell
@@ -63,9 +63,9 @@ async def test_workflow_wsl_forwards_only_explicit_env_and_inputs(monkeypatch, t
 
         return FakeProcess()
 
-    monkeypatch.setattr(workflow_runtime.sys, "platform", "win32")
-    monkeypatch.setattr(workflow_runtime, "_create_workflow_process", fake_create)
-    monkeypatch.setattr(workflow_runtime, "_python3_shim_dir", lambda: pytest.fail("WSL must use Linux python3"))
+    monkeypatch.setattr(workflow_process.sys, "platform", "win32")
+    monkeypatch.setattr(workflow_process, "_create_workflow_process", fake_create)
+    monkeypatch.setattr(workflow_process, "_python3_shim_dir", lambda: pytest.fail("WSL must use Linux python3"))
     monkeypatch.setattr(command_runner, "resolve_command_shell", lambda: shell)
     monkeypatch.setenv("WSLENV", "KEEP/p:PATH/p")
     monkeypatch.setenv("UNRELATED_SECRET", "do-not-forward")

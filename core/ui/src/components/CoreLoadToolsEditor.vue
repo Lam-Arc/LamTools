@@ -35,7 +35,7 @@
             </div>
           </div>
 
-          <!-- 说明：(模式与工具搜索复用结构并保留独立筛选)。 -->
+          <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(模式与工具搜索复用结构并保留独立筛选)。 -->
           <LibrarySearchField v-model.trim="modeQuery" class="loadtools-search mode-search" :label="t('搜索模式')" />
 
           <div class="mode-picker" role="listbox" :aria-label="t('选择工作模式')">
@@ -195,8 +195,8 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import LibrarySearchField from '@/components/LibrarySearchField.vue'
 import { t } from '@/i18n/index.ts'
 
@@ -220,7 +220,7 @@ import {
   Sparkles,
   SquareTerminal,
   Trash2,
-  Wrench,
+  Wrench
 } from 'lucide-vue-next'
 
 interface CatalogTool {
@@ -573,6 +573,7 @@ onMounted(fetchModes)
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 32%, transparent);
 }
 
@@ -596,9 +597,10 @@ onMounted(fetchModes)
   gap: var(--space-1);
   min-height: 36px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
-/* 说明：(保存按钮的配色直接采用共享主按钮配方) */
+/* user:“合并冗余实现”+(保存按钮的配色直接采用共享主按钮配方) */
 
 .loadtools-loading {
   min-height: 420px;
@@ -608,6 +610,19 @@ onMounted(fetchModes)
   gap: var(--space-2);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 58%, transparent);
   font-size: 13px;
+}
+
+.loadtools-loading-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: loadtools-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes loadtools-pulse {
+  0%, 100% { opacity: .36; }
+  50% { opacity: 1; }
 }
 
 .loadtools-workspace {
@@ -620,6 +635,7 @@ onMounted(fetchModes)
   overflow: visible;
   border-color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, var(--settings-main-background, var(--theme-main-background, #111111)));
 }
 
@@ -672,6 +688,7 @@ onMounted(fetchModes)
   padding: 0 var(--space-3);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: color-mix(in srgb, var(--theme-composer-text) 48%, transparent);
 }
@@ -721,6 +738,7 @@ onMounted(fetchModes)
   padding: var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--settings-card-text, var(--settings-main-text, var(--theme-main-text, #fff)));
   text-align: left;
@@ -806,6 +824,7 @@ onMounted(fetchModes)
   gap: var(--space-1);
   border: 1px dashed color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 18%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 62%, transparent);
   font-size: 13px;
   font-weight: 650;
@@ -995,7 +1014,7 @@ onMounted(fetchModes)
   cursor: pointer;
 }
 
-/* 说明：(工具选择复用共享复选框，保留原生多选数组绑定) */
+/* user:“合并冗余实现”+(工具选择复用共享复选框，保留原生多选数组绑定) */
 .all-tools-note {
   min-height: 86px;
   display: flex;
@@ -1004,6 +1023,7 @@ onMounted(fetchModes)
   padding: var(--space-4);
   border: 1px solid color-mix(in srgb, var(--orange) 22%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--orange) 7%, transparent);
   color: var(--orange);
 }
@@ -1029,6 +1049,7 @@ onMounted(fetchModes)
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 10%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .tool-group + .tool-group {
@@ -1238,6 +1259,7 @@ onMounted(fetchModes)
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .loadtools-loading-dot,
   .mode-picker-item {
     animation: none;
     transition: none;

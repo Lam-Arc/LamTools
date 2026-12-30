@@ -126,7 +126,7 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
   }))
   const style = computed<Record<string, string>>(() => ({
     '--keyboard-inset': `${keyboardInset.value}px`,
-    // 说明：(继承根上的安全区，
+    // user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(继承根上的安全区，
     // 不用 WebView 中常为零的 env() 覆盖宿主的真实手势栏高度)。
     // `--native-keyboard-inset` is published by a host whose window does not
     // shrink with the keyboard (the Android shell runs edge-to-edge), where the
@@ -134,7 +134,7 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
     // with the stylesheet default in workspace-shell.css.
     '--composer-bottom-offset': 'calc(max(var(--keyboard-inset), var(--native-keyboard-inset, 0px), var(--safe-area-bottom)) + var(--shell-bottom-inset, 6px))',
     '--composer-height': `${composerHeight.value}px`,
-    // 说明：(滚动区给小栏的实际高度及向上伸出的折叠按钮让位)。
+    // user:“哨兵是否永远高于小栏不会被小栏遮挡？”+(滚动区给小栏的实际高度及向上伸出的折叠按钮让位)。
     '--composer-queue-clearance': queueHeight.value
       ? `calc(${queueHeight.value}px + var(--composer-rest-bottom, 16px) + var(--space-4, 16px))`
       : '0px',
@@ -217,7 +217,7 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
     observedQueue = queue
     if (!composer || typeof ResizeObserver === 'undefined') return
 
-    // 说明：(下一帧同步输入框的高度，避免在尺寸通知里同步改变消息区布局)。
+    // user:“尾部消息被遮挡”+(下一帧同步输入框的高度，避免在尺寸通知里同步改变消息区布局)。
     resizeObserver = new ResizeObserver(scheduleMeasure)
     resizeObserver.observe(composer)
     if (queue) resizeObserver.observe(queue)

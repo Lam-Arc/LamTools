@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 说明：(引擎不可用不是服务断线。)
+// user:“这个everything依赖，你重做一下，让它更稳定一些”+(引擎不可用不是服务断线。)
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import LocalFilesView from '@/components/LocalFilesView.vue'

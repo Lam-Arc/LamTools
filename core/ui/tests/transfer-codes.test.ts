@@ -8,7 +8,7 @@ import {
 } from '../src/transfer/codes'
 
 /**
- * 说明：
+ * user:“文案与错误码一一对应（把 file_* 映射成中文人话）”+
  * 每一码都要有唯一一句人话；未知码不能吞掉传输层给的原文。
  */
 describe('transfer error codes', () => {

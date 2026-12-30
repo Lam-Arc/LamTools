@@ -11,10 +11,10 @@
     <header class="materials-head">
       <h1 v-if="!hideHeading" class="materials-title" data-section-heading>{{ t("资料库") }}</h1>
       <div class="materials-tools">
-        <!-- 说明：(库默认看全部项目；项目只是筛选与归属，
+        <!-- user:“库本身的全局与项目划分也仅是一个文件划分”+(库默认看全部项目；项目只是筛选与归属，
              不要求先选中项目才能看库)。 -->
-        <!-- 说明：(单项目也用现有筛选器进入该项目的归档文件夹)。 -->
-        <!-- 说明：(项目筛选使用应用内菜单)。 -->
+        <!-- user:“全修，但是不要过度工程化”+(单项目也用现有筛选器进入该项目的归档文件夹)。 -->
+        <!-- user:“下拉菜单不要用原生的”+(项目筛选使用应用内菜单)。 -->
         <UiSelect
           v-if="projectOptions.length"
           v-model="projectFilter"
@@ -28,9 +28,9 @@
         <button class="icon-button" type="button" :aria-label="sortLabel" :title="sortLabel" data-materials-sort @click="toggleSort">
           <ArrowDownWideNarrow :size="16" :stroke-width="1.8" aria-hidden="true" />
         </button>
-        <!-- 说明：(共享视图切换并保留本页的状态与保存方式)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(共享视图切换并保留本页的状态与保存方式)。 -->
         <LibraryViewToggle v-model="view" data-materials-view-toggle />
-        <!-- 说明：(共享搜索框并保留本页查询和无障碍标签)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(共享搜索框并保留本页查询和无障碍标签)。 -->
         <LibrarySearchField v-model="query" :label="t('搜索资料库')" :input-attrs="{ 'data-materials-search': '' }" class="materials-search" />
         <button class="library-button library-button--primary materials-new" type="button" :disabled="!projectId || !uploadFiles || uploading" :title="projectId ? t('上传到当前项目') : t('先进入一个项目')" data-materials-new @click="uploadHere">
           <Plus :size="14" :stroke-width="1.8" aria-hidden="true" />
@@ -64,7 +64,7 @@
         :aria-label="t('按最低星级筛选')" data-materials-rating-filter />
     </div>
 
-    <!-- 说明：(标签是检索键：点一个标签就只看带它的条目)。 -->
+    <!-- user:“让库能打 tag”+(标签是检索键：点一个标签就只看带它的条目)。 -->
     <div v-if="allTags.length" class="filter-tabs material-tag-filter" role="group" :aria-label="t('标签')" data-materials-tag-filter>
       <button
         v-for="tag in allTags"
@@ -140,7 +140,7 @@
       </div>
       <p v-else-if="activeTab === 'folders' && !childFolders.length && !openFolder && !filteringCards" class="full-area-note tab-empty" data-materials-folders-empty>{{ t("还没有归档 — 在文件卡片的菜单里「归到文件夹」就会出现在这里。") }}</p>
 
-      <!-- 说明：(筛选没命中时说清楚是“没有匹配”，
+      <!-- user:“去找四个库中用户体验最差的点，处理掉”+(筛选没命中时说清楚是“没有匹配”，
            并给一键清除；不再把“没匹配”冒充成“库是空的”，也不再因为存在文件夹而留白)。 -->
       <div v-else-if="!visible.length && hasFilter" class="full-area-empty" data-materials-no-results>
         <SundayStatusMark class="full-area-empty-icon" kind="empty" />
@@ -223,7 +223,7 @@
               :title="t('去掉标签 {0}', { 0: tag })"
               @click.stop="toggleTag(item, tag)"
             >{{ tag }}</button>
-            <!-- 说明：(操作卡片内标签时不触发文件打开)。 -->
+            <!-- user:“确保视觉、功能和交互不退化”+(操作卡片内标签时不触发文件打开)。 -->
             <span class="material-tag-entry" @click.stop>
               <input
                 :value="tagDraftFor(item)"
@@ -246,7 +246,7 @@
                 @focus="focusTagEditor(item)"
                 @blur="blurTagEditor(item)"
               />
-              <!-- 说明：(前缀补全，点一条直接落成标签) -->
+              <!-- user:“输入后空格或者回车自动生成新tag，支持补全”+(前缀补全，点一条直接落成标签) -->
               <span v-if="tagSuggestionsOpen(item)" :id="tagListId(item)" class="material-tag-suggest" role="listbox" :aria-label="t('标签建议')">
                 <button
                   v-for="(suggestion, index) in suggestionsFor(item)"
@@ -336,7 +336,7 @@
       </div>
     </template>
 
-    <!-- 说明：(用户能从条目查看实际用法和记录的使用位置)。 -->
+    <!-- user:“那你就去完成”+(用户能从条目查看实际用法和记录的使用位置)。 -->
     <Teleport to="body">
       <div v-if="usageItem" class="compare-dimmer" @click.self="closeUsage" @keydown.esc.stop.prevent="closeUsage">
         <section class="compare-panel" role="dialog" aria-modal="true" :aria-label="usageItem.name" data-material-usage-details>
@@ -358,7 +358,7 @@
       </div>
     </Teleport>
 
-    <!-- 说明：(挑素材时把候选并排摆开，比一张一张点开快) -->
+    <!-- user:“人只做观测和选用”+(挑素材时把候选并排摆开，比一张一张点开快) -->
     <Teleport to="body">
     <Transition name="library-dialog">
       <div v-if="comparing" class="compare-dimmer" @click.self="comparing = false">
@@ -422,7 +422,7 @@
       @update:input-value="folderNameDraft = $event"
       @confirm="confirmFolderName"
     />
-    <!-- 说明：(资料库这一份入口：
+    <!-- user:“文件树、资料库、预览器里对文件加「发送到设备」”+(资料库这一份入口：
          设备清单贴在点击处，选中即开始传输；点空白处收起)。 -->
     <div v-if="sendTarget" class="materials-send-layer" data-materials-send @click="sendTarget = null">
       <SendToDeviceMenu
@@ -469,7 +469,7 @@ import {
   MoreHorizontal,
   Play,
   Plus,
-  Star,
+  Star
 } from 'lucide-vue-next'
 import type { ProjectArtifact } from '@/types.ts'
 import { buildSpecimens, collectRules } from '@/library/style-assets.ts'
@@ -522,7 +522,7 @@ const props = defineProps<{
   artifactSignal?: unknown
   /** 上传文件到当前这一层（宿主负责选文件与传字节）。 */
   uploadFiles?: (folder: string) => Promise<void>
-  /** 说明：(展厅可接管复制，正常应用继续使用系统剪贴板)。 */
+  /** user:“交互测试”+(展厅可接管复制，正常应用继续使用系统剪贴板)。 */
   copyPath?: (path: string) => Promise<void>
   /** 全部项目（id/name）：库默认跨项目展示，项目只作为筛选与归属标签。 */
   projects?: Array<{ id: string; name: string }>
@@ -565,7 +565,7 @@ const ratingOptions = computed(() => [
 const cssPreviews = ref<Record<string, string>>({})
 const cssExamples = ref<Record<string, string>>({})
 /** 正在输入标签的那张卡，用来决定补全要不要露出来。 */
-// 说明：(补全焦点留在输入框，方向键选择并允许 Escape 收起)。
+// user:“确保视觉、功能和交互不退化”+(补全焦点留在输入框，方向键选择并允许 Escape 收起)。
 const tagListPrefix = `material-tags-${useId()}`
 const focusedTagId = ref('')
 const tagSuggestionIndex = ref(-1)
@@ -589,7 +589,7 @@ const actionError = ref('')
 /**
  * 「发送到设备」的当前目标与落点。
  *
- * 说明：(资料库这一份入口：卡片菜单里
+ * user:“文件树、资料库、预览器里对文件加「发送到设备」”+(资料库这一份入口：卡片菜单里
  * 选中文件后才出现设备清单，不选文件时不占位置)。
  */
 const sendTarget = ref<{ path: string; name: string; size: number } | null>(null)
@@ -598,8 +598,8 @@ const sendNotice = ref('')
 /** 正在转换的条目 id；转换有 IO，重复点会写第二份产物。 */
 const convertingId = ref('')
 let fetchRevision = 0
-/** 缩略图代次：换项目或卸载时 +1，让还在路上的取图结果作废，不落进新一面墙。 */
-let thumbRevision = 0
+/** Monotonic request token; invalidated previews cannot publish late results. */
+let previewSequence = 0
 
 /* ---- 卡片墙缩放：Ctrl+滚轮增减，资料与方案共用一档 ---- */
 const { zoom, onZoomWheel } = useLibraryZoom()
@@ -619,7 +619,7 @@ async function reload(): Promise<void> {
     return
   }
   const projectId = scopedProjectId.value
-  // 说明：(没有选中项目时列全部项目的资料，
+  // user:“库本身的全局与项目划分也仅是一个文件划分”+(没有选中项目时列全部项目的资料，
   // 不再因为当前项目为空就把整个库显示成空的)。
   const scope = projectId ? { project_id: projectId } : { all_projects: true }
   const revision = ++fetchRevision
@@ -631,9 +631,11 @@ async function reload(): Promise<void> {
       props.requestRpc, { ...scope, include_deleted: false }, () => revision === fetchRevision,
     )
     if (revision !== fetchRevision) return
-    items.value = listed
+    const nextItems = listed
       .map(normalizeArtifact)
       .filter((item): item is ProjectArtifact => item !== null)
+    invalidateChangedPreviews(nextItems)
+    items.value = nextItems
     if (openFolder.value && !folderExists(openFolder.value)) openFolder.value = ''
     void nextTick(observeCards)
     // 占用统计要逐个看磁盘大小：先让文件出现，数字稍后补上，别让它挡住整面墙。
@@ -665,12 +667,12 @@ const rootEl = ref<HTMLElement | null>(null)
 type PreviewJob = { item: ProjectArtifact; card?: HTMLElement }
 const thumbQueue = new Map<string, PreviewJob>()
 /** 同一范围内每张封面只请求一次，包括取不到而回退自绘封面的。 */
-const startedPreviews = new Set<string>()
+const startedPreviews = new Map<string, number>()
 let thumbObserver: IntersectionObserver | null = null
 const observedCards = new Set<HTMLElement>()
 // 请求结束才归还额度，切换项目只让旧结果失效，不是假装请求已取消。
 let activePreviews = 0
-// 说明：(分屏用 v-show
+// user:“当库这种资源消耗极大的页面分屏哪怕处于隐藏状态，也在不停的消耗资源”+(分屏用 v-show
 // 保活，隐藏的库页仍会跟着成果信号重载；这里用它自己的根节点是否在视口里判断真实可见性)。
 const paneVisible = ref(true)
 let rootObserver: IntersectionObserver | null = null
@@ -685,9 +687,9 @@ async function loadThumb(item: ProjectArtifact, revision: number): Promise<void>
   if (!path) return
   try {
     const response = await transport.request<{ status: number; headers: Record<string, string>; body: Uint8Array }>({
-      kind: 'http', method: 'GET', path,
+      kind: 'http', method: 'GET', path, cache: 'no-cache',
     })
-    if (revision !== thumbRevision) return
+    if (startedPreviews.get(item.artifact_id) !== revision) return
     if (response.status < 200 || response.status >= 300) return
     const bytes = Uint8Array.from(response.body)
     commitThumb(item.artifact_id, URL.createObjectURL(new Blob([bytes], {
@@ -698,7 +700,7 @@ async function loadThumb(item: ProjectArtifact, revision: number): Promise<void>
   }
 }
 
-// 说明：(卡片滚进视野才取封面：以前一打开资料库就把整库
+// user:“把这个做成按需加载”+(卡片滚进视野才取封面：以前一打开资料库就把整库
 // 261 份媒体全部拉一遍，现在只取用户真正看到的那几屏)。
 function takeNextPreview(root: HTMLElement): PreviewJob | undefined {
   // 明确点开的对比先取；普通卡片只取仍可见、仍在墙上的。
@@ -715,7 +717,6 @@ function takeNextPreview(root: HTMLElement): PreviewJob | undefined {
 }
 
 function pumpThumbs(): void {
-  const revision = thumbRevision
   const root = rootEl.value
   if (!root) return
   while (paneVisible.value && thumbQueue.size && activePreviews < THUMB_CONCURRENCY) {
@@ -723,7 +724,8 @@ function pumpThumbs(): void {
     if (!job) return
     const { item, card } = job
     thumbQueue.delete(item.artifact_id)
-    startedPreviews.add(item.artifact_id)
+    const revision = ++previewSequence
+    startedPreviews.set(item.artifact_id, revision)
     if (card) {
       thumbObserver?.unobserve(card)
       observedCards.delete(card)
@@ -807,8 +809,38 @@ function stopObservingCards(): void {
   thumbQueue.clear()
 }
 
+// Refresh only changed/removed files, preserving other visible and queued covers.
+function previewIdentity(item: ProjectArtifact): string {
+  return JSON.stringify([item.updated_at, item.path, item.uri, item.name, item.mime_type,
+    item.kind, item.availability, item.missing, item.usage?.example])
+}
+
+function invalidateChangedPreviews(nextItems: ProjectArtifact[]): void {
+  if (!items.value.length) return
+  const nextById = new Map(nextItems.map(item => [item.artifact_id, previewIdentity(item)]))
+  const changed = items.value.filter(item => nextById.get(item.artifact_id) !== previewIdentity(item))
+  if (!changed.length) return
+  const nextThumbs = new Map(thumbs.value)
+  const nextHtml = { ...htmlPreviews.value }
+  const nextCss = { ...cssPreviews.value }
+  const nextExamples = { ...cssExamples.value }
+  for (const { artifact_id: id } of changed) {
+    startedPreviews.delete(id)
+    thumbQueue.delete(id)
+    const url = nextThumbs.get(id)
+    if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+    nextThumbs.delete(id)
+    delete nextHtml[id]
+    delete nextCss[id]
+    delete nextExamples[id]
+  }
+  thumbs.value = nextThumbs
+  htmlPreviews.value = nextHtml
+  cssPreviews.value = nextCss
+  cssExamples.value = nextExamples
+}
+
 function releaseThumbs(): void {
-  thumbRevision += 1
   htmlPreviews.value = {}
   cssPreviews.value = {}
   cssExamples.value = {}
@@ -832,7 +864,7 @@ function coverLabel(item: ProjectArtifact): string {
 }
 
 onMounted(() => {
-  // 说明：(根节点离开视口或整块 display:none 时
+  // user:“哪怕处于隐藏状态，也在不停的消耗资源”+(根节点离开视口或整块 display:none 时
   // 暂停取数与封面队列，重新出现时补一次)。
   if (typeof IntersectionObserver !== 'undefined' && rootEl.value) {
     rootObserver = new IntersectionObserver((entries) => {
@@ -900,7 +932,7 @@ watch(() => props.projects, () => {
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
 watch(() => props.artifactSignal, (signal) => {
   if (!isArtifactSignal(signal)) return
-  // 说明：(每写一份成果就重建整面墙，会把正在流式输出的
+  // user:“桌面端出字卡卡的”+(每写一份成果就重建整面墙，会把正在流式输出的
   // 回复挤在后面；信号合并到静默 400ms 之后再取一次)。
   if (reloadTimer) clearTimeout(reloadTimer)
   reloadTimer = setTimeout(() => {
@@ -960,7 +992,7 @@ function workRootOf(item: ProjectArtifact): string {
 }
 
 /** 有没有正在生效的筛选（关键词 / 标签 / 非「全部」页签）——空态据此区分“没匹配”与“库是空的”。 */
-// 说明：(评分是筛选门槛，可与标签、搜索合用，不改变排序)。
+// user:“支持分组分类打 tag 评分重命名，筛选排序搜索”+(评分是筛选门槛，可与标签、搜索合用，不改变排序)。
 const filteringCards = computed(() => Boolean(query.value.trim()) || Boolean(activeTag.value) || minRating.value !== '0')
 const hasFilter = computed(() => filteringCards.value
   || (projectOptions.value.length > 0 && Boolean(projectFilter.value))
@@ -976,7 +1008,7 @@ const visible = computed(() => {
       // 在文件夹里看这一层：直属文件，不穿透到更深的层。
       if (folder !== level) return false
     } else if (activeTab.value === 'folders' && !filteringCards.value) {
-      // 说明：(在「文件夹」页签搜索时让位给文件结果：
+      // user:“去找四个库中用户体验最差的点，处理掉”+(在「文件夹」页签搜索时让位给文件结果：
       // 搜索覆盖整个库，而不是只搜根上那几个文件)。
       if (!folder) return false
     }
@@ -989,7 +1021,7 @@ const visible = computed(() => {
     list = list.filter(item => mediaGroup(item) === activeTab.value)
   }
   if (keyword) {
-    // 说明：(标签是主检索键：搜索同时匹配名称、
+    // user:“去找四个库中用户体验最差的点，处理掉”+(标签是主检索键：搜索同时匹配名称、
     // 标签与文件名；否则按标签找不到文件，用户会以为标签功能坏了)。
     list = list.filter(item => [
       item.name,
@@ -1002,7 +1034,7 @@ const visible = computed(() => {
   }
   return [...list].sort((left, right) => {
     if (sort.value === 'name') return left.name.localeCompare(right.name)
-    // 说明：(人和 Agent 都能按星级挑素材，同分看最近使用)。
+    // user:“那你就去完成”+(人和 Agent 都能按星级挑素材，同分看最近使用)。
     if (sort.value === 'rating') {
       const rating = (right.rating ?? 0) - (left.rating ?? 0)
       if (rating) return rating
@@ -1014,7 +1046,7 @@ const visible = computed(() => {
 })
 
 const statsLine = computed(() => {
-  // 说明：(手机取不到存储统计时仍显示实际文件数量)。
+  // user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(手机取不到存储统计时仍显示实际文件数量)。
   const count = stats.value?.count ?? items.value.length
   const label = stats.value
     ? t("{0} 个文件 · {1}", { 0: count, 1: formatBytes(stats.value.bytes) })
@@ -1074,7 +1106,7 @@ function isCssPreview(item: ProjectArtifact): boolean {
   return item.mime_type === 'text/css' || fileExtension(item.path || item.name).toLowerCase() === 'css'
 }
 
-// 说明：(渲染只读缓存，进入视野或主动打开对比才读原文件)。
+// user:“收集的前端样式渲染出来展示”+(渲染只读缓存，进入视野或主动打开对比才读原文件)。
 function htmlPreviewFor(item: ProjectArtifact): string {
   return htmlPreviews.value[item.artifact_id] ?? ''
 }
@@ -1083,7 +1115,7 @@ async function loadHtmlPreview(item: ProjectArtifact, revision: number): Promise
   try {
     const result = await props.requestRpc('artifact.text', { artifact_id: item.artifact_id })
     const text = String(result.text ?? '')
-    if (text && revision === thumbRevision) htmlPreviews.value = { ...htmlPreviews.value, [item.artifact_id]: text }
+    if (text && startedPreviews.get(item.artifact_id) === revision) htmlPreviews.value = { ...htmlPreviews.value, [item.artifact_id]: text }
   } catch {
     // 读不到就保持原封面。
   }
@@ -1098,8 +1130,8 @@ async function loadCssPreview(item: ProjectArtifact, revision: number): Promise<
   try {
     const result = await props.requestRpc('artifact.text', { artifact_id: item.artifact_id })
     const text = String(result.text ?? '')
-    if (!text || revision !== thumbRevision) return
-    // 说明：(有用法示例的 CSS 直接用原文件渲染，进入视野才获取)。
+    if (!text || startedPreviews.get(item.artifact_id) !== revision) return
+    // user:“以易用和美观为第一性，同时保障性能”+(有用法示例的 CSS 直接用原文件渲染，进入视野才获取)。
     const example = item.usage?.example?.trim()
     if (example?.startsWith('<')) {
       const theme = window.getComputedStyle(rootEl.value || document.documentElement)
@@ -1223,11 +1255,11 @@ function open(item: ProjectArtifact): void {
 const splitWorkspace = useOptionalWorkspace()
 
 /**
- * 说明：
+ * user:“默认打开也跟文本文件一样 用分屏预览打开”+
  * (资料库点击先按类型进分屏，分屏用不了才交给系统默认应用)。
  */
 async function openDefault(item: ProjectArtifact): Promise<void> {
-  // 说明：(整版资料库点开文件要先收起自己、
+  // user:“点产物，出现分屏是直接把 agent 区给占了”+(整版资料库点开文件要先收起自己、
   // 再让分屏出现在右边；这段收口只有宿主知道，所以优先走宿主给的回调)。
   if (props.openProjectFile) {
     const actual = await resolveActualPath(item)
@@ -1246,7 +1278,7 @@ async function openDefault(item: ProjectArtifact): Promise<void> {
 /**
  * 条目的真实磁盘路径：工作区文件直接展开，上传原件先向附件通道换路径。
  *
- * 说明：
+ * user:“在资料库条目上补：预览、转换、用默认应用打开”+
  * (三个动作都要落在同一个真实文件上，所以路径解析只写这一处，不让三份各猜一遍。)
  */
 async function resolveActualPath(item: ProjectArtifact): Promise<string> {
@@ -1275,7 +1307,7 @@ async function openInSplit(item: ProjectArtifact): Promise<boolean> {
 }
 
 /**
- * 说明：
+ * user:“预览（走统一链路）”+
  * (灯箱就是那条统一链路：同一个 resolve 三态决定能看什么、看不了时说什么；
  * 这里不判断扩展名，也不自己找渲染器。)
  */
@@ -1296,7 +1328,7 @@ function failureDetail(payload: Uint8Array, fallback: string): string {
 }
 
 /**
- * 说明：
+ * user:“转换（复用现有 document_normalize.py 的 docx/pdf/xlsx → Markdown）”+
  * (转换是一个完整动作：后端写进「转换/」并登记成条目，成功后就地刷新这面墙；
  * 失败把原因放在就近的错误行上，不允许点了没反应。)
  */
@@ -1370,7 +1402,7 @@ function clearSelection(): void {
 }
 
 /* ---- 拖动连续选中 ---- */
-// 说明：(按下后拖过的条目进入选中，反向拖回同一格则取消；
+// user:“支持鼠标拖动、触屏滑动连续选中多个条目”+(按下后拖过的条目进入选中，反向拖回同一格则取消；
 // 只在越过位移阈值后接管，单击打开、双击与右键菜单照旧；鼠标与触屏统一走 pointer 事件。)
 interface DragPaintState {
   pointerId: number
@@ -1564,7 +1596,7 @@ async function uploadHere(): Promise<void> {
 /**
  * 打开「发送到设备」：先确认这条资料在本机有绝对路径，再把设备清单浮在原地。
  *
- * 说明：(没有本机路径的资料根本发不了，
+ * user:“对端离线/未配对给可读原因，不要静默失败”+(没有本机路径的资料根本发不了，
  * 这里当场说明，而不是打开一个空清单让用户猜)。
  */
 function openSendToDevice(item: ProjectArtifact, event: MouseEvent): void {
@@ -1614,7 +1646,7 @@ function openMenu(event: MouseEvent, item: ProjectArtifact): void {
       // 语义分组：文件级操作与整理操作各成一组（组头可折叠、状态有记忆）；
       // 危险操作不入组，始终裸露在菜单尾部，不能被折叠藏起来。
       { id: 'open', get label() { return t("打开") }, group: MATERIALS_FILE_GROUP, action: () => void openDefault(item) },
-      // 说明：
+      // user:“在资料库条目上补：预览（走统一链路）、转换…、用默认应用打开”+
       // (预览进灯箱、转换产出 Markdown 条目；两者都只调用既有能力。)
       { id: 'preview', get label() { return t("预览") }, group: MATERIALS_FILE_GROUP, action: () => void previewItem(item) },
       ...(item.usage?.entry || item.used_in?.length
@@ -1628,7 +1660,8 @@ function openMenu(event: MouseEvent, item: ProjectArtifact): void {
         action: () => void convertItem(item),
       },
       { id: 'open-system', get label() { return t("使用默认应用打开") }, group: MATERIALS_FILE_GROUP, action: () => void openWithSystem(item) },
-      // 说明：(资料库这一条入口：路径取同一条 absoluteArtifactPath，
+      // user:“文件树、资料库、预览器里对文件加「发送到设备」——列出已信任设备（含在线状态与
+      // 直连/中继），选中后开始传输”+(资料库这一条入口：路径取同一条 absoluteArtifactPath，
       // 不另算一遍；发送本身交给统一的设备清单组件)。
       {
         id: 'send',

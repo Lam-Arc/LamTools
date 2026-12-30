@@ -73,6 +73,10 @@ describe('Sunday M package updates in the existing About & Updates surface', () 
         await flushPromises()
         expect(native).toHaveBeenLastCalledWith('android_update', { operation: 'install' })
         expect(state.installState.value).toBe('downloaded') // Android cancel/retry must be possible.
+        await wrapper.get('[data-run-installer]').trigger('click')
+        await flushPromises()
+        expect(native.mock.calls.filter(([, { operation }]) => operation === 'install')).toHaveLength(2)
+        expect(state.installState.value).toBe('downloaded')
       } finally {
         wrapper.unmount()
       }

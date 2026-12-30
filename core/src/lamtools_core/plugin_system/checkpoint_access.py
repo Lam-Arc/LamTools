@@ -1,4 +1,4 @@
-"""说明：(检查点门面共用原操作和会话可见性，只恢复对话，不引入第二套恢复权威)。"""
+"""user:“继续，把 2 阶段都做完”+(检查点门面共用原操作和会话可见性，只恢复对话，不引入第二套恢复权威)。"""
 from lamtools_core.async_tasks import finish_on_cancel
 from .durable_access import _json
 from .sessions import SessionError
@@ -23,7 +23,7 @@ class PluginCheckpointAPI:
         self._sessions = context.service("sessions")
 
     def _current_host(self, expected=None):
-        # 说明：(可见性读取后和只读发布前复用同一目录/会话/宿主/存储检查，不向失效的旧权威继续派发)。
+        # user:“复用原宿主权威”+(可见性读取后和只读发布前复用同一目录/会话/宿主/存储检查，不向失效的旧权威继续派发)。
         if self._context.resolved_operation_catalog() is not self._catalog or self._context.service("sessions") is not self._sessions:
             raise CheckpointAccessError("checkpoint/host-changed", "Checkpoint host changed")
         if self._sessions is None:
@@ -78,14 +78,14 @@ class PluginCheckpointAPI:
         finally:
             self._scope.release()
 
-    # 说明：(检查点列表/创建/恢复接口已移除，
+    # user:“我不是很早之前就决策说要把它取消掉 删掉了吗”+(检查点列表/创建/恢复接口已移除，
     # 插件只剩按消息锚点的分叉与回退。)
     async def rollback(self, session_id, *, turn_id):
         return await self._call("session.rollback", session_id, turn_id=_id(turn_id))
 
     async def fork(self, session_id, *, turn_id=None, new_session_id=None, title=""):
         if turn_id is None:
-            # 说明：(检查点边界已移除，分叉只接受回合锚点)。
+            # user:“我不是很早之前就决策说要把它取消掉 删掉了吗”+(检查点边界已移除，分叉只接受回合锚点)。
             raise CheckpointAccessError("checkpoint/invalid-boundary", "A turn boundary is required")
         if type(title) is not str or len(title) > 256 or "\x00" in title:
             raise CheckpointAccessError("checkpoint/invalid-title", "Title must be text of at most256 characters")

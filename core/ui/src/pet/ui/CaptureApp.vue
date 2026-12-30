@@ -1,12 +1,17 @@
 <script setup lang="ts">
+import { isInternalSessionId } from '@/sessions/visibility.ts'
 /**
  * 独立截图窗口的根组件：加载静态截图、维持心跳、负责发送与退出。
  *
- * 说明：
+ * user:“任何步骤按 Esc 都可以安全退出”+
  * (Esc/取消/关闭/发送完成都走同一个 close 命令；窗口销毁后宿主状态一起清空。
  *  页面每秒发一次心跳，宿主看门狗据此判断页面是否还活着。)
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import QuickAnswerCard from './QuickAnswerCard.vue'
+import { useOverlayTheme } from './overlayTheme.ts'
+useOverlayTheme()
+import { createQuickAsk } from '../ping/quickAsk'
 import CaptureEditor, { type CaptureSelectionMeta } from './CaptureEditor.vue'
 import { regionToFrame } from '../capture/geometry.ts'
 import type { CapturedFrame } from '../bridge.ts'
@@ -24,6 +29,7 @@ const props = defineProps<{
   presetRegion?: [number, number, number, number] | null
 }>()
 
+const quickAsk = createQuickAsk()
 const busy = ref(false)
 // 标注层圈选 → 截图内像素；无效或没带选区时为 null，保持 Ping 原来的空框选。
 const initialRegion = computed(() => (
@@ -42,10 +48,11 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 async function cancel(): Promise<void> {
-  // 说明：(关闭时使进行中的发送失效并停止客户端)。
+  // user:“任何步骤按 Esc 都可以安全退出”+(关闭时使进行中的发送失效并停止客户端)。
   if (closing) return
   closing = true
   generation++
+  quickAsk.close()
   activeClient?.close()
   activeClient = null
   busy.value = false
@@ -65,7 +72,7 @@ async function send(payload: { blob: Blob; text: string; meta: CaptureSelectionM
   error.value = ''
   const run = ++generation
   let client: ReturnType<typeof createPetAgentClient> | undefined
-  // 说明：(准备阶段失败也显示错误并解除忙碌，允许重试或退出)。
+  // user:“确保视觉、功能和交互不退化”+(准备阶段失败也显示错误并解除忙碌，允许重试或退出)。
   try {
     const configText = await bridge.readConfigText().catch(() => null)
     if (run !== generation) return
@@ -75,6 +82,11 @@ async function send(payload: { blob: Blob; text: string; meta: CaptureSelectionM
     client = createPetAgentClient(base)
     activeClient = client
     const host = new PetAgentHost(client, config.bindings)
+    if (!host.bindings.ping.sessionId || isInternalSessionId(host.bindings.ping.sessionId)) {
+      await quickAsk.ask(base, payload.text, payload.blob)
+      busy.value = false
+      return
+    }
     const target = await host.pingTarget()
     if (run !== generation) return
     const channel = host.channel(target.projectId || null, target.sessionId)
@@ -86,7 +98,7 @@ async function send(payload: { blob: Blob; text: string; meta: CaptureSelectionM
       `ping-select-${stamp}.png`,
     )
     if (run !== generation) return
-    // 说明：
+    // user:“ping的所有东西都是按引导进去的，不是按排队进去的”+
     // (发送走与 Ping 环相同的通道：活动回合里是引导，不排队。)
     const result = await channel.send(payload.text, [client.attachmentInput(upload)])
     if (run !== generation) return
@@ -110,7 +122,7 @@ async function send(payload: { blob: Blob; text: string; meta: CaptureSelectionM
 /**
  * 屏幕翻译：复用直调（direct.*）这条不进 Agent Loop 的直路。
  *
- * 说明：(截图窗口已经握着同一套
+ * user:“用现有模型直调通道…不要接第三方翻译 API”+(截图窗口已经握着同一套
  * DirectTransport；这里只把 JSON-RPC 包成编辑器要的翻译函数，挑模型、发起与
  * 轮询都在 translate/client.ts，窗口自己不碰模型细节)。
  */
@@ -140,6 +152,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   generation++
+  quickAsk.close()
   activeClient?.close()
   activeClient = null
   window.removeEventListener('keydown', onKeydown)
@@ -168,6 +181,7 @@ onBeforeUnmount(() => {
       <button v-if="bootError" type="button" class="capture-boot__close" @click="cancel">关闭（Esc）</button>
     </div>
   </div>
+  <QuickAnswerCard :state="quickAsk.state" @close="cancel" />
 </template>
 
 <style scoped>
@@ -186,6 +200,7 @@ onBeforeUnmount(() => {
   padding: 20px 24px;
   border: 1px solid rgba(238, 243, 251, 0.14);
   border-radius: 14px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(20, 23, 28, 0.94);
   text-align: center;
 }
@@ -207,6 +222,7 @@ onBeforeUnmount(() => {
   padding: 7px 18px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(238, 243, 251, 0.9);
   color: #14171c;
   font: inherit;

@@ -1,21 +1,30 @@
 ﻿<template>
-  <div class="chat-thread" data-ui-id="chat.thread">
+  <div class="chat-thread" data-ui-id="chat.thread" :data-chat-kind="personalAssistant ? 'personal' : 'project'">
     <div v-if="messages.length === 0 && showEmptyState" class="sidebar-empty">
       <slot name="empty">
         <span><SundayStatus kind="empty">{{ t("暂无消息，发送一个任务。") }}</SundayStatus></span>
       </slot>
     </div>
 
-    <MessageView
-      v-for="msg in messages"
-      :key="msg.id"
+    <template v-for="{ message: msg, receipts } in timelineRows" :key="msg.id"
+      v-memo="[msg, receipts, personalAssistant, assistantLabelForMessage(msg), processExpandedIds.has(msg.id), messageActions, voiceScope, messageTurnActive(msg), messageTurnStatus(msg), messageActiveTurnId(msg), lockedMessageIds.has(msg.id), autoPlotMath, decisionsDisabled, readEditBasis]">
+    <div v-if="receipts" class="message-view sunday-receipt-run">
+      <div class="sunday-receipt-stack" :class="{ 'is-grouped': receipts.length > 1 }" :data-receipt-count="receipts.length">
+        <template v-for="(entry, index) in receipts" :key="entry.id">
+          <SundayOutcomeReceipt v-if="entry.receipt.kind === 'outcome'" :receipt="entry.receipt.value" :hide-title="sameOutcomeTitle(receipts[index - 1]?.receipt, entry.receipt)" @open="emit('open-delegation', $event)" />
+          <SundayDelegationReceipt v-else :task="entry.receipt.value" @open="emit('open-delegation', $event)" />
+        </template>
+      </div>
+    </div>
+    <MessageView v-else
       :data-message-id="msg.id"
-      v-memo="[msg, assistantLabelForMessage(msg), processExpandedIds.has(msg.id), messageActions, messageTurnActive(msg), messageTurnStatus(msg), messageActiveTurnId(msg), lockedMessageIds.has(msg.id), autoPlotMath, decisionsDisabled, readEditBasis]"
       :motion-enter="!initialMessageIds.has(msg.id)"
+      :personal-assistant="personalAssistant"
       :msg="msg"
         :assistant-label="assistantLabelForMessage(msg)"
         :process-expanded-ids="processExpandedIds"
         :message-actions="messageActions"
+        :voice-scope="voiceScope"
         :transport="transport"
       :project-id="projectId"
       :work-root="workRoot"
@@ -49,6 +58,7 @@
           <slot name="message-footer" v-bind="slotProps" />
         </template>
       </MessageView>
+    </template>
 
       <PluginSystemContributions region="message" />
     <slot name="tail" />
@@ -56,6 +66,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
+import { groupAdjacentReceipts } from '@/helpers/receiptGroups'
+import SundayDelegationReceipt from '@/components/SundayDelegationReceipt.vue'
+import SundayOutcomeReceipt from '@/components/SundayOutcomeReceipt.vue'
+import type { SundayDelegation, SundayOutcome } from '@/composables/useSundayDelegations'
 import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
@@ -80,6 +95,9 @@ defineSlots<{
 const props = withDefaults(
   defineProps<{
     messages: CoreMessage[]
+    personalAssistant?: boolean
+    delegations?: readonly SundayDelegation[]
+    recentOutcomes?: readonly SundayOutcome[]
     /** Render the generic empty message when there are no messages. */
     showEmptyState?: boolean
     assistantLabel?: string
@@ -89,6 +107,7 @@ const props = withDefaults(
     processExpandedIds?: Set<string>
     /** Show hover actions (copy / fork / roll back) under assistant replies */
     messageActions?: boolean
+    voiceScope?: string
     /** Connection-neutral backend used for artifact bytes. */
     transport: LamToolsTransport
     /** Project id whose work_root contains the image artifact paths */
@@ -103,13 +122,13 @@ const props = withDefaults(
     turnStatus?: string
     /** 最后一次上下文压缩边界之前的消息 id：编辑/分叉/回退入口在这些回合隐藏。 */
     lockedMessageIds?: Set<string>
-    /** 说明：(编辑入口读取版本时不使整条消息列表随每次回执重绘)。 */
+    /** user:“全修”+(编辑入口读取版本时不使整条消息列表随每次回执重绘)。 */
     readEditBasis?: () => CoreMessageEditBasis | undefined
     /** Automatically plot supported display-math formulas in final answers. */
     autoPlotMath?: boolean
     /** 面板内部：子代理行明确不可点（点击不抛事件、无障碍标注不可交互）。 */
     subAgentRowsInert?: boolean
-    /** 说明：(跨聊天过程可读，审批须在来源聊天处理)。 */
+    /** user:“多界面分屏”+(跨聊天过程可读，审批须在来源聊天处理)。 */
     decisionsDisabled?: boolean
   }>(),
   {
@@ -129,6 +148,63 @@ const props = withDefaults(
   },
 )
 
+// Presentation-only timeline receipts. Never alter the conversation or model context.
+function timestamp(value?: string): number {
+  if (!value) return NaN
+  return Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(value) ? value : value + 'Z')
+}
+const receiptById = computed(() => {
+  const rows = new Map<string, SundayDelegation>()
+  if (!props.personalAssistant || !props.messages.length) return rows
+  const start = timestamp(props.messages[0]?.timestamp)
+  if (!Number.isFinite(start)) return rows
+  for (const task of props.delegations || []) {
+    const time = timestamp(task.created_at)
+    if (task.id && task.thread_id && Number.isFinite(time) && time >= start) rows.set('delegation:' + task.id, task)
+  }
+  return rows
+})
+const outcomeById = computed(() => {
+  const rows = new Map<string, SundayOutcome>()
+  if (!props.personalAssistant) return rows
+  const start = timestamp(props.messages[0]?.timestamp)
+  for (const receipt of [...(props.recentOutcomes || []), ...(props.delegations || []).flatMap(task => task.outcomes || [])]) {
+    const time = timestamp(receipt.created_at)
+    if (receipt.id && Number.isFinite(time) && (!Number.isFinite(start) || time >= start)) rows.set('outcome:' + receipt.id, receipt)
+  }
+  return rows
+})
+const visibleMessages = computed(() => {
+  if (!receiptById.value.size && !outcomeById.value.size) return props.messages
+  const receipts = [...receiptById.value, ...outcomeById.value].map(([id, task]) => ({
+    id, role: 'system' as const, content: '', timestamp: task.created_at!
+  })).sort((a, b) => timestamp(a.timestamp) - timestamp(b.timestamp))
+  const rows: CoreMessage[] = []
+  let cursor = 0
+  for (const message of props.messages) {
+    const time = timestamp(message.timestamp)
+    while (cursor < receipts.length && timestamp(receipts[cursor].timestamp) < time) rows.push(receipts[cursor++])
+    rows.push(message)
+  }
+  rows.push(...receipts.slice(cursor))
+  return rows
+})
+
+// Group only consecutive presentation receipts. Every receipt keeps its own key,
+// record and click destination; real messages (including decisions) are barriers.
+type TimelineReceipt = { kind: 'outcome'; value: SundayOutcome } | { kind: 'delegation'; value: SundayDelegation }
+function sameOutcomeTitle(previous: TimelineReceipt | undefined, current: TimelineReceipt): boolean {
+  return previous?.kind === 'outcome' && current.kind === 'outcome'
+    && previous.value.delegation_id === current.value.delegation_id
+    && previous.value.title === current.value.title
+}
+const timelineRows = computed(() => groupAdjacentReceipts<CoreMessage, TimelineReceipt>(visibleMessages.value, id => {
+  const outcome = outcomeById.value.get(id)
+  if (outcome) return { kind: 'outcome', value: outcome }
+  const delegation = receiptById.value.get(id)
+  return delegation ? { kind: 'delegation', value: delegation } : undefined
+}))
+
 function assistantLabelForMessage(message: CoreMessage): string {
   const runtimeModelId = typeof message.metadata?.runtime_model_id === 'string'
     ? message.metadata.runtime_model_id.trim()
@@ -137,7 +213,7 @@ function assistantLabelForMessage(message: CoreMessage): string {
   return props.assistantModelLabels[runtimeModelId] || runtimeModelId.toUpperCase()
 }
 
-// 说明：“修，不要出错”+(运行状态只影响本轮助手消息；
+// user:“我发消息的一瞬间也是”“修，不要出错”+(运行状态只影响本轮助手消息；
 // 历史消息与用户消息保持稳定，锁定集合按本条成员关系参与缓存，避免整段历史重绘)。
 function messageTurnActive(message: CoreMessage): boolean {
   return props.turnActive && message.role === 'assistant' && Boolean(props.activeTurnId)
@@ -153,6 +229,7 @@ function messageTurnStatus(message: CoreMessage): string {
 }
 
 const emit = defineEmits<{
+  'open-delegation': [threadId: string]
   'toggle-process': [messageId: string]
   'decision-select': [payload: { partId: string; option: DecisionOption; response: string }]
   'question-submit': [payload: { partId: string; groupId: string; text: string; answers: Record<string, string> }]

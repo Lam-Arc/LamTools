@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "voice": "sunday-qing-ling-v1",
+  "label": "晴铃",
+  "style": "清亮俏皮",
+  "provenance": {
+    "kind": "independent-project-synthetic-voice-distillation",
+    "teacher": "Qwen3-TTS 1.7B VoiceDesign Q8_0",
+    "teacher_sha256": "575610ab1ddcca4dca6bd9a64bcd859d93bbad8764f9cab24e1dbc0c51f62276",
+    "train_clips": 14,
+    "held_out_clips": 2,
+    "epochs": 4,
+    "selected_epoch": 2,
+    "rank": 8,
+    "training_material": "Software-synthesized original text; no human recordings or private voices",
+    "teacher_source": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+    "base_source": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "gguf_source": "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF",
+    "source_weights_license": "Apache-2.0",
+    "teacher_generation": {
+      "language": "chinese",
+      "seed": 42,
+      "temperature": 0.8,
+      "sub_temperature": 0.85
+    },
+    "codec_sha256": "1883beeed99348fc35e23dd225e9082f93f6f8c109330a33d935baa8acdbfd94",
+    "gguf_revision": "b7ee2e8c7459c3bea99da23e3d178125a7d1713c",
+    "gguf_kind": "Public Serveurperso Q8_0 conversion of Qwen weights; not a Qwen-released GGUF",
+    "teacher_cli": "fr4j4/qwen-tts-cpp-server v0.1.0 Windows CUDA",
+    "teacher_cli_sha256": "4099cf863fd68e76764b3d04b0db87afbfadbd988efd4053ce24c6d2c9dd3471"
+  },
+  "base_sha256": "4b9a33a236908dd9435a42f7a396e38038329d053b704342a6413c08544c4fda",
+  "files": {
+    "adapter.lora": {
+      "bytes": 4588524,
+      "sha256": "261c846be34e44453692b802da063007bf2372327d6d1e1d34b3b9afa3a86138"
+    },
+    "speaker.spk": {
+      "bytes": 8192,
+      "sha256": "133275180d62d9aec9c3aafed28d4d165302ba93549df09b81ba243b39f0f020"
+    }
+  }
+}

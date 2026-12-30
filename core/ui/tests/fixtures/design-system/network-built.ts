@@ -1,6 +1,6 @@
 import { mount, mountQuick } from '../../../../src/lamtools_core/plugins/bundled/network-exploration/ui/page.mjs'
 import variables from '@/styles/variables.css?inline'
-// 说明：(直接加载随应用分发的插件产物，检查自己的样式和节点请求)。
+// user:“确保视觉、功能和交互不退化”+(直接加载随应用分发的插件产物，检查自己的样式和节点请求)。
 const style = document.createElement('style')
 style.textContent = variables
 document.head.append(style)

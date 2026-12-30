@@ -11,7 +11,7 @@ import {
 import ProcessIcon, { ProcessChevron } from '@/components/process/ProcessIcon.vue'
 
 /**
- * 说明：
+ * user:“废弃通用的扳手（Wrench）图标，所有内置及系统级能力必须映射至语义明确的专属图标”
  * +(过程行的图标必须说清这一步在干什么：认得出就给专属图标，认不出走 generic，
  * 任何输入都不许再落到扳手上。)
  */
@@ -246,7 +246,7 @@ describe('ProcessIcon.vue · 状态叠加', () => {
     expect(wrapper.attributes('data-process-icon-kind')).toBe('file-read')
   })
 
-  // 说明：(运行态不再画旋转细环：状态只靠图标本身与行内流光表达。)
+  // user:“把圈去掉”+(运行态不再画旋转细环：状态只靠图标本身与行内流光表达。)
   it('stays static while running because the ring was removed', () => {
     const wrapper = mount(ProcessIcon, { props: { ...base, status: 'running' } })
     expect(wrapper.classes()).toContain('process-icon--running')
@@ -261,7 +261,7 @@ describe('ProcessIcon.vue · 状态叠加', () => {
     expect(wrapper.find('.process-icon__badge').exists()).toBe(false)
   })
 
-  // 说明：(失败只让图标与摘要变红，
+  // user:“我不是说错误标红吗？…就是仅仅简简单单地标红就行了”+(失败只让图标与摘要变红，
   // 不再额外挂角标小点；运行态的细环此前也已按要求移除。)
   it('marks failure by colour alone, with no extra badge or ring', () => {
     for (const status of ['failed', 'error'] as const) {

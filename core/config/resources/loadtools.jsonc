@@ -4,6 +4,7 @@
     "consider": {
       "description": "Consider mode: use read-only tools for analysis and research; do not modify files",
       "tools": [
+        "run_code",
         "read_file",
         "list_dir",
         "search_files",

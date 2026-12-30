@@ -14,7 +14,7 @@
                 <strong>{{ t("外观") }}</strong>
                 <span>{{ t("选择主题随系统变化、固定在一个模式，或按时段自动切换。") }}</span>
               </div>
-              <!-- 说明：(外观单选组保留原样式并支持键盘切换)。 -->
+              <!-- user:“确保视觉、功能和交互不退化”+(外观单选组保留原样式并支持键盘切换)。 -->
               <div class="theme-mode-options" role="radiogroup" :aria-label="t('外观模式')" @keydown="onRadioGroupKeydown">
                 <button
                   v-for="mode in appearanceModes"

@@ -5,7 +5,7 @@ import { normalizeNote } from '@/study/api'
 import type { StudyNote } from '@/study/types'
 import '@/study/study.css'
 
-// 说明：(笔记和保存失败均为内存示例，不读取或修改真实笔记)。
+// user:“交互测试”+(笔记和保存失败均为内存示例，不读取或修改真实笔记)。
 const failSave = ref(false), selectedId = ref('note-a')
 const notes = ref([
   normalizeNote({ id: 'note-a', title: '示例笔记', path: '示例笔记.md', body_md: '# 示例笔记\n\n[[note-b|另一篇笔记]]', revision: 1, content_hash: 'a1', resources: [], resource_ids: [], locks: [], links: [], backlinks: [] }),
@@ -19,7 +19,7 @@ async function save(note: StudyNote, bodyMd: string): Promise<StudyNote> {
   notes.value = notes.value.map(item => item.id === note.id ? updated : item)
   return updated
 }
-// 说明：(模拟外部更新只改变展厅内存中的当前笔记)。
+// user:“参数调整、变体对比”+(模拟外部更新只改变展厅内存中的当前笔记)。
 function updateRemote() {
   notes.value = notes.value.map(note => note.id === selectedId.value
     ? { ...note, bodyMd: '# 示例远程更新', revision: note.revision + 1, contentHash: `remote-${note.revision + 1}` }

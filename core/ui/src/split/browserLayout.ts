@@ -1,7 +1,7 @@
 /**
  * 原生 webview 落点的不变量：**网页矩形必须完全落在所属 pane 的内容区内**。
  *
- * 说明：
+ * user:“落点矩形必须满足不变量：完全落在所属 pane 的内容区内（不含标签栏、不含页眉、不与标题栏相交）”+
  * (原生 webview 是独立层，画在 DOM 之上：它一旦超出内容区，超出多少就吃掉多少点击。
  *  超出到页眉 → 「更多」点不动；超出到标题栏 → 最大化/最小化点不动。两条症状是同一个越界。
  *  所以判定不能写成“再减一点”，而要写成一条可以单测证伪的包含关系。
@@ -44,7 +44,7 @@ export function rectOverflow(outer: SplitRect, inner: SplitRect): { top: number;
 }
 
 /**
- * 说明：
+ * user:“若根因是主槽位把 rect 放大到全窗口，就修那条取值路径，不要用「再减一点」的方式打补丁”+
  * (所以这里是**求交**：超出内容区的部分一律不算，交集为空就退化成 1×1 并不可见。
  *  它不是“减一点”，而是把不变量本身当成取值的定义——上游算错多少都会被这条收住)。
  */
@@ -66,7 +66,7 @@ export function fitRectToContent(host: SplitRect | null, content: SplitRect | nu
 export function toPhysical(rect: SplitRect, dpr: number): SplitRect {
   const factor = dpr || 1
   const edge = (value: number) => Math.round(value * factor)
-  // 说明：(两条矩形共享的那条边必须用同一个取整方式，
+  // user:“1.5/1.85 缩放也要成立”+(两条矩形共享的那条边必须用同一个取整方式，
   //  否则各自 round 会把 1px 的误差变成“越界”。这里按边取整，包含关系在物理空间里与 CSS 空间一致)。
   const x = edge(rect.x)
   const y = edge(rect.y)
@@ -79,7 +79,7 @@ export function toPhysical(rect: SplitRect, dpr: number): SplitRect {
 }
 
 /**
- * 说明：(V2-B：
+ * user:“落点不变量：网页矩形必须完全落在 pane 的内容区内”+(V2-B：
  * `clampToHost` 是唯一收敛点——越界就求交并报 overflow，调用方据此记录/报警；
  * `assertInsideHost` 供单测与诊断断言，不改变输入。)
  */
@@ -104,7 +104,7 @@ export function assertInsideHost(contentRect: SplitRect, host: SplitRect): boole
 }
 
 /**
- * 说明：
+ * user:“dev-only 节流日志（1 秒/pane，字段 pane/rect/host/overflow/dpr）”+
  * (真机上布局每帧都在抖，不节流会把日志淹掉；同一 pane 1 秒最多一条，
  *  并带上被折掉的 count。生产构建（非 DEV）完全静默。)
  */
@@ -144,7 +144,7 @@ export function checkBrowserRect(browser: SplitRect, content: SplitRect, dpr = 1
 }
 
 /**
- * 说明：
+ * user:“不变量日志别只在 dev 打一次…改成按 trace/按 pane 节流（同一 pane 1 秒最多 1 条，并带 count）”+
  * (布局抖动时这条会连发几十行，真机上抓日志会被它淹掉。内容不变，只是把一秒内被折掉的次数带出来)。
  */
 export function createLogThrottle(windowMs = 1000) {

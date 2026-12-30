@@ -56,7 +56,7 @@ class OperationCatalog:
         if name in self._handlers:
             raise ValueError(f"operation '{name}' already registered")
         self._handlers[name] = handler
-        # 说明：(同名重新注册也拥有新的不透明绑定身份)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(同名重新注册也拥有新的不透明绑定身份)。
         self._binding_tokens[name] = object()
         if owner:
             self._owners[name] = str(owner)
@@ -96,7 +96,7 @@ class OperationCatalog:
         return self._binding_tokens.get(name)
 
     def unregister_owner(self, owner: str) -> None:
-        # 说明：(切换插件代际时一次撤销其全部入口，不动其他所有者)。
+        # user:“该重建就重建”+(切换插件代际时一次撤销其全部入口，不动其他所有者)。
         for name in [key for key, value in self._owners.items() if value == owner]:
             self._handlers.pop(name, None)
             self._binding_tokens.pop(name, None)

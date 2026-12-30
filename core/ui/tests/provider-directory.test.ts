@@ -1,4 +1,4 @@
-// 说明：(按冻结的 OpenCode 上游目录验收，不能将非聊天、专有身份或失效产品冒充成功。)
+// user:“覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(按冻结的 OpenCode 上游目录验收，不能将非聊天、专有身份或失效产品冒充成功。)
 import { describe, expect, it } from 'vitest'
 import { presetWithDefaultModel, PROVIDER_PRESETS, inferKnownModel, providerPresetModelPayload } from '@/data/provider-presets'
 import { withProviderPresetModels } from '@/data/providerSetup'

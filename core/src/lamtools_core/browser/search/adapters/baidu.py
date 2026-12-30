@@ -1,6 +1,7 @@
 """百度结果页适配器。
 
-说明：
+user:“正确识别自然结果与特殊卡片；广告和商业推广结果；百度跳转链接；
+对于无法安全解析出最终目标的跳转 URL，保留原链接并标注待解析，不得猜测真实 URL”+
 (自然结果认 `div.result` / `div.result-op`；推广认 `[data-tuiguang]` 与 `ec_result`；
 `/link?url=` 是加密 token，解包在 pipeline 里会标成 pending 而不是编一个目标地址)。
 """

@@ -6,13 +6,14 @@
     :data-state="stateAttr"
     :class="{
       'question-group--waiting': waiting,
+      'question-group--personal': personal,
       'question-group--collapsed': collapsed,
       'question-group--collapsing': collapsing,
     }"
     tabindex="0"
     @keydown="onKeydown"
   >
-    <!-- 说明：
+    <!-- user:“询问卡右上角加一个复制图标按钮”+
          (复制按钮只写一处：展开时浮在卡片右上角，收起时并到摘要胶囊右侧。
           收起态仍是摘要胶囊，点开可以追加回答，不是终点。) -->
     <div class="question-group__toprow">
@@ -49,7 +50,7 @@
       <p v-if="questions.length === 0" class="question-group__empty"><SundayStatus kind="empty">{{ t('没有收到问题数据') }}</SundayStatus></p>
 
       <div v-for="section in sections" :key="section.key" class="question-group__section">
-        <div class="question-group__ghead">
+        <div v-if="!personal || questions.length > 1" class="question-group__ghead">
           <b :class="{ 'is-required': section.key === 'required' }">{{ section.title }}</b>
           <span>{{ section.hint }}</span>
         </div>
@@ -57,7 +58,7 @@
         <div v-for="question in section.items" :key="question.id" class="question-group__item">
           <div class="question-group__qrow">
             <span class="question-group__title">{{ question.title }}</span>
-            <span class="question-group__tag">{{ typeLabel(question) }}</span>
+            <span v-if="!personal || question.type === 'multiple'" class="question-group__tag">{{ typeLabel(question) }}</span>
             <span v-if="question.description" class="question-group__desc">{{ question.description }}</span>
           </div>
 
@@ -128,18 +129,19 @@
         >
           {{ t('取消') }}
         </button>
-        <span class="question-group__hint">{{ hintText }}</span>
-        <span class="question-group__keys">{{ t('⌘/Ctrl + Enter') }}</span>
+        <span v-if="!personal || questions.length > 1" class="question-group__hint">{{ hintText }}</span>
+        <span v-if="!personal" class="question-group__keys">{{ t('⌘/Ctrl + Enter') }}</span>
       </div>
+      <p v-if="submitError" class="question-group__submit-error" role="alert">{{ submitError }}</p>
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
 import SundayStatus from '@/components/SundayStatus.vue'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
-// 说明：(复制正文整段拍成文本，走统一的剪贴板通道)。
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { Check, Copy  } from 'lucide-vue-next'
+// user:“询问卡右上角加一个复制图标按钮”+(复制正文整段拍成文本，走统一的剪贴板通道)。
 import { copyText } from '@/helpers/clipboard.ts'
 import { questionGroupCopyText } from '@/helpers/questionGroupCopy.ts'
 import { t } from '@/i18n/index.ts'
@@ -161,8 +163,8 @@ interface QuestionItem {
   placeholder: string
 }
 
-// 说明：(只读消息禁用问题选项及提交，同时保留原有运行态禁用)。
-const props = defineProps<{ part: MessagePart; disabled?: boolean }>()
+// user:“确保视觉、功能和交互不退化”+(只读消息禁用问题选项及提交，同时保留原有运行态禁用)。
+const props = defineProps<{ part: MessagePart; disabled?: boolean; personal?: boolean }>()
 const emit = defineEmits<{
   submit: [payload: { partId: string; groupId: string; text: string; answers: Record<string, string> }]
   skip: []
@@ -173,13 +175,17 @@ const custom = reactive<Record<string, string>>({})
 const multiline = reactive<Record<string, boolean>>({})
 const bursting = reactive<Record<string, boolean>>({})
 
+const submitPersonal = inject<((payload: { partId: string; groupId: string; text: string; answers: Record<string,string> }) => Promise<void>) | undefined>('sunday-question-submit',undefined)
+const submittingAnswer = ref(false)
+const submitError = ref('')
 const submitted = ref(false)
 const collapsed = ref(false)
 const confirming = ref(false)
 const collapsing = ref(false)
 
 /**
- * 说明：(已回答此前只存在组件本地态里：卡片一旦被重新挂载（位置换算、
+ * user:“我这一张卡明明回答了…随后又出现在我的回答下方，且变成了未回答，但是根据模型的回复
+ * 它确实收到了我的回答”+(已回答此前只存在组件本地态里：卡片一旦被重新挂载（位置换算、
  * 同一组再发一次事件），状态就丢了，回到未回答。这里按问组 id 记在模块级，
  * 同一次会话里重新挂上来仍然是「已回答」，并回填当时的答案。)
  */
@@ -267,12 +273,12 @@ const questions = computed(() => {
   return readQuestions(nested ? nested.questions : undefined)
 })
 const groupId = computed(() => String(metadata.value.question_group_id || metadata.value.group_id || ''))
-const disabled = computed(() => Boolean(props.disabled) || props.part.status === 'running')
+const disabled = computed(() => Boolean(props.disabled) || submittingAnswer.value || props.part.status === 'running')
 const waiting = computed(() => !submitted.value && !disabled.value)
 const stateAttr = computed(() => (submitted.value ? 'answered' : 'pending'))
 
 /**
- * 说明：(必答在前、可选在后；必答只由分组标题表达，
+ * user:“渲染时自动按必答和非必答分类”+(必答在前、可选在后；必答只由分组标题表达，
  * 题目旁不再重复「必答」标签，只说明这题怎么答。)
  */
 const sections = computed(() => [
@@ -386,7 +392,7 @@ function isBursting(questionId: string, label: string): boolean {
 }
 
 /**
- * 说明：
+ * user:“选项取消后那个圆环作为向外扩展消失；如果你是用黑白圆相叠的话，就是黑圆扩大”
  * +(取消的那一行播一次外扩动画。先摘掉类再下一帧加回去，连续点同一个选项也能重放。)
  */
 function burst(questionId: string, label: string) {
@@ -454,7 +460,7 @@ function restoreSnapshot() {
   nextTick(growAll)
 }
 
-function submit() {
+async function submit() {
   if (!canSubmit.value || disabled.value || confirming.value) return
   const answers: Record<string, string> = {}
   const lines: string[] = []
@@ -466,10 +472,18 @@ function submit() {
   })
   if (lines.length === 0) return
 
+  const payload = { partId: props.part.id, groupId: groupId.value, text: lines.join('\n'), answers }
+  submitError.value = ''
+  if (props.personal && submitPersonal) {
+    submittingAnswer.value = true
+    try { await submitPersonal(payload) }
+    catch (error) { submitError.value = error instanceof Error ? error.message : String(error); return }
+    finally { submittingAnswer.value = false }
+  }
   snapshot = takeSnapshot()
   const answeredKey = groupId.value
   if (answeredKey) {
-    // 说明：(补答要合并进已有记录，覆盖会让先前的答案
+    // user:“已回答过的卡展开之后再补充回答”+(补答要合并进已有记录，覆盖会让先前的答案
     // 从摘要与回填里消失。)
     rememberAnsweredGroup(answeredKey, { ...(answeredGroupAnswers(answeredKey) || {}), ...answers })
     restoredGroupIds.add(answeredKey)
@@ -487,12 +501,7 @@ function submit() {
     }, 500)
   }, 300)
 
-  emit('submit', {
-    partId: props.part.id,
-    groupId: groupId.value,
-    text: lines.join('\n'),
-    answers,
-  })
+  if (!props.personal || !submitPersonal) emit('submit', payload)
 }
 
 function expand() {
@@ -501,7 +510,7 @@ function expand() {
 }
 
 /**
- * 说明：(跳过不是本地收起：交给宿主发恢复请求，由后端
+ * user:“跳过等于 done 没问题吧？”+(跳过不是本地收起：交给宿主发恢复请求，由后端
  * 把组关成 done 并继续这一回合；卡片自己不改状态，避免说跳过后回合还停着。)
  */
 function skip() {
@@ -509,7 +518,7 @@ function skip() {
   emit('skip')
 }
 
-/** 说明：(展开追加时取消丢弃改动，回到摘要胶囊。) */
+/** user:“追加回答为什么没有取消键？”+(展开追加时取消丢弃改动，回到摘要胶囊。) */
 function cancel() {
   restoreSnapshot()
   collapsed.value = true
@@ -541,6 +550,7 @@ nextTick(growAll)
   padding: 10px 12px 8px;
   border: 2px solid color-mix(in srgb, var(--text) 26%, transparent);
   border-radius: var(--radius, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background, transparent);
   color: var(--text);
   font-size: 13px;
@@ -569,6 +579,7 @@ nextTick(growAll)
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   padding: 2px;
   background: conic-gradient(
     from var(--qg-angle),
@@ -612,6 +623,7 @@ nextTick(growAll)
   padding: 0 14px;
   border: 1px solid color-mix(in srgb, var(--text) 26%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 65%, transparent);
   font: inherit;
@@ -631,6 +643,7 @@ nextTick(growAll)
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--green);
 }
 
@@ -666,7 +679,7 @@ nextTick(growAll)
   letter-spacing: 0.04em;
 }
 
-/* 说明：(幽灵图标：平时 45% 文字色，悬停才浮现底色)。 */
+/* user:“询问卡右上角加一个复制图标按钮”+(幽灵图标：平时 45% 文字色，悬停才浮现底色)。 */
 .question-group__toprow {
   display: flex;
   align-items: center;
@@ -686,6 +699,7 @@ nextTick(growAll)
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 45%, transparent);
   cursor: pointer;
@@ -746,6 +760,7 @@ nextTick(growAll)
 .question-group__tag {
   padding: 0 5px;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: color-mix(in srgb, var(--text) 45%, transparent);
   font-size: 10px;
@@ -775,6 +790,7 @@ nextTick(growAll)
   padding: 3px 11px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 65%, transparent);
   font: inherit;
@@ -815,6 +831,7 @@ nextTick(growAll)
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  corner-shape: inherit;
   background: color-mix(in srgb, var(--text) 16%, transparent);
   opacity: 0;
   pointer-events: none;
@@ -828,6 +845,7 @@ nextTick(growAll)
   height: 15px;
   border: 1.5px solid var(--hairline);
   border-radius: 50%;
+  corner-shape: round;
   transition: border-color 140ms ease-out, background-color 140ms ease-out, transform 90ms ease-out;
 }
 
@@ -835,6 +853,7 @@ nextTick(growAll)
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--theme-control-text, var(--text));
   transform: scale(0.2);
   opacity: 0;
@@ -896,6 +915,7 @@ nextTick(growAll)
   box-sizing: border-box;
   border: 1px solid var(--hairline);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-sunken-background, rgba(0, 0, 0, 0.18));
   color: inherit;
   font: inherit;
@@ -909,6 +929,7 @@ nextTick(growAll)
 
 .question-group__entry.is-multiline {
   border-radius: 14px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow-y: auto;
 }
 
@@ -943,6 +964,7 @@ nextTick(growAll)
   padding: 0 14px;
   border: 1px solid transparent;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-solid, var(--control, rgba(127, 127, 127, 0.24)));
   color: var(--theme-control-text, inherit);
   font: inherit;
@@ -1041,4 +1063,20 @@ nextTick(growAll)
     flex: 1;
   }
 }
+
+.question-group--personal { max-width:320px; width:100%; box-sizing:border-box; padding:12px; border:1px solid color-mix(in srgb,var(--text) 12%,transparent); border-radius:var(--radius-lg); corner-shape:var(--sunday-g2-corner,superellipse(2)); }
+.question-group--personal.question-group--waiting::before { display:none; }
+.question-group--personal.question-group--collapsed { width:fit-content; padding:0; border-color:transparent; }
+.question-group--personal .question-group__qrow { padding-right:24px; }
+.question-group--personal .question-group__choice { border:1px solid color-mix(in srgb,var(--text) 8%,transparent); color:var(--text); background:color-mix(in srgb,var(--text) 2%,transparent); }
+.question-group--personal .question-group__choice[aria-pressed=true] { border-color:color-mix(in srgb,var(--text) 45%,transparent); background:color-mix(in srgb,var(--text) 8%,transparent); }
+.question-group--personal .question-group__od { color:color-mix(in srgb,var(--text) 65%,transparent); }
+.question-group--personal .question-group__foot { border:0; padding-top:0; }
+.question-group__submit-error { color:var(--red); font-size:12px; overflow-wrap:anywhere; margin:8px 0 0; }
+.question-group--personal .question-group__title { font-size:15px; line-height:1.5; overflow-wrap:anywhere; }
+.question-group--personal .question-group__choice { min-height:44px; border-radius:14px; padding:10px 12px; }
+.question-group--personal .question-group__entry { min-height:44px; box-sizing:border-box; border-radius:14px; }
+.question-group--personal .question-group__submit,.question-group--personal .question-group__link { min-height:44px; border-radius:14px; }
+.question-group--personal .question-group__foot { flex-wrap:wrap; gap:8px; }
+.question-group--personal .question-group__entry:focus-visible { outline:2px solid color-mix(in srgb,var(--blue) 65%,transparent); outline-offset:1px; }
 </style>

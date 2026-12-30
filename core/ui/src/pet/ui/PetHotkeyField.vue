@@ -2,7 +2,7 @@
 /**
  * Pin 环快捷键录制控件：显示可读标签，点「录制」后抓一次真实按键。
  *
- * 说明：
+ * user:“把桌面端 Pin 环的快捷键设置，从「手动输入字符串」改成「按下物理键录制」”
  * +(不再让用户手写 Ctrl+Alt+Space；按一下物理键就绑定，Esc 退出录制，
  * 只按修饰键不算，清除与恢复默认都给现成按钮。)
  *
@@ -140,6 +140,7 @@ onBeforeUnmount(() => {
   min-width: 92px;
   padding: 3px 8px;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.3);
   font-size: 11px;
@@ -159,6 +160,7 @@ onBeforeUnmount(() => {
 .hotkey button {
   padding: 4px 10px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
   color: inherit;

@@ -1,4 +1,4 @@
-"""说明：(查询游标仅在宿主内存保存，绑定插件代和筛选条件，有限生命周期且不含隐藏 ID)。"""
+"""user:“继续，把 2 阶段都做完”+(查询游标仅在宿主内存保存，绑定插件代和筛选条件，有限生命周期且不含隐藏 ID)。"""
 import secrets
 import time
 from collections import OrderedDict
@@ -28,7 +28,7 @@ class PluginSessionQueryService:
         return PluginSessionQueryAPI(self, scope)
 
     def _context(self):
-        # 说明：(查询前后共用同一原宿主检查，扫描等待期间关闭或替换不能发布旧结果)。
+        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(查询前后共用同一原宿主检查，扫描等待期间关闭或替换不能发布旧结果)。
         try:
             context = self._sessions._context()
         except SessionError as error:
@@ -39,7 +39,7 @@ class PluginSessionQueryService:
 
     @staticmethod
     def _project_summary(record, *, project_root, running, last_prompt_received_at_ms=None):
-        # 说明：(从原Core记录提供可说明的更新时间近似，不冒称DSH最后用户消息活动时间)。
+        # user:“每一个地方 sunday 都有等价或者近似接口”+(从原Core记录提供可说明的更新时间近似，不冒称DSH最后用户消息活动时间)。
         updated_at = getattr(record, "updated_at", None)
         if not isinstance(updated_at, datetime):
             raise SessionQueryError("session-query/invalid-result", "Session query returned no usable update time")
@@ -53,7 +53,7 @@ class PluginSessionQueryService:
             record.status,
             len(record.title) > 1024,
             updated_at_ms,
-            # 说明：(cwd只近似为已验证的当前项目根，不伪称各会话实时进程目录)。
+            # user:“复用原宿主权威”+(cwd只近似为已验证的当前项目根，不伪称各会话实时进程目录)。
             project_root,
             running,
             last_prompt_received_at_ms,
@@ -109,7 +109,7 @@ class PluginSessionQueryService:
         return result
 
     async def revalidate_project_page(self, page, project_root):
-        # 说明：(项目准入等待结束后，按原存储可见性重读每条已选会话)。
+        # user:“复用原宿主权威”+(项目准入等待结束后，按原存储可见性重读每条已选会话)。
         self._context()
         read_current = getattr(self._store, "get_readonly", None)
         if not callable(read_current):
@@ -127,7 +127,7 @@ class PluginSessionQueryService:
             except Exception:
                 raise SessionQueryError("session-query/read-failed", "Session query failed") from None
             if in_project:
-                # 说明：(running来源于原SessionState而非持久status猜测，并在读取后再次核验项目可见性)。
+                # user:“每一个地方 sunday 都有等价或者近似接口”+(running来源于原SessionState而非持久status猜测，并在读取后再次核验项目可见性)。
                 state = await self._sessions.state(item.session_id)
                 self._context()
                 try:
@@ -143,7 +143,7 @@ class PluginSessionQueryService:
                 if still_in_project:
                     verified.append(self._project_summary(record, project_root=project_root, running=state.running))
 
-        # 说明：(只查询本页已准入会话的原turn/accepted事件，并在数据库等待后再次核对项目可见性)。
+        # user:“复用原宿主权威”+(只查询本页已准入会话的原turn/accepted事件，并在数据库等待后再次核对项目可见性)。
         received_times = await self._last_prompt_received_times([item.session_id for item in verified])
         published = []
         for item in verified:
@@ -191,7 +191,7 @@ class PluginSessionQueryService:
         for index, (identifier, record) in enumerate(rows):
             after = identifier
             if record is not None and project_root is not None:
-                # 说明：(扫描后重新读取原可见会话，不能发布等待期间已隐藏或移动的记录)。
+                # user:“复用原宿主权威”+(扫描后重新读取原可见会话，不能发布等待期间已隐藏或移动的记录)。
                 try:
                     record = await read_current(identifier)
                 except Exception:
@@ -199,7 +199,7 @@ class PluginSessionQueryService:
                 self._context()
             in_project = project_root is None
             if record is not None and project_root is not None:
-                # 说明：(只接受原会话记录中归属当前项目的路径，不让请求方指定授权根)。
+                # user:“复用原宿主权威”+(只接受原会话记录中归属当前项目的路径，不让请求方指定授权根)。
                 root = record.metadata.get("work_root")
                 try:
                     in_project = type(root) is str and bool(root) and "\x00" not in root and Path(root).is_absolute() and str(Path(root).resolve()) == project_root
@@ -211,7 +211,7 @@ class PluginSessionQueryService:
                 more = more or index + 1 < len(rows)
                 break
         if project_root is not None:
-            # 说明：(发布前再次读取已选会话，过滤扫描后隐藏或移出项目的记录)。
+            # user:“复用原宿主权威”+(发布前再次读取已选会话，过滤扫描后隐藏或移出项目的记录)。
             verified = []
             for item in items:
                 try:

@@ -1,4 +1,4 @@
-// 说明：(前端只负责显示与选择；真正的隔离由 Rust 在创建 webview 前决定)。
+// user:“会话三态：普通 / 临时 / 自定义目录”+(前端只负责显示与选择；真正的隔离由 Rust 在创建 webview 前决定)。
 //
 // 这里集中放「会话形态 + 权限提示 + 站数据清理目标」的纯函数，方便单测覆盖，
 // 规则与 Rust 侧 `browser/session.rs`、`browser/security.rs` 保持同一份口径。
@@ -18,7 +18,7 @@ export function browserProfileKey(tab: Pick<SplitTab, 'profile'>): string {
   return raw ? raw : DEFAULT_BROWSER_PROFILE
 }
 
-/** 说明：(incognito 关闭即销毁，重启后凭空出现等于伪造隔离)。 */
+/** user:“临时标签不恢复”+(incognito 关闭即销毁，重启后凭空出现等于伪造隔离)。 */
 export function isTemporaryProfile(profile?: string): boolean {
   return browserProfileKey({ profile }) === 'incognito'
 }
@@ -116,7 +116,7 @@ export function siteDataHost(url: string): string {
 }
 
 /**
- * 说明：(默认清 Cookie 与页面存储；缓存类目标不上送，
+ * user:“站数据清理只清存储，缓存不动”+(默认清 Cookie 与页面存储；缓存类目标不上送，
  * 参数形状与 Rust 侧 `SiteDataKinds::parse` 一致）。
  */
 export const SITE_DATA_KINDS = ['cookies', 'storage'] as const

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { areasOf, createWorkspace, normalizeWorkspace, placeOf, type Area, type SplitNode, type SurfaceRef, type WorkspaceModel } from '../src/workspace/model'
 import { addTab, closeTab, moveTab, reorderTab, selectTab } from '../src/workspace/tabs'
 
-// 说明：(标签层只改位置，不销毁内容)。
+// user:“标签集合：add/close/reorder/move/select；空区自动收拢”+(标签层只改位置，不销毁内容)。
 
 const refs: SurfaceRef[] = [
   { id: 'agent', kind: 'agent', title: 'Agent' },

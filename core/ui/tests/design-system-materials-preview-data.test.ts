@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fetchArtifactRows } from '../src/artifacts/model'
 import { createMaterialsPreviewData } from '../src/design-system/materialsPreviewData'
 
-// 说明：(资料收藏、归档、移除和上传均只更改当前展厅的内存示例)。
+// user:“交互测试”+(资料收藏、归档、移除和上传均只更改当前展厅的内存示例)。
 describe('isolated materials preview data', () => {
   it('supports the actions used by the real materials page without external access', async () => {
     const data = createMaterialsPreviewData()

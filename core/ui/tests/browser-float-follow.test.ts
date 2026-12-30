@@ -6,7 +6,7 @@ import CoreSplitBrowser from '../src/components/CoreSplitBrowser.vue'
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
 
-function mountFloat() {
+function mountFloat(onBounds?: (options?: Record<string, unknown>) => Promise<void> | void) {
   const calls: Array<{ action: string; options?: Record<string, unknown> }> = []
   // 浮窗矩形由组件写在 tab 上；这里让宿主 rect 跟着矩形联动，模拟“外框动 → 网页宿主也动”。
   const tab = reactive({
@@ -20,7 +20,7 @@ function mountFloat() {
       pane: 'p1',
       services: {
         available: () => true,
-        call: vi.fn(async (_id: string, action: string, options?: Record<string, unknown>) => { calls.push({ action, options }); return undefined }),
+        call: vi.fn(async (_id: string, action: string, options?: Record<string, unknown>) => { calls.push({ action, options }); if (action === 'bounds') await onBounds?.(options); return undefined }),
         subscribe: vi.fn(async () => () => {}),
         openExternal: vi.fn(async () => {}),
       },
@@ -51,7 +51,7 @@ const press = (wrapper: ReturnType<typeof mount>, x: number, y: number) => {
 const moveTo = (x: number, y: number) => window.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true }))
 const release = () => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
 
-// 说明：
+// user:“拖动/缩放期间按帧节流下发 bounds（rAF 合并、同帧最多一次、矩形没变不发），让网页跟着容器走”
 describe('浮窗跟手：拖动期间下发 bounds', () => {
   it('同一帧内多次 pointermove 只下发一次，且网页不再被隐藏', async () => {
     const { wrapper, calls } = mountFloat()
@@ -121,4 +121,37 @@ describe('浮窗跟手：拖动期间下发 bounds', () => {
     release()
     await settle()
   })
+})
+
+it.each([true, false])('coalesces slow native bounds updates and delivers the final position with visibility %s', async visible => {
+  let blocked = false
+  let unblock: (() => void) | undefined
+  let nativeBounds: Record<string, unknown> | undefined
+  const { wrapper, tab, bounds } = mountFloat(async options => {
+    if (blocked && !unblock) await new Promise<void>(resolve => { unblock = resolve })
+    nativeBounds = options
+  })
+  await settle()
+  const before = bounds().length
+  blocked = true
+  try {
+    press(wrapper, 260, 170)
+    moveTo(280, 200)
+    await vi.waitFor(() => expect(unblock).toBeTypeOf('function'))
+    moveTo(320, 240)
+    await settle()
+    moveTo(360, 270)
+    await settle()
+    release()
+    await wrapper.setProps({ visible })
+    await settle()
+    expect(bounds().length - before).toBe(1)
+  } finally {
+    blocked = false
+    unblock?.()
+  }
+  const expected = { visible, x: tab.surfaceFrame.x + 8, y: tab.surfaceFrame.y + 16 }
+  await vi.waitFor(() => expect(nativeBounds).toMatchObject(expected))
+  expect(bounds().at(-1)?.options).toMatchObject(expected)
+  expect(bounds().length - before).toBe(2)
 })

@@ -49,7 +49,7 @@ export interface SubmitCoreComposerTaskOptions {
   workRoot?: string
   turnOptions?: Record<string, unknown>
   forceGuide?: boolean
-  /** 说明：(外部提交和历史编辑的正文不能触发输入框命令)。 */
+  /** user:“全做”+(外部提交和历史编辑的正文不能触发输入框命令)。 */
   allowCommand?: boolean
   /** One identity for the whole submission: the start attempt and its queue
    *  fallback carry it, so a repeated write dedupes on the server instead of
@@ -123,7 +123,7 @@ export type CoreComposerSendMode = 'guide' | 'queue'
 
 export type CoreComposerSendIntent = 'start' | 'guide' | 'queue' | 'none'
 
-// 说明：
+// user:“设置中可调消息发送后直接引导或排队，默认直接引导，默认为enter，特殊发送为ctrl enter”
 // +(回合运行中按设置决定普通发送键的落点，Ctrl/Cmd+Enter 永远执行另一种；空闲会话
 //   两个键都是开新回合；输入框为空时两个键都不发送、不排队、不引导，也不动已排队的项)。
 export function coreComposerSendIntent(params: {
@@ -170,11 +170,12 @@ export async function submitCoreComposerTask(
       await options.queueInput(options.threadId, inputItems, options.turnOptions, options.clientMessageId)
       return { status: 'queued', inputItems }
     }
-    // 说明：(引导与排队、重试使用同一请求身份，回执丢失不重复发送)。
+    // user:“做吧”+(引导与排队、重试使用同一请求身份，回执丢失不重复发送)。
     const steered = await options.steerTurn(options.threadId, options.activeTurnId, inputItems, options.clientMessageId)
     const steerOutcome = typeof steered === 'boolean' ? { ok: steered } : steered
     if (steerOutcome.ok) return { status: 'guided', inputItems }
-    // 说明：(后端已经把这条文字建成新回合里的用户消息：这里既不能再排一次队，
+    // user:“引导在结束边界之后被接收：原回合结束，创建一条真实用户消息并开启新
+    // 回合”+(后端已经把这条文字建成新回合里的用户消息：这里既不能再排一次队，
     // 也不能显示成"已引导/已排队"，否则界面和真实执行对不上)。
     if (steerOutcome.submitted) return { status: 'submitted', inputItems, ok: true }
     // A refusal is a success response with `applied: false` (or a failed call).
@@ -226,7 +227,7 @@ export function isCoreSessionBusyError(error: unknown): boolean {
 }
 
 /**
- * 说明：(会话仍停在暂停回合时，发送不该报错：先继续那一轮，
+ * user:“修吧 让用户更易用”+(会话仍停在暂停回合时，发送不该报错：先继续那一轮，
  * 让用户像没暂停过一样把话说完)。
  *
  * The runtime refuses a new turn while a paused turn owns the session
@@ -275,7 +276,7 @@ export function coreComposerSubmissionEffects(
     })
   }
   if (result.status === 'submitted') {
-    // 说明：(引导转成新回合时，
+    // user:“新回合必须与用户正常发送消息的行为完全一致”+(引导转成新回合时，
     // 输入框、附件与提示都按一次正常发送处理：这条用户消息已经由后端落库)。
     return _clearablePlan(options, {
       clearAttachments: true,
@@ -336,7 +337,7 @@ export function normalizeCoreCommandCatalogItem(item: unknown): CoreCommandCatal
 
 export function coreAppServerDecision(value: string): string {
   const normalized = value.trim().toLowerCase()
-  // 说明：(保留明确的信任选择，不降成普通引导消息)。
+  // user:“一次性处理干净 不要留尾巴”+(保留明确的信任选择，不降成普通引导消息)。
   if (normalized === 'trust') return 'trust'
   if (normalized === 'approve' || normalized === 'accept' || normalized === 'approve_once') return 'approve_once'
   if (normalized === 'approve_for_session' || normalized === 'acceptforsession') return 'approve_for_session'

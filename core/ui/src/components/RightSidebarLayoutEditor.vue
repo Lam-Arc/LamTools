@@ -37,10 +37,10 @@ defineEmits<{
 <style scoped>
 .right-sidebar-layout-editor { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: 1px solid color-mix(in srgb, var(--theme-backdrop-text) 10%, transparent); background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); }
 .right-sidebar-layout-editor-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 28px; color: color-mix(in srgb, var(--theme-backdrop-text) 62%, transparent); font-size: 11px; }
-.right-sidebar-layout-editor-head button { min-height: 28px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-control-text) 14%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-size: 11px; }
+.right-sidebar-layout-editor-head button { min-height: 28px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-control-text) 14%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-size: 11px; }
 .right-sidebar-layout-editor-head button:hover { background: color-mix(in srgb, var(--theme-control-text) var(--alpha-hover), var(--theme-control-background)); }
 .right-sidebar-layout-editor-item { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; color: var(--theme-backdrop-text); font-size: 12px; cursor: pointer; }
-/* 说明：(复用复选框，文字颜色继承侧栏主题区并保留紧凑尺寸) */
+/* user:“通过参数、变体和组合保留必要差异”+(复用复选框，文字颜色继承侧栏主题区并保留紧凑尺寸) */
 .right-sidebar-layout-editor-item .sunday-checkbox { --checkbox-size: 14px; --checkbox-area-text: var(--theme-backdrop-text); }
 .right-sidebar-layout-editor-item svg { color: color-mix(in srgb, var(--theme-backdrop-text) 58%, transparent); }
 @media (max-width: 640px) { .right-sidebar-layout-editor-item { min-height: 44px; } .right-sidebar-layout-editor-head button { min-height: 44px; } }

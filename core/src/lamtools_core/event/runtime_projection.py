@@ -376,7 +376,7 @@ def runtime_fact_to_run_item_events(
         ]
 
     if phase == "runtime.question_group":
-        # 说明：(提问先以正文清单呈现：用户直接读题、
+        # user:“不将原始聊天输入栏替换为提问卡”+(提问先以正文清单呈现：用户直接读题、
         # 直接在输入栏回答；组内控件另行接入，不阻塞这条链路。)
         questions = payload.get("questions")
         questions = questions if isinstance(questions, list) else []
@@ -401,7 +401,7 @@ def runtime_fact_to_run_item_events(
             option_text = " / ".join(options) if options else "自由输入"
             lines.append(f"{index}. {title}{suffix}：{option_text}")
         content = ("需要你回答：" + "\n".join(lines)) if lines else "需要你回答（题目数据缺失）"
-        # 说明：(组关掉之后要发一条同一身份的事件：这里把关闭原因与
+        # user:“它确实收到了我的回答”+(组关掉之后要发一条同一身份的事件：这里把关闭原因与
         # 题目上的答案一起投影进分片，界面据此判定"已回答"；没关的仍然是 waiting。)
         closed_reason = str(payload.get("closed_reason") or "").strip()
         group_status = str(payload.get("status") or "pending").strip().lower()
@@ -416,7 +416,7 @@ def runtime_fact_to_run_item_events(
             question_payload["closed_reason"] = closed_reason or "done"
         return [
             RunItemEvent(
-                # 说明：(提问在等用户，它的行状态是 waiting；
+                # user:“为什么显示已回答？”+(提问在等用户，它的行状态是 waiting；
                 # 写成 completed 会让卡片一出现就自称已回答——只有真的关闭了才转 completed。)
                 kind="message",
                 item_id=f"{_tool_item_id(fact, payload)}:question",
@@ -1095,7 +1095,7 @@ def _tool_name(payload: dict[str, Any]) -> str:
     return name or "invalid_tool_call"
 
 
-# user:“优化”+(事件只存展示摘要；原 ToolCall 与审批、重试所用的参数保持原值)。
+# (事件只存展示摘要；原 ToolCall 与审批、重试所用的参数保持原值)。
 _FILE_TOOL_TEXT_FIELDS = frozenset({
     "content", "new_text", "old_text", "new_string", "old_string",
     "before_context", "after_context",

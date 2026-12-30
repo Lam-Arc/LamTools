@@ -26,7 +26,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-// 说明：(分段控件与主题单选组共用键盘导航)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(分段控件与主题单选组共用键盘导航)。
 import { onRadioGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 
 defineOptions({ name: 'SundaySegmented' })
@@ -44,7 +44,7 @@ const emit = defineEmits<{
 
 const rootEl = ref<HTMLElement | null>(null)
 const indicatorEl = ref<HTMLElement | null>(null)
-// 说明：(选项动态变化导致当前值缺失时，仍可用键盘进入，且不显示错误的选中指示)。
+// user:“确保视觉、功能和交互不退化”+(选项动态变化导致当前值缺失时，仍可用键盘进入，且不显示错误的选中指示)。
 const hasSelection = computed(() => props.options.some(option => option.value === props.modelValue))
 const entryValue = computed(() => hasSelection.value ? props.modelValue : props.options[0]?.value)
 
@@ -102,7 +102,7 @@ onMounted(() => {
     if (rootEl.value) observer.observe(rootEl.value)
   }
 
-  // 说明：(字体接口不是每个运行环境都有，缺失时跳过这次重排)
+  // user:“不要留尾巴”+(字体接口不是每个运行环境都有，缺失时跳过这次重排)
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     void document.fonts.ready.then(() => layout())
   }

@@ -1,7 +1,7 @@
 /**
  * 把预览解析层需要的外部能力接到真实的传输通道上。
  *
- * 说明：(预览器只取本机内容：一条是能直接给 iframe
+ * user:“预览器是内容终点，浏览器是内容入口”+(预览器只取本机内容：一条是能直接给 iframe
  * 加载的绝对地址，一条是需要转换时读取的字节；两条都走已有的传输通道，不新开网络路径)。
  */
 import type { LamToolsTransport, TransportHttpResponse } from '@/transport'
@@ -20,7 +20,7 @@ export interface PreviewTransportOptions {
 const CORE_PREFIX = '/api/core'
 
 /**
- * 说明：
+ * user:“与灯箱共用同一条解析与呈现链路”+
  * (没有后台绝对源时也要给出可加载的地址：补上 `/api/core` 前缀由开发代理转给后台。
  * 早期版本在这里直接返回不带前缀的 path，结果分屏用相对地址取图会 404。)
  */
@@ -42,7 +42,7 @@ export function createPreviewTransport(options: PreviewTransportOptions = {}): P
         method: 'GET',
         path,
         timeoutMs: 120_000,
-        // 说明：(同一地址可能已被 `<img>` 以 no-cors 缓存过；
+        // user:“标注后无法引用”+(同一地址可能已被 `<img>` 以 no-cors 缓存过；
         // CORS 读字节时绕开缓存，否则浏览器直接报“没有 ACAO / Failed to fetch”)。
         cache: 'no-store',
       })
@@ -59,7 +59,7 @@ export function createPreviewTransport(options: PreviewTransportOptions = {}): P
   }
 }
 
-// 说明：(分段读取 PDF，并核对后台返回的文件大小与范围)。
+// user:“完善文件预览功能”+(分段读取 PDF，并核对后台返回的文件大小与范围)。
 export type PreviewRangeReader = (begin: number, end: number, signal: AbortSignal) => Promise<Uint8Array>
 
 // One reader per PDF viewer load. Even equally sized revisions must not share PDF.js page bytes.

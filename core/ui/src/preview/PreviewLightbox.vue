@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：
+  <!-- user:“灯箱：浮层盖在会话上，看完即关，不打断对话”+
        (Teleport 到 body 之外：会话里的滚动容器、transform 父级都不会再把浮层裁掉或困住)。 -->
   <Teleport to="body">
     <Transition name="preview-lightbox" @after-leave="onAfterLeave">
@@ -11,7 +11,7 @@
         @keydown.esc.prevent.stop="requestClose"
         @click.self="requestClose"
       >
-        <!-- 说明：(打开时让对话框接收焦点，Escape 和焦点循环立即可用)。 -->
+        <!-- user:“确保视觉、功能和交互不退化”+(打开时让对话框接收焦点，Escape 和焦点循环立即可用)。 -->
         <section
           ref="dialogEl"
           class="preview-lightbox"
@@ -27,12 +27,12 @@
             <span v-if="canStep" class="preview-lightbox__kind preview-lightbox__counter" data-preview-counter>{{ siblingIndex + 1 }} / {{ siblings.length }}</span>
             <span class="preview-lightbox__spacer" aria-hidden="true" />
             <span v-if="hint" class="preview-lightbox__hint" role="status" data-preview-hint>{{ hint }}</span>
-            <!-- 说明：
+            <!-- user:“「在分屏中打开」按钮先不做（或只在 UI 上隐藏），等浏览器模块提供工作区后接”+
                  (分屏与标签系统将由浏览器模块统一接管，现在接等于返工；这里刻意留空位不渲染)。 -->
 
-            <!-- 说明：
+            <!-- user:“灯箱应该配套缩放UI，支持Ctrl滚轮，提供复制/外部打开键，默认大小自适应，左键可拖动”+
                  (缩放与拖动在图片区自己的工具坞里；这里只放“对这张图做什么”的动作)。
-                 说明：
+                 user:“支持修改标注…『引用』，直接将已标注/未标注则为原图直接加入输入框”+
                  (标注是模式开关；复制与引用都按“有标注给合成图、没标注给原图”取值)。 -->
             <template v-if="isImage">
               <button
@@ -80,7 +80,7 @@
               class="preview-lightbox__action"
               @click="openInBrowser"
             >用浏览器打开</button>
-            <!-- 说明：
+            <!-- user:“文件树、资料库、预览器里对文件加「发送到设备」”+
                  (预览器也是文件的一个落点；这里只开入口，发送与否由统一的设备清单判断)。 -->
             <button
               v-if="target?.kind === 'file'"
@@ -117,7 +117,7 @@
             @open-default="openWithDefaultApp"
             @open-browser="openInBrowser"
           />
-          <!-- 说明：(同目录同类文件的上一张/下一张，覆盖在内容两侧)。 -->
+          <!-- user:“灯箱加上切换用的左右键”+(同目录同类文件的上一张/下一张，覆盖在内容两侧)。 -->
           <button
             v-if="canStep"
             type="button"
@@ -137,7 +137,7 @@
             @click="step(1)"
           >›</button>
 
-          <!-- 说明：(名单自带「为什么不能发」，靠在灯箱里不打断预览)。 -->
+          <!-- user:“选中后开始传输”+(名单自带「为什么不能发」，靠在灯箱里不打断预览)。 -->
           <div v-if="sendOpen" class="preview-lightbox__send" data-preview-send-layer @click.stop>
             <SendToDeviceMenu
               :path="targetPath"
@@ -153,14 +153,14 @@
 
 <script setup lang="ts">
 /**
- * 说明：
+ * user:“预览器统一成一个浏览器表面，用两种形态承载：灯箱 / 分屏”+
  * (灯箱只呈现 resolve 给出的本地内容：没有地址栏、没有前进后退、不加载任意外部站点。
  * 网页浏览是浏览器模块的职责，这里只留一个「用浏览器打开」的出口。)
  *
- * 说明：(目标由 target.ts 描述，灯箱只管把它交给
+ * user:“同一目标能在两种形态间切换”+(目标由 target.ts 描述，灯箱只管把它交给
  * PreviewSurface 呈现；换成别的宿主时看到的仍是同一份内容。)
  *
- * 说明：
+ * user:“灯箱应该配套缩放UI，支持Ctrl滚轮，提供复制/外部打开键，默认大小自适应，左键可拖动”+
  * (图片的呈现从 iframe 换成原生查看器后，缩放/拖动/标注都在查看器里；
  *  这个文件负责头部动作与“把当前这张图取出来”的唯一入口。)
  */
@@ -212,7 +212,7 @@ const targetPath = computed(() => previewTargetPath(target.value))
 const composer = inject(PREVIEW_COMPOSER_KEY, null)
 
 /**
- * 说明：
+ * user:“Office走分屏路径，自动打开分屏或为已有分屏增加标签页”+
  * (灯箱只能看媒体与文本；docx/xlsx/pptx 这类只有分屏的渲染器能画。与其停在这里
  *  说“看不了”，不如把这份文件直接交给分屏：没有分屏就开一块，有就往里加标签。)
  */
@@ -238,7 +238,7 @@ const backdropEl = ref<HTMLElement | null>(null)
 const surfaceEl = shallowRef<{ reload: () => void; imageViewer?: ImageViewerHandle | null } | null>(null)
 const resolved = ref<PreviewDocument | null>(null)
 const resolving = ref(false)
-/** 说明：(入口开关；清单自己做资格判定与错误说明)。 */
+/** user:“发送到设备”+(入口开关；清单自己做资格判定与错误说明)。 */
 const sendOpen = ref(false)
 /** 图片的标注模式与标注数量：头部据此切换按钮文案与可用的动作。 */
 const annotating = ref(false)
@@ -254,7 +254,7 @@ let hintTimer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 let unregisterHost: (() => void) | null = null
 
-// 说明：(根因是安卓外壳没有 /api 代理：
+// user:“图片解码失败，原文件可能格式不受支持或内容已损坏”+(根因是安卓外壳没有 /api 代理：
 // 图片/视频的 <img>/<video> 直接请求相对地址，拿到的是网页本身。这里用 IPC 读原始字节，
 // 换成 blob 地址交给查看器；桌面拿到的是完整 http 地址，保持原样)。
 const blobSource = ref('')
@@ -283,7 +283,7 @@ watch([resolved, target, resolving], async ([doc, current, loading], _, onCleanu
   if (blobKey === key && blobSource.value) return
   blobSource.value = ''
   blobKey = ''
-  // 说明：(旧文件晚到的读取结果不能覆盖已切换的预览)。
+  // user:“全部审查，提交，发布”+(旧文件晚到的读取结果不能覆盖已切换的预览)。
   let currentRead = true
   onCleanup(() => { currentRead = false })
   try {
@@ -309,7 +309,7 @@ const kindLabel = computed(() => {
   return '无法预览'
 })
 
-/** 说明：(只有图片才有这几个动作)。 */
+/** user:“灯箱应该配套缩放UI…提供复制/外部打开键”+(只有图片才有这几个动作)。 */
 const isImage = computed(() => resolved.value?.mode === 'native' && resolved.value.mime.startsWith('image/'))
 const copyLabel = computed(() => (busyAction.value ? '复制中…' : copyDone.value ? '已复制' : '复制'))
 /** 标注模式下不切文件：切走就丢了正在画的东西。 */
@@ -334,7 +334,7 @@ function step(delta: number): void {
 }
 
 /**
- * 说明：(左右方向键直接翻；焦点可能落在按钮或 body 上，
+ * user:“灯箱加上切换用的左右键”+(左右方向键直接翻；焦点可能落在按钮或 body 上，
  * 所以挂在 window 上，不依赖浮层内部焦点。输入框/文字块里不抢键)。
  */
 function onWindowKeydown(event: KeyboardEvent): void {
@@ -413,7 +413,7 @@ function requestClose(): void {
   closePreviewLightbox()
 }
 
-// 说明：(灯箱是最上面一层，返回先关它)。
+// user:“系统返回直接退出应用，人被困在预览里”+(灯箱是最上面一层，返回先关它)。
 function onSystemBack(event: Event): void {
   if (!open.value) return
   event.preventDefault()
@@ -437,7 +437,7 @@ async function openWithDefaultApp(): Promise<void> {
 async function openInBrowser(): Promise<void> {
   const current = target.value
   if (!current || current.kind !== 'url') return
-  // 说明：(没有浏览器模块接手时按钮不渲染)。
+  // user:“不要自己实现网页浏览，也不要在没有调用方时假装能用”+(没有浏览器模块接手时按钮不渲染)。
   await handOffToBrowser(current.url)
 }
 
@@ -448,7 +448,7 @@ function toggleAnnotate(): void {
 /**
  * 未标注时读原始字节（保留原格式与原文件名），标注后交给查看器合成 PNG。
  *
- * 说明：
+ * user:“『引用』，直接将已标注/未标注则为原图直接加入输入框”+
  * (原图路径走预览同一条读取通道，因此和灯箱里看到的是同一个文件；合成图只多一层标注)。
  */
 async function originalImageBlob(doc: Extract<PreviewDocument, { mode: 'native' }>): Promise<Blob> {
@@ -520,7 +520,7 @@ async function referenceImage(): Promise<void> {
   try {
     const current = target.value
     const viewer = surfaceEl.value?.imageViewer
-    // 说明：
+    // user:“现在本身就是存路径，可以直接把路径上传上去，走路径那条链路”+
     // (没标注 + 目标是磁盘文件：只交绝对路径，输入框按路径登记；不读字节、不复制、不 fetch)。
     if (current?.kind === 'file' && current.path && !viewer?.hasAnnotations()) {
       await bridge.attach([{ path: current.path, name: baseName(current.path) || 'image' }])
@@ -574,7 +574,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* 说明：
+/* user:“灯箱必须能被遮罩正常盖住、开合动画不跳”+
    (遮罩铺满整个窗口，层级用 --z-modal；动画只改透明度与轻微缩放，
    不动物理尺寸，避免打开瞬间内容被重新布局)。 */
 .preview-lightbox__backdrop {
@@ -596,6 +596,7 @@ onBeforeUnmount(() => {
   height: min(88vh, 100%);
   overflow: hidden;
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   box-shadow: var(--shadow-lg);
   color: var(--theme-main-text);
@@ -626,6 +627,7 @@ onBeforeUnmount(() => {
 .preview-lightbox__kind {
   flex: 0 0 auto;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 2px var(--space-2);
   background: color-mix(in srgb, var(--theme-main-text) 8%, transparent);
   color: color-mix(in srgb, var(--theme-main-text) 66%, transparent);
@@ -652,6 +654,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent);
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-background) 86%, transparent);
   color: color-mix(in srgb, var(--theme-main-text) 78%, transparent);
   font-size: 20px;
@@ -685,6 +688,7 @@ onBeforeUnmount(() => {
   height: 28px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -716,6 +720,7 @@ onBeforeUnmount(() => {
   height: 28px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 70%, transparent);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
@@ -762,7 +767,7 @@ onBeforeUnmount(() => {
   right: 16px;
   z-index: 2;
 }
-/* 说明：(窄屏让头部横向滚动，关闭键粘在右缘：
+/* user:“灯箱的动作条把关闭键挤出屏幕”+(窄屏让头部横向滚动，关闭键粘在右缘：
    动作再多也能关掉预览，不再依赖系统返回)。 */
 @media (max-width: 640px) {
   .preview-lightbox__header {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(画布连线删除和拖动创建均同步到工作流)。
+// user:“确保视觉、功能和交互不退化”+(画布连线删除和拖动创建均同步到工作流)。
 describe('workflow canvas connections', () => {
   it('removes and reconnects the real nodes in the preview', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

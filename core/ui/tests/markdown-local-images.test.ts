@@ -17,7 +17,7 @@ vi.mock('@/plugins/assets', () => ({
 const TRANSPARENT = 'data:image/gif;base64,'
 
 /**
- * 说明：(回复里直接写的 <img src="E:/…"> 以前不走
+ * user:“宫格式和 HTML img 就媒体全部加载失败”+(回复里直接写的 <img src="E:/…"> 以前不走
  * 取图通道，浏览器按相对地址去 404，宫格里的图全破。现在裸 HTML 的本地图也要被收编成
  * 同一个待加载标记，交给按字节取图的通道。)
  */

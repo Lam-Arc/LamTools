@@ -1,4 +1,4 @@
-// 说明：(模态对话框的 Tab 在可用控件之间循环，不让键盘焦点落到遮罩后的页面)。
+// user:“确保视觉、功能和交互不退化”+(模态对话框的 Tab 在可用控件之间循环，不让键盘焦点落到遮罩后的页面)。
 export function trapDialogTab(event: KeyboardEvent): void {
   const dialog = event.currentTarget
   if (!(dialog instanceof HTMLElement)) return

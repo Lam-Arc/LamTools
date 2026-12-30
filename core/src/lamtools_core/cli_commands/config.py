@@ -1,7 +1,7 @@
 """Model-store context, provider resolution and command-line resource paths."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 import os
@@ -12,10 +12,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from lamtools_core.config.model_store import ModelConfig, ModelStore
-from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
+from lamtools_core.config.provider_store import ProviderConfig, ProviderStore, resolve_provider_identity
 from lamtools_core.config.root import ensure_projects_root
 from lamtools_core.config.settings_store import get_setting
 from lamtools_core.llm.http_client import LLMConfig
+from lamtools_core.local_models.binding import has_active_gguf_context, managed_model_limits, managed_model_capability
 from lamtools_core.llm.profiles import (
     declared_reasoning_levels,
     load_adapter_profiles_from_dirs,
@@ -66,7 +67,7 @@ def load_llm_config(*, model_ref: str = "", work_root: str | None = None) -> LLM
             "session/scene has a model to inherit; 请先添加供应商/模型"
             "（GUI：设置 → 模型与供应商；CLI：--model-id 或 lamtools.modelRouting 路由设置）"
         )
-    # 说明：(插件实际模型调用显式固定项目，不修改进程全局模型上下文)。
+    # user:“继续，把 2 阶段都做完”+(插件实际模型调用显式固定项目，不修改进程全局模型上下文)。
     effective_root = work_root if work_root is not None else _model_store_work_root
     model = store.get_sync(ref, work_root=effective_root)
     if model is None:
@@ -82,6 +83,8 @@ def load_llm_config(*, model_ref: str = "", work_root: str | None = None) -> LLM
         raise ValueError(
             f"provider base_url must be an absolute HTTP(S) URL for model: {ref}"
         )
+    window, output = managed_model_limits(base_url, provider.extra, model.model_id) or (
+        model.context_window, model.max_output_tokens)
     return LLMConfig(
         provider_name=provider.name,
         provider_id=provider.id,
@@ -92,16 +95,27 @@ def load_llm_config(*, model_ref: str = "", work_root: str | None = None) -> LLM
         model_id=model.model_id,
         display_name=model.display_name or model.model_id,
         notes=model.notes,
-        context_window=model.context_window,
-        max_output_tokens=model.max_output_tokens,
+        context_window=window,
+        max_output_tokens=output,
         temperature=model.temperature,
         thinking_supported=model.thinking_supported,
         thinking_budget=model.thinking_budget,
         reasoning_effort=model.reasoning_effort,
-        capability=model.resolved_capability,
+        capability=managed_model_capability(base_url, provider.extra, model.model_id) or model.resolved_capability,
         provider_extra=_provider_extra(provider),
         model_extra=model.to_extra(),
     )
+
+
+def active_gguf_context(model_ref: str, *, work_root: str | Path | None = None) -> int | None:
+    if not model_ref or not has_active_gguf_context():
+        return None
+    try:
+        config = load_llm_config(model_ref=model_ref, work_root=str(work_root) if work_root else None)
+    except ValueError:
+        return None  # normal model resolution still reports its own error
+    limits = managed_model_limits(config.base_url, config.provider_extra, config.model_id)
+    return limits[0] if limits else None
 
 
 def _provider_extra(provider: ProviderConfig) -> dict[str, Any]:
@@ -110,25 +124,11 @@ def _provider_extra(provider: ProviderConfig) -> dict[str, Any]:
 
 
 def _resolve_provider_for_model(model: ModelConfig, *, work_root: str | None = None) -> ProviderConfig | None:
-    """Look up a provider by the model's provider_id then by name.
-
-    A model with an explicit provider reference must never be rebound to an
-    unrelated default provider.  The default is only a compatibility fallback
-    for legacy model records that contain no provider identity at all.
-    """
+    """Resolve a saved binding; only entirely anonymous legacy records may default."""
     store = ProviderStore()
     effective_root = work_root if work_root is not None else _model_store_work_root
-    if model.provider_id:
-        provider = store.get_sync(model.provider_id, work_root=effective_root)
-        if provider is not None:
-            return provider
-    if model.provider:
-        provider = store.get_sync(model.provider, work_root=effective_root)
-        if provider is not None:
-            return provider
     if model.provider_id or model.provider:
-        return None
-    # Last resort for legacy records with no provider identity.
+        return store.resolve_model_provider(model.provider_id, model.provider, work_root=effective_root)
     return store.default_sync(work_root=effective_root)
 
 
@@ -166,13 +166,20 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
     store = _get_model_store()
     models = store.list_sync(work_root=effective_root)
     providers = ProviderStore().list_sync(work_root=effective_root)
-    provider_map: dict[str, ProviderConfig] = {}
-    for provider in providers:
-        provider_map[provider.id] = provider
-        provider_map[provider.name] = provider
+    provider_map = {provider.id: provider for provider in providers}
+    from lamtools_core.local_models.binding import MANAGED_PROVIDER_ID
+    from lamtools_core.local_models.catalog import managed_catalog_index
+
+    # Preserve old record IDs used by turns, scene preferences and model groups.
+    managed = managed_catalog_index(models, provider_map)
+
     resolved: list[dict[str, Any]] = []
     for m in models:
-        provider = provider_map.get(m.provider_id) or provider_map.get(m.provider) or None
+        entry = managed.get(m.id)
+        provider = resolve_provider_identity(provider_map, m.provider_id, m.provider)
+        limits = provider and managed_model_limits(provider.base_url.rstrip("/"), provider.extra, m.model_id)
+        window, output = limits or (m.context_window, m.max_output_tokens)
+        capability = (provider and managed_model_capability(provider.base_url.rstrip("/"), provider.extra, m.model_id)) or m.resolved_capability
         adapter_profile = _resolve_adapter_profile(
             LLMConfig(
                 provider_name=provider.name if provider is not None else m.provider,
@@ -183,13 +190,13 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 model_record_id=m.id,
                 model_id=m.model_id,
                 display_name=m.display_name,
-                context_window=m.context_window,
-                max_output_tokens=m.max_output_tokens,
+                context_window=window,
+                max_output_tokens=output,
                 temperature=m.temperature,
                 thinking_supported=m.thinking_supported,
                 thinking_budget=m.thinking_budget,
                 reasoning_effort=m.reasoning_effort,
-                capability=m.resolved_capability,
+                capability=capability,
                 provider_extra=_provider_extra(provider) if provider is not None else {},
                 model_extra=m.to_extra(),
             ),
@@ -202,19 +209,21 @@ def list_llm_model_configs(*, work_root: str | None = None) -> list[dict[str, An
                 "provider_id": m.provider_id or (provider.id if provider is not None else ""),
                 "provider_name": provider.name if provider is not None else m.provider,
                 "provider_api_type": provider.api_type if provider is not None else "openai",
+                **({"catalog_provider_id": MANAGED_PROVIDER_ID} if entry else {}),
+                **({"catalog_alias_of": entry.canonical_id} if entry and entry.canonical_id != m.id else {}),
                 "model_id": m.model_id,
                 "display_name": m.display_name,
-                "context_window": m.context_window,
-                "max_output_tokens": m.max_output_tokens,
+                "context_window": window,
+                "max_output_tokens": output,
                 "thinking_supported": m.thinking_supported,
                 "thinking_budget": m.thinking_budget,
                 "temperature": m.temperature,
-                "capability": m.resolved_capability, "output_type": m.output_type,
+                "capability": capability, "output_type": m.output_type,
                 "reasoning_off_supported": reasoning_off_supported(adapter_profile),
                 "reasoning_levels": declared_reasoning_levels(adapter_profile),
                 "notes": m.notes,
                 "is_default": m.is_default,
-                "enabled": m.enabled,
+                "enabled": entry.enabled if entry else m.enabled,
                 "pricing": dict(m.pricing),
                 "adapter_profile_id": m.adapter_profile_id,
                 "extra": m.to_extra(),

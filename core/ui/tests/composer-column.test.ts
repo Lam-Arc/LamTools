@@ -5,7 +5,7 @@ import { COMPOSER_MIN_WIDTH, composerBoxFor, composerColumnBox, composerColumnSt
 
 const read = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8')
 
-// 说明：
+// user:“补一条测试：给定主区矩形与分屏矩形，输入栏矩形必须完全落在主区内（用纯函数算，别靠肉眼）”+
 // (数值取截图里的真实布局：主区从 x=46 起、宽 1200，右侧分屏 520 宽 → 主 pane 只剩 680)
 const MAIN_REGION: Box = { x: 46, y: 36, width: 1200, height: 760 }
 const AUX_PANE: Box = { x: 746, y: 36, width: 500, height: 760 }
@@ -48,12 +48,12 @@ describe('输入栏：必须落在主内容列内', () => {
   })
 })
 
-// 说明：
+// user:“输入栏不得越过主区与分屏的边界；允许的最多是把「主区宽度 - 安全边距」”
 describe('输入栏的 CSS 也按列变量定位（源码锁）', () => {
   const css = read('../src/styles/split-workspace.css')
 
   it('分屏规则优先用实测列变量，回退到几何变量，再用它们定位', () => {
-    // 说明：
+    // user:“若主列几何变量缺失，就回退到主区容器的 getBoundingClientRect() 而不是 100vw”+
     // (实测值在前、几何变量在后：实测不到时才去拼 --split-primary-*，绝不直接落到 100vw)。
     expect(css).toContain('--composer-column-left: var(--composer-measured-left, calc(var(--main-left) + var(--split-primary-x, 0px)))')
     expect(css).toContain('--composer-column-width: var(--composer-measured-width, max(0px, var(--split-primary-width, 100vw)))')
@@ -61,7 +61,7 @@ describe('输入栏的 CSS 也按列变量定位（源码锁）', () => {
   })
 })
 
-// 说明：
+// user:“两者之间有一条从上到下的明显缝隙（红框圈出，约 4px 宽、贯穿整个高度）”+
 // (选 A：整条缝填成两侧同色、去掉相向的描边与内圆角；选中行的高亮由 .session-fusion 跨过)。
 describe('会话栏与主区之间不再有缝（A 方案）', () => {
   const shellCss = read('../src/styles/workspace-shell.css')
@@ -83,7 +83,7 @@ describe('会话栏与主区之间不再有缝（A 方案）', () => {
 
   it('连接层仍在，且伸入量与内凹圆角都走令牌', () => {
     expect(shellCss).toMatch(/\.session-fusion \{[^}]*pointer-events: none/)
-    // 说明：
+    // user:“标签出去了…高亮块右侧伸出了侧栏边界，在侧栏与主区之间露出一截突兀的深色方块”+
     // (连接层原来往内容区伸 12px，自身又画一块深色，就成了悬在缝里的那块；伸入量归零，
     //  跨缝的连续感改由「行填充顶到侧栏内缘 + 缝同色」承担)。
     expect(shellCss).toContain('--session-fusion-inset: 0px')
@@ -91,7 +91,7 @@ describe('会话栏与主区之间不再有缝（A 方案）', () => {
   })
 })
 
-// 说明：
+// user:“给定主区 655px + 分屏 430px，输入栏右缘必须 < 分屏左缘；再给一组「主内容=浏览器」的用例”+
 // (这两组是截图里的真实分屏：只要输入栏还靠 CSS 级联的变量命中，缺一个变量就回退 100vw；
 //  这里改成把实测几何直接写成内联样式，纯函数先把它算死，跑起来就不可能再越界。)
 describe('输入栏内联几何：直接落在主列里', () => {
@@ -126,7 +126,7 @@ describe('输入栏内联几何：直接落在主列里', () => {
   })
 })
 
-// 说明：
+// user:“若主列几何变量缺失，就回退到主区容器的 getBoundingClientRect() 而不是 100vw”+
 // (上一轮只写 CSS 变量，要连续命中 `.workspace-shell--split` 与继承两跳；这里锁住新路径：
 //  实测矩形 → 内联 left/width/max-width → 非分屏时撤掉。)
 describe('输入栏内联几何：写入与撤销（源码锁）', () => {

@@ -1,9 +1,11 @@
-// 说明：(Rust 唯一持有网络状态和组件生命周期，页面仅展示)。
+// user:“实现这个插件，也正好实验我们的新插件架构”+(Rust 唯一持有网络状态和组件生命周期，页面仅展示)。
 mod accelerator;
 mod credentials;
 mod engines;
 mod observe;
+mod pinned_tasks;
 mod state;
+mod routes;
 mod system;
 mod transfer;
 use fs2::FileExt;
@@ -47,8 +49,18 @@ async fn run() -> Result<(), String> {
                 let request: Value = serde_json::from_slice(&line).unwrap_or(json!({}));
                 line.clear();
                 let method = request["method"].as_str().unwrap_or("");
-                let result = controller.call(method, request.get("params").cloned().unwrap_or(json!({}))).await;
-                let response = match result { Ok(value) => json!({"id":request["id"],"result":value}), Err(error) => json!({"id":request["id"],"error":error}) };
+                let params = request.get("params").cloned().unwrap_or(json!({}));
+                let result = match request.get("network").cloned().map(serde_json::from_value).transpose() {
+                    Ok(policy) => {
+                        if let Some(policy) = policy {
+                            controller.auto_policy = policy;
+                        }
+                        controller.call(method, params).await
+                    }
+                    Err(_) => Err("自动线路配置无效".into()),
+                };
+                let mut response = match result { Ok(value) => json!({"id":request["id"],"result":value}), Err(error) => json!({"id":request["id"],"error":error}) };
+                response["routes"]=controller.routes();
                 let mut bytes = serde_json::to_vec(&response).map_err(|e| e.to_string())?; bytes.push(b'\n');
                 output.write_all(&bytes).await.map_err(|e| e.to_string())?;
                 output.flush().await.map_err(|e| e.to_string())?;

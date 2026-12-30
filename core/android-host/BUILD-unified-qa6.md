@@ -1,0 +1,9 @@
+# Android unified candidate 6 (QA only)
+
+This candidate preserves the last Android host/overlay lineage at `71e8d197dd86586409427ca5eebe45014f7ed098` and integrates the reviewed current shared Core/renderer from Windows candidate `9e054bfc21f71d242295170965b0c3da949923e3`. It is not a release or a merge into the Windows production branch. Legacy mobile sources and tests outside the tested Android entry are retained.
+
+The actual Android entry uses `core/ui/index-android.html`, `vite.config.android-app.ts` and the Android source overlays. Build with `core/android-host/scripts/build-1134.ps1` and its locked SDK/NDK/Tauri dependencies. The externally supplied guest is Core 0.4.14 ARM64, SHA-256 `e5102afac52a5d9dd49545b22f50fc0094fc99db7162964c076be725a53617d3`. The original CrossDesk ARM64 AAR is checked by the build script. Do not substitute another runtime or media backend.
+
+The QA source archive SHA-256 is `42d235746e29e52f57d86b9c0c9b874fa60bf7e26553ce92c4c527315ce06a5f`. Its 3,334 product/test files match the review tree and Git index (1,292 byte-exact, 2,042 LF-normalized by Git). The signed QA APK SHA-256 is `0df304ce79fa06ded4146b1221826328d8aec6c877c2793fdb75700dc59e3edc`, 253,305,873 bytes, QA certificate only. The archive and APK are not stored in Git.
+
+Actual QA: 47 distinct targeted checks; real APK built, installed over the previous QA APK using its test certificate and preserved initial installation identity. The x86_64 Android emulator's ARM native bridge cannot execute the local PRoot guest; both baseline and candidate were affected. Candidate now reports the specific startup error, does not forward failed readiness requests, supports retry and device selection, and exposes a feedback draft without automatic submission. Actual ARM64 phone Core startup, real 1/N session and data migration, full suite/typecheck, and production signing/update remain outstanding. No production data or live instances altered.

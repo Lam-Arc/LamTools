@@ -36,8 +36,8 @@ def load_mcp_server_configs(
             continue
         raw_servers = data.get("mcpServers", data.get("servers", data)) if isinstance(data, dict) else {}
         if isinstance(raw_servers, dict):
-            # 说明：(本机路径运行时解析，安装/升级不改写发布配置)。
-            # 说明：(任意插件可声明自管环境，路径不绑定某个插件或 mcp/ 层级)。
+            # user:“通过 command 运行”+(本机路径运行时解析，安装/升级不改写发布配置)。
+            # user:“该调的模块就是该写的东西”+(任意插件可声明自管环境，路径不绑定某个插件或 mcp/ 层级)。
             root = next((parent for parent in path.resolve().parents if (parent / "plugin.json").is_file()), path.resolve().parent.parent)
             try:
                 values = load_jsonc_text(root / "data" / "config.jsonc")

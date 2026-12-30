@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import NotesManager from '../src/study/NotesManager.vue'
 import { normalizeNote } from '../src/study/api'
 
-// 说明：(已保存的笔记应接收更新版本，未保存草稿不能丢失)。
+// user:“确保视觉、功能和交互不退化”+(已保存的笔记应接收更新版本，未保存草稿不能丢失)。
 it.each([false, true])('handles a newer remote version with dirty=%s', async dirty => {
   const note = normalizeNote({ id: 'a', title: '示例', body_md: '原文', revision: 1, content_hash: 'h1' })
   const saved = { ...note, bodyMd: '本地已保存', revision: 2, contentHash: 'h2' }

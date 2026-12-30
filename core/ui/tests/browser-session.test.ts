@@ -21,7 +21,7 @@ import {
 import { restoreSplitState, sameTab, type SplitState } from '../src/workspace/types'
 import { browserTabIcon, browserTabInitial, forgetBrowserTabIcon, setBrowserTabIcon } from '../src/split/browserIcons'
 
-// 说明：(前端只做显示与选择；这里盯住「临时标签不恢复」和「同址不同会话不合并」两条)。
+// user:“会话三态与恢复策略”+(前端只做显示与选择；这里盯住「临时标签不恢复」和「同址不同会话不合并」两条)。
 describe('browser session profiles', () => {
   it('treats a missing profile as normal', () => {
     expect(browserProfileKey({})).toBe('normal')
@@ -58,14 +58,14 @@ describe('browser session profiles', () => {
 
   it('keeps same-url tabs apart when their sessions differ', () => {
     const base = { id: 'a', kind: 'browser' as const, title: 'A', resource: 'https://example.com/' }
-    // 说明：(同一个地址、不同会话必须是两个标签)
+    // user:“临时标签与普通标签互不影响”+(同一个地址、不同会话必须是两个标签)
     expect(sameTab(base, { ...base, id: 'b' })).toBe(true)
     expect(sameTab(base, { ...base, id: 'b', profile: 'incognito' })).toBe(false)
     expect(sameTab({ ...base, profile: 'incognito' }, { ...base, id: 'b', profile: 'incognito' })).toBe(true)
   })
 })
 
-// 说明：(布局模型是恢复的唯一入口；浏览器标签挂在辅助分屏里，主区不带标签)。
+// user:“重启恢复：临时标签不恢复”+(布局模型是恢复的唯一入口；浏览器标签挂在辅助分屏里，主区不带标签)。
 describe('split layout restore with sessions', () => {
   function stateWith(ids: Array<{ id: string; profile?: string }>): string {
     return JSON.stringify({
@@ -132,7 +132,7 @@ describe('site data clearing', () => {
   })
 
   it('clears only storage targets and never cache targets', () => {
-    // 说明：(清理请求里不允许出现任何缓存类目标)。
+    // user:“站数据清理只清存储，缓存不动”+(清理请求里不允许出现任何缓存类目标)。
     const kinds = siteDataKindsArg()
     expect(kinds).toEqual(['cookies', 'storage'])
     for (const cache of SITE_DATA_CACHE_TARGETS) {
@@ -171,7 +171,7 @@ describe('permission prompts', () => {
   })
 })
 
-// 说明：(图标 store 与首字母占位都是纯逻辑，这里直接断言退化顺序的最后一级)。
+// user:“favicon 进标签栏”+(图标 store 与首字母占位都是纯逻辑，这里直接断言退化顺序的最后一级)。
 describe('tab strip icons', () => {
   it('stores and clears a tab icon', () => {
     setBrowserTabIcon('tab-a', 'data:image/png;base64,AAA')
@@ -192,7 +192,7 @@ describe('tab strip icons', () => {
   })
 })
 
-// 说明：(文案里不能出现进度、暂停、继续这些我们并不支持的说法)。
+// user:“下载只做开始/完成/失败三态”+(文案里不能出现进度、暂停、继续这些我们并不支持的说法)。
 describe('download list wording', () => {
   const base = { id: 'd1', tab: 't1', url: 'https://example.com/a.zip', filename: 'a.zip', path: 'C:/Downloads/Sunday/a.zip', needsApproval: false, startedAt: '2026-11-16T00:00:00Z' }
 

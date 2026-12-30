@@ -219,6 +219,7 @@ const activeModule = computed<WorkspaceToolModule | null>(() => (
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .right-sidebar-rail-btn:hover { background: color-mix(in srgb, var(--host-text) var(--alpha-hover), transparent); color: var(--host-text); }
@@ -230,7 +231,7 @@ const activeModule = computed<WorkspaceToolModule | null>(() => (
    不上 transform（transform 会另开 backdrop root，模糊同样会失效）。 */
 .right-sidebar-card {
   position: fixed;
-  /* 说明：(右侧悬浮卡再高也留开窗口按钮)。 */
+  /* user:“右侧预留出最小化，最大化，关闭的按钮区域”+(右侧悬浮卡再高也留开窗口按钮)。 */
   --right-card-top: max(var(--titlebar-offset, 0px), var(--window-corner-height, 0px));
   top: var(--right-card-top);
   bottom: var(--shell-bottom-inset, 6px);
@@ -244,11 +245,12 @@ const activeModule = computed<WorkspaceToolModule | null>(() => (
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   --text: var(--theme-backdrop-text);
   color: var(--text);
   --optical-glass-surface: var(--theme-backdrop-solid);
   pointer-events: auto;
-  /* 说明：
+  /* user:“右侧栏的卡片也存在没有做模糊的问题”+
      (淡入动画不能挂在玻璃面本身：透明度动画会让 WebView2 另开 backdrop root，
       毛玻璃失效；把动画下放到内层 body，玻璃面保持不透明地稳定采样) */
 }

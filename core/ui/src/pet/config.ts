@@ -1,7 +1,7 @@
 /**
  * 桌宠配置：带版本号、可迁移、可持久化。
  *
- * 说明：
+ * user:“用户配置与默认值具有明确版本号，可从旧版迁移/初始化”+
  * (所有默认值集中在这里，写进技术文档，不在交互语义上偷偷改。
  *  桌宠右键临时会话切换明确不落盘。)
  */
@@ -37,6 +37,8 @@ export interface PingSectorConfig {
 }
 
 export interface PingConfig {
+  enabled: boolean
+  autoPlaceSwitch: boolean
   hotkey: string
   /** 环半径（物理像素）。 */
   radius: number
@@ -53,6 +55,11 @@ export interface PingConfig {
   target: { projectId: string | null; sessionId: string | null }
 }
 
+/** Effective system binding; changing the saved key never re-enables Ping. */
+export function activePingHotkey(config: PingConfig): string | null {
+  return config.enabled ? config.hotkey || null : null
+}
+
 export interface OverlayDanmakuConfig {
   /** 弹幕倍速，1 是默认。 */
   speed: number
@@ -66,14 +73,14 @@ export interface OverlayConfig {
   /**
    * 圈选批注的全局热键，空串表示解绑。
    *
-   * 说明：
+   * user:“没必要搞那个圈选批注的键，就是把它的入口设成跟 ping 一样就行”+
    * (屏幕上不再常驻圈选按钮，按键即进框选)。
    */
   captureHotkey: string
   /**
    * 弹幕显示参数。
    *
-   * 说明：(交互层的弹幕外观跟着这份配置走)。
+   * user:“设置中支持调节倍速、字体、字号”+(交互层的弹幕外观跟着这份配置走)。
    */
   danmaku: OverlayDanmakuConfig
 }
@@ -140,7 +147,7 @@ export interface PetConfigV1 {
   }
 }
 
-// 说明：，注意就是发一个“！”，记录就是发一个图和“记录”，
+// user:“提问就是发一个图和“？”，注意就是发一个“！”，记录就是发一个图和“记录”，
 // 不要带那么多有的没的”+(发送文字就是扇区符号本身，不再拼长提示词。)
 export const DEFAULT_PING_PROMPTS = {
   question: '？',
@@ -164,7 +171,7 @@ export function defaultConfig(): PetConfigV1 {
     version: PET_CONFIG_VERSION,
     enabled: true,
     quality: 'balanced',
-    // 说明：(L3 视觉边缘识别默认关闭：不抓屏、不建视觉地形；
+    // user:"默认关闭啦 l3"+(L3 视觉边缘识别默认关闭：不抓屏、不建视觉地形；
     // 需要时在设置里手动打开。)
     useL3: false,
     zMode: 'top',
@@ -174,6 +181,8 @@ export function defaultConfig(): PetConfigV1 {
       danmaku: { speed: 1, fontFamily: '', fontSize: 24 },
     },
     ping: {
+      enabled: true,
+      autoPlaceSwitch: true,
       hotkey: 'Ctrl+Alt+Space',
       radius: 132,
       ringWidth: 14,
@@ -222,6 +231,9 @@ export function migrateConfig(raw: unknown): MigrationResult {
     ping: {
       ...base.ping,
       ...(input.ping || {}),
+      // Missing fields in older files preserve the previous live behavior.
+      enabled: input.ping?.enabled !== false,
+      autoPlaceSwitch: input.ping?.autoPlaceSwitch !== false,
       // 提示词模板永远补齐，旧配置里没有的用默认模板。
       sectors: mergeSectors(base.ping.sectors, input.ping?.sectors),
       target: { ...base.ping.target, ...(input.ping?.target || {}) },
@@ -243,7 +255,7 @@ export function migrateConfig(raw: unknown): MigrationResult {
     version: PET_CONFIG_VERSION,
   }
   if (fromVersion < 2) {
-    // 说明：(v1 的默认值是开，旧配置里的 true 不是
+    // user:"为什么 L3 默认还是开启？"+(v1 的默认值是开，旧配置里的 true 不是
     // 用户的主动选择；v2 起默认关闭，迁移时统一关掉，需要时可在设置里重新打开。)
     config.useL3 = false
   }

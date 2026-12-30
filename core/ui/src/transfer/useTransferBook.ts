@@ -1,7 +1,8 @@
 /**
  * 互传名册的界面侧状态：一次取回、之后只收宿主推送。
  *
- * 说明：(打开时取一次 `p2p_status` 对齐，之后只收宿主的 `p2p-state`：
+ * user:“进度优先使用现有事件/状态推送（宿主已有 p2p-status 推送），不要新增 3 秒轮询；
+ * 界面不可见时停止动画”+(打开时取一次 `p2p_status` 对齐，之后只收宿主的 `p2p-state`：
  * 宿主 2 秒一拍、快照没变就什么都不发。页面不可见时连进度动画都停，后台不留空转)。
  *
  * `invoke` 与 `now` 都可注入：单测里不需要 Tauri 环境。
@@ -16,7 +17,7 @@ export interface TransferBookOptions {
   now?: () => number
   /** 注入可见性判断；默认读 document.visibilityState。 */
   visible?: () => boolean
-  /** 说明：(展厅不订阅真实宿主事件)。 */
+  /** user:“交互测试”+(展厅不订阅真实宿主事件)。 */
   listenToHost?: boolean
 }
 
@@ -47,6 +48,8 @@ export function useTransferBook(options: TransferBookOptions = {}): TransferBook
   const loading = ref(false)
   const error = ref('')
   const animating = ref(false)
+  let refreshRevision = 0
+  let snapshotRevision = 0
   // 打开这一刻之前收到的文件不算「新」：否则每次进面板都在闪「新」标。
   const since = (options.now ? options.now() : Math.floor(Date.now() / 1000))
   const visible = options.visible ?? (() => (typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'))
@@ -58,6 +61,7 @@ export function useTransferBook(options: TransferBookOptions = {}): TransferBook
   /** 一份快照（`p2p_status` 的答复或 `p2p-state` 的推送）落到界面。 */
   function applySnapshot(raw: unknown): void {
     const payload = (raw || {}) as { transfers?: unknown; received?: unknown }
+    if ('transfers' in payload || 'received' in payload) snapshotRevision++
     if ('transfers' in payload) transfers.value = normalizeTransfers(payload.transfers)
     if ('received' in payload) received.value = normalizeReceived(payload.received)
     syncAnimation()
@@ -70,14 +74,19 @@ export function useTransferBook(options: TransferBookOptions = {}): TransferBook
 
   /** 取一次完整状态：只在打开、切回窗口、手动刷新时发生，不做定时轮询。 */
   async function refresh(): Promise<void> {
+    const request = ++refreshRevision
+    const before = snapshotRevision
+    const current = () => request === refreshRevision && before === snapshotRevision
     loading.value = true
     error.value = ''
     try {
-      applySnapshot(await invokeHost('p2p_status'))
+      const snapshot = await invokeHost('p2p_status')
+      // A push or a later refresh may already have advanced the receipt.
+      if (current()) applySnapshot(snapshot)
     } catch (cause) {
-      error.value = cause instanceof Error ? cause.message : String(cause)
+      if (current()) error.value = cause instanceof Error ? cause.message : String(cause)
     } finally {
-      loading.value = false
+      if (request === refreshRevision) loading.value = false
     }
   }
 
@@ -106,7 +115,7 @@ export function useTransferBook(options: TransferBookOptions = {}): TransferBook
   /**
    * 收宿主的推送。
    *
-   * 说明：(`p2p-state` 是宿主唯一的状态推送：连接、设备、
+   * user:“进度优先使用现有事件/状态推送”+(`p2p-state` 是宿主唯一的状态推送：连接、设备、
    * 传输、已收到的文件都在同一份快照里，界面不需要第二套通道)。
    */
   async function attach(): Promise<() => void> {
@@ -164,10 +173,13 @@ export function useTransferBookLifecycle(options: TransferBookOptions = {}): Tra
   const book = useTransferBook(options)
   let detach: (() => void) | null = null
   let disposed = false
-  void book.refresh()
   void book.attach().then((off) => {
     if (disposed) off()
-    else detach = off
+    else {
+      detach = off
+      // Fetch after listening: a terminal state can be emitted only once.
+      void book.refresh()
+    }
   })
   onUnmounted(() => {
     disposed = true

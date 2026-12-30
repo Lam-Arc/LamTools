@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：
+  <!-- user:“视频无法加载和播放，查修”+
        (灯箱原来把视频塞进 `sandbox=""` 的 iframe：那个沙箱里的媒体文档根本不渲染播放器，
         连加载状态都看不到。音视频改成和分屏一样的原生 `<video>` / `<audio>`，
         加载、报错、重试都在我们手里)。 -->
@@ -54,19 +54,19 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 灯箱里的音视频播放器（原生 `<video>` / `<audio>`）。
  *
- * 说明：(不用 iframe：沙箱 iframe 里的媒体文档既没有加载反馈，
+ * user:“视频无法加载和播放，查修”+(不用 iframe：沙箱 iframe 里的媒体文档既没有加载反馈，
  * 也没有我们能控的错误状态；原生元素能读到 `error.code`，出问题能说清是格式还是读取失败)。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   src: string
-  // 说明：(Library 播放器允许通过原生 Range 请求从本机后台播放)。
+  // user:“有些无法正常预览”+(Library 播放器允许通过原生 Range 请求从本机后台播放)。
   crossOrigin?: 'anonymous'
   mime: string
   title?: string
@@ -161,6 +161,7 @@ defineExpose({ reload })
   max-width: 100%;
   max-height: 100%;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #000;
 }
 
@@ -177,6 +178,7 @@ defineExpose({ reload })
   padding: var(--space-5) var(--space-4);
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent);
   border-radius: var(--radius-md);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 4%, transparent);
 }
 
@@ -205,6 +207,19 @@ defineExpose({ reload })
   pointer-events: none;
 }
 
+.preview-media__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-media-spin 900ms linear infinite;
+}
+
+@keyframes preview-media-spin {
+  to { transform: rotate(360deg); }
+}
+
 .preview-media__error {
   position: absolute;
   left: 50%;
@@ -216,6 +231,7 @@ defineExpose({ reload })
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   color: color-mix(in srgb, var(--theme-main-text) 82%, transparent);
   font-size: 12px;
@@ -228,6 +244,7 @@ defineExpose({ reload })
   height: 24px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-2);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -236,4 +253,7 @@ defineExpose({ reload })
   cursor: pointer;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .preview-media__spinner { animation-duration: 0ms; }
+}
 </style>

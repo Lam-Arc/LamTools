@@ -45,7 +45,7 @@ class MCPToolRegistry:
         self._declaration_errors: dict[str, str] = {}
         self._clients: dict[str, MCPClient] = {}
         self._tools_by_name: dict[str, MCPTool] = {}
-        # 说明：(向调用方保留启动失败原因，区分未配置与连接失败)。
+        # user:“MCP 列表空”+(向调用方保留启动失败原因，区分未配置与连接失败)。
         self.load_errors: dict[str, str] = {}
 
     @property

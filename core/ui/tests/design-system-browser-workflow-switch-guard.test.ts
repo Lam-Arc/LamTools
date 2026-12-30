@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(真实浏览器核对草稿对话框焦点与三种选择)。
+// user:“确保视觉、功能和交互不退化”+(真实浏览器核对草稿对话框焦点与三种选择)。
 describe('workflow draft dialog browser', () => {
   it('traps and restores focus while preserving the three choices', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

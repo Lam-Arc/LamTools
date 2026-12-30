@@ -329,8 +329,20 @@ def test_core_db_session_store_repairs_legacy_fork_project_ownership(tmp_path: P
                 metadata={"forked_from_session_id": "source"},
             ))
 
+            raw_before = await store.get_readonly_revision("legacy-fork")
+            assert raw_before is not None
+            assert raw_before[0].title == "Source fork"
+            assert {record.id: record for record in await store.list()}["legacy-fork"].title == "Source fork"
+            assert await store.get_readonly_revision("legacy-fork") == raw_before
+            assert await store.migrate_legacy_metadata() == 1
+            assert await store.migrate_legacy_metadata() == 0
+
             listed = {record.id: record for record in await store.list()}
             assert listed["legacy-fork"].title == "Source（1）"
+            patched = await store.get_readonly_revision("legacy-fork")
+            assert patched is not None
+            assert patched[0].updated_at == raw_before[0].updated_at
+            assert patched[1] == raw_before[1] + 1
             assert listed["legacy-fork"].metadata["work_root"] == str(tmp_path / "workspace")
             assert listed["legacy-fork"].metadata["project_id"] == "project-1"
             assert listed["legacy-fork"].metadata["fork_title_base"] == "Source"

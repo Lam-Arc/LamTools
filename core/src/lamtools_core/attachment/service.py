@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import io
 import struct
+import stat
 import threading
 import os
 import tempfile
@@ -87,7 +88,7 @@ class AttachmentService:
                 f"Attachment exceeds the {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB size limit"
             )
         safe_name = safe_filename(decode_transport_filename(filename))
-        # 说明：(临时文件按内容指纹跨会话复用，索引仍属于各自消息)。
+        # user:“完全相同的文件不重复保存”+(临时文件按内容指纹跨会话复用，索引仍属于各自消息)。
         digest = hashlib.sha256(content).hexdigest()
         def persist():
             with _CONTENT_LOCK:
@@ -99,7 +100,7 @@ class AttachmentService:
                         if hashlib.file_digest(saved, "sha256").hexdigest() == digest:
                             return existing.resolve()
                 target = existing or folder / safe_name
-                # 说明：(先完整写入再原子替换，预览不会读到半份内容)。
+                # user:“图片在界面中的显示为图片已损坏”+(先完整写入再原子替换，预览不会读到半份内容)。
                 descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=".writing-")
                 try:
                     with os.fdopen(descriptor, "wb") as output:
@@ -117,40 +118,58 @@ class AttachmentService:
             storage_path=str(target), preview_type=preview_type(safe_name, detected),
             metadata={**(metadata or {}), "sha256": digest, "managed": True},
         ))
-        return attachment_to_dict(record)
+        return await asyncio.to_thread(attachment_to_dict, record)
 
     async def reference(
         self, session_id: str, path: str, *,
         persist_record: Callable[[AttachmentRecord], Awaitable[AttachmentRecord]] | None = None,
     ) -> dict[str, Any]:
-        # 说明：(原文件只登记索引，不复制)。
+        # user:“若此附件真实存在于计算机则添加绝对路径”+(原文件只登记索引，不复制)。
         session = await self.repository.session(session_id)
         if session is None:
             raise LookupError("Session not found")
-        candidate = Path(path).expanduser()
-        if not candidate.is_absolute():
-            raise ValueError("Attachment path must be absolute")
-        candidate = candidate.resolve(strict=True)
-        if not candidate.is_file():
-            raise ValueError("Attachment path must be a file")
         def fingerprint():
+            candidate = Path(path).expanduser()
+            if not candidate.is_absolute():
+                raise ValueError("Attachment path must be absolute")
+            candidate = candidate.resolve(strict=True)
+            before = candidate.stat()
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("Attachment path must be a file")
+
+            def version(info):
+                # Windows path stat and handle stat can expose different ctime
+                # values (creation vs change time); compare change time on POSIX.
+                return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+                        info.st_ctime_ns if os.name != "nt" else None)
+
+            def check(info):
+                if version(info) != version(before):
+                    raise ValueError("Attachment file changed while reading; please add it again")
+
             with candidate.open("rb") as source:
-                return hashlib.file_digest(source, "sha256").hexdigest()
-        digest = await asyncio.to_thread(fingerprint)
-        stat = candidate.stat()
+                check(os.fstat(source.fileno()))
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+                check(os.fstat(source.fileno()))
+            # A path can have been replaced while its original handle was open.
+            check(candidate.stat())
+            return candidate, digest, before
+
+        candidate, digest, info = await asyncio.to_thread(fingerprint)
         mime = detect_mime(candidate.name)
         record = await (persist_record or self.repository.create)(AttachmentRecord(
             id=uuid.uuid4().hex, session_id=session.id, project_id=session.project_id,
-            filename=candidate.name, mime_type=mime, size=stat.st_size,
+            filename=candidate.name, mime_type=mime, size=info.st_size,
             storage_path=str(candidate), preview_type=preview_type(candidate.name, mime),
-            metadata={"sha256": digest, "managed": False, "mtime_ns": stat.st_mtime_ns},
+            metadata={"sha256": digest, "managed": False, "mtime_ns": info.st_mtime_ns},
         ))
-        return attachment_to_dict(record)
+        return await asyncio.to_thread(attachment_to_dict, record)
 
     async def list(self, session_id: str) -> list[dict[str, Any]]:
         if await self.repository.session(session_id) is None:
             raise LookupError("Session not found")
-        return [attachment_to_dict(item) for item in await self.repository.list(session_id)]
+        records = await self.repository.list(session_id)
+        return await asyncio.to_thread(lambda: [attachment_to_dict(item) for item in records])
 
     async def get(self, attachment_id: str) -> AttachmentRecord:
         record = await self.repository.get(attachment_id)
@@ -159,41 +178,63 @@ class AttachmentService:
         return record
 
     async def get_response(self, attachment_id: str) -> dict[str, Any]:
-        return attachment_to_dict(await self.get(attachment_id))
+        record = await self.get(attachment_id)
+        return await asyncio.to_thread(attachment_to_dict, record)
 
     async def preview(self, attachment_id: str) -> dict[str, Any]:
         record = await self.get(attachment_id)
-        path = Path(record.storage_path)
-        error_code = ""
-        if not path.is_file():
-            error_code = "file_missing"
-        elif record.preview_type == "image" and record.mime_type != "image/svg+xml":
-            try:
-                from PIL import Image, UnidentifiedImageError
-                with Image.open(path) as image:
-                    image.verify()
-            except PermissionError:
-                error_code = "file_unreadable"
-            # Pillow raises SyntaxError for PNG checksum or chunk errors.
-            except (OSError, ValueError, SyntaxError):
-                error_code = "image_format_unsupported" if path.suffix.lower() in {".heic", ".heif"} else "image_decode_failed"
-        return {
-            "id": record.id,
-            "filename": record.filename,
-            "preview_type": record.preview_type,
-            "mime_type": record.mime_type,
-            "path": str(path.resolve()),
-            "error_code": error_code,
-            "changed": bool(path.is_file() and record.metadata.get("mtime_ns") and path.stat().st_mtime_ns != record.metadata["mtime_ns"]),
-            "text": read_text_preview(path) if not error_code and record.preview_type == "text" else None,
-        }
+        return await asyncio.to_thread(_preview_file, record)
 
     async def open(self, attachment_id: str) -> dict[str, str]:
         record = await self.get(attachment_id)
-        path = _existing_path(record)
-        assert_safe_default_open(path)
-        open_with_default_app(path)
+
+        def open_file() -> None:
+            path = _existing_path(record)
+            assert_safe_default_open(path)
+            open_with_default_app(path)
+
+        # The OS opener can wait for a foreground window for several seconds.
+        await asyncio.to_thread(open_file)
         return {"status": "opened", "id": record.id}
+
+
+def _preview_file(record: AttachmentRecord) -> dict[str, Any]:
+    """Inspect the attachment off the Core event loop, including error paths."""
+    path = Path(record.storage_path)
+    error_code = ""
+    text = None
+    changed = False
+    try:
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode):
+            error_code = "file_missing"
+        else:
+            changed = bool(record.metadata.get("mtime_ns") and info.st_mtime_ns != record.metadata["mtime_ns"])
+            if record.preview_type == "image" and record.mime_type != "image/svg+xml":
+                from PIL import Image
+                try:
+                    with Image.open(path) as image:
+                        image.verify()
+                except (FileNotFoundError, PermissionError):
+                    raise
+                except (Image.DecompressionBombError, OSError, ValueError, SyntaxError, EOFError):
+                    error_code = "image_format_unsupported" if path.suffix.lower() in {".heic", ".heif"} else "image_decode_failed"
+            elif record.preview_type == "text":
+                text = read_text_preview(path)
+    except FileNotFoundError:
+        error_code = "file_missing"
+    except OSError:
+        error_code = "file_unreadable"
+    return {
+        "id": record.id,
+        "filename": record.filename,
+        "preview_type": record.preview_type,
+        "mime_type": record.mime_type,
+        "path": str(path.resolve()),
+        "error_code": error_code,
+        "changed": changed,
+        "text": text,
+    }
 
 
 def attachment_to_dict(record: AttachmentRecord) -> dict[str, Any]:
@@ -314,7 +355,8 @@ def build_capability_aware_attachment_input(
     capability: str,
 ) -> tuple[str, list[dict[str, Any]], list[str]]:
     """Keep a durable tool reference; attach only this turn's eligible images."""
-    # 说明：(原件留在现有库；能看图的模型直接拿本轮图片，文档和超限文件仍由工具按需处理。)
+    # user:“按情况直接将附件内容交给agent还是给地址让agent自己处理，比如图片，可以直传”
+    # +(原件留在现有库；能看图的模型直接拿本轮图片，文档和超限文件仍由工具按需处理。)
     from lamtools_core.llm.model_capabilities import resolve_capability
 
     current = set(current_attachment_ids)

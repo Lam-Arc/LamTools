@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PluginMarket from '../src/components/PluginMarket.vue'
 
-// 说明：(展厅可注入本地链接处理，不触发真实外部打开)。
+// user:“交互测试”+(展厅可注入本地链接处理，不触发真实外部打开)。
 describe('plugin market isolated repository action', () => {
   it('routes repository links through an injected handler', async () => {
     const openRepository = vi.fn()

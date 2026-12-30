@@ -3614,11 +3614,9 @@ class TestKernelContextCompaction:
     ):
         """A retained Step dropped by the exact fitter must stay dropped.
 
-        The kernel keeps the compacted replacement in the in-memory history
-        for later model Steps and rewrites that same view at loop exit.  A
-        previously proposed ``dropped_before_resume`` backfill reintroduced
-        fitter-dropped rows before the summary, so the row was visible again
-        during the same run and was written to durable history.
+        Compaction is a model-facing view over retained durable source rows.
+        A fitter-dropped Step must remain available for recall, but must not
+        resurface in the current or the next model-facing context.
         """
 
         session_id = "auto-fitter-drop-session"
@@ -3634,11 +3632,13 @@ class TestKernelContextCompaction:
                 {
                     "role": "assistant",
                     "content": "dropped assistant step " + ("y" * 2000),
+                    "tool_calls": [{"id": "dropped-call", "name": "read_file", "arguments": {"path": "dropped.txt"}}],
                     "metadata": {"history_seq": 2},
                 },
                 {
                     "role": "tool",
                     "content": "dropped tool result " + ("z" * 2000),
+                    "tool_call_id": "dropped-call",
                     "metadata": {"history_seq": 3},
                 },
                 {
@@ -3648,12 +3648,14 @@ class TestKernelContextCompaction:
                 },
                 {
                     "role": "assistant",
-                    "content": "retained assistant step " + ("y" * 2000),
+                    "content": "retained assistant step " + ("y" * 100),
+                    "tool_calls": [{"id": "retained-call", "name": "read_file", "arguments": {"path": "retained.txt"}}],
                     "metadata": {"history_seq": 5},
                 },
                 {
                     "role": "tool",
-                    "content": "retained tool result " + ("z" * 2000),
+                    "content": "retained tool result " + ("z" * 100),
+                    "tool_call_id": "retained-call",
                     "metadata": {"history_seq": 6},
                 },
             ],
@@ -3759,9 +3761,10 @@ class TestKernelContextCompaction:
         first = await kernel.run(
             _make_turn_input(user_message="first request", session_id=session_id)
         )
-        assert first.decision == "done"
+        assert first.decision == "done", first.error
         assert compaction_sources
-        assert "dropped assistant step" in compaction_sources[0]
+        assert any("dropped assistant step" in content for content in compaction_sources[0])
+        assert any("dropped tool result" in content for content in compaction_sources[0])
 
         def visible_raw(history: list[ChatMessage]) -> list[str]:
             return [
@@ -3779,10 +3782,15 @@ class TestKernelContextCompaction:
             for content in visible_raw(kit.context_histories[1])
         )
 
+        assert any("retained assistant step" in content for content in visible_raw(kit.context_histories[1]))
+        assert any("retained tool result" in content for content in visible_raw(kit.context_histories[1]))
         persisted = await store.get_history(session_id)
         persisted_text = "\n".join(str(item.get("content") or "") for item in persisted)
-        assert "dropped assistant step" not in persisted_text
-        assert "dropped tool result" not in persisted_text
+        assert "dropped assistant step" in persisted_text
+        assert "dropped tool result" in persisted_text
+        assert "retained assistant step" in persisted_text
+        assert "retained tool result" in persisted_text
+        assert first.state.metadata["context_compaction"]["summary_seq"] == 4
 
         # A new run must not resurrect the fitter-dropped Step from durable
         # history or from the compaction boundary loader.
@@ -3804,6 +3812,8 @@ class TestKernelContextCompaction:
         )
         assert "dropped assistant step" not in final_text
         assert "dropped tool result" not in final_text
+        assert "retained assistant step" in final_text
+        assert "retained tool result" in final_text
 
     @pytest.mark.asyncio
     async def test_model_switch_tries_previous_model_once_before_current_sampling(self):
@@ -5682,7 +5692,7 @@ class TestLivePermissionRefreshAtTheWaitingGate:
         kit = MockRuntimeKit(steps=[
             MockKitStep(
                 reply="",
-                tool_calls=[ToolCall(id="call-ask", name="question", arguments={"question": "which one?"}, requires_approval=True)],
+                tool_calls=[ToolCall(id="call-ask", name="question", arguments={"question": "which one?", "options": ["A", "B"]}, requires_approval=True)],
                 decision="wait",
             ),
         ])
@@ -5693,20 +5703,20 @@ class TestLivePermissionRefreshAtTheWaitingGate:
         result = await kernel.run(_make_turn_input())
 
         assert toolbox.prepared == [], "question must never be routed through the permission refresh"
-        assert len([e for e in sink.events if e.name == "runtime.approval_request"]) == 1
+        assert not [e for e in sink.events if e.name == "runtime.approval_request"]
+        cards = [e for e in sink.events if e.name == "runtime.question_group"]
+        assert len(cards) == 1
         assert result.decision == "wait"
         assert result.state is not None
-        pending = result.state.metadata.get("pending_approval")
-        assert isinstance(pending, dict) and pending.get("status") == "waiting"
-        # The waiting record is the crash-recovery source for the card. It must
-        # carry the same choices as the approval request, otherwise a recovered
-        # card asks the same question with different (or no) options.
-        waiting = result.state.metadata.get("pending_waiting_request")
-        assert isinstance(waiting, dict)
-        assert [option["id"] for option in waiting["options"]] == [
-            "option-confirm",
-            "option-skip",
-        ]
+        assert result.state.metadata["pause_reason"] == "question"
+        assert "pending_approval" not in result.state.metadata
+        group = result.state.metadata["question_groups"][0]
+        assert group["status"] == "pending"
+        assert group["group_id"] == cards[0].payload["group_id"]
+        assert group["questions"] == cards[0].payload["questions"]
+        assert group["questions"][0]["id"] == "q1"
+        assert group["questions"][0]["required"] is True
+        assert [option["label"] for option in group["questions"][0]["options"]] == ["A", "B"]
 
     @pytest.mark.asyncio
     async def test_a_switch_landing_after_the_card_is_persisted_is_released_on_the_spot(self):
@@ -5773,8 +5783,7 @@ class TestApprovalBatchSerialization:
 
     The ordinary calls must run before the run parks; the second approval must
     be recorded as a named deferral instead of disappearing or being executed
-    twice.  This is the structural fix for the "second question vanished"
-    defect.
+    twice.  Questions have their own lifecycle and are tested separately.
     """
 
     @pytest.mark.asyncio
@@ -5791,9 +5800,9 @@ class TestApprovalBatchSerialization:
                         requires_approval=True,
                     ),
                     ToolCall(
-                        id="ask",
-                        name="question",
-                        arguments={"question": "which one?", "options": [{"label": "A"}, {"label": "B"}]},
+                        id="write",
+                        name="write_file",
+                        arguments={"path": "b.txt", "content": "body"},
                         requires_approval=True,
                     ),
                 ],
@@ -5814,7 +5823,7 @@ class TestApprovalBatchSerialization:
         pending = state.metadata.get("pending_approval")
         assert isinstance(pending, dict)
         assert pending["tool_call"]["id"] == "cmd"
-        assert [call["id"] for call in pending.get("deferred_calls", [])] == ["ask"]
+        assert [call["id"] for call in pending.get("deferred_calls", [])] == ["write"]
 
         finished = [
             event.payload.get("call_id")
@@ -5827,14 +5836,33 @@ class TestApprovalBatchSerialization:
         assert cards[0].payload.get("request_id", "").endswith(":cmd")
         assert cards[0].payload.get("request_kind") == "permission"
         assert cards[0].payload.get("options", [])[0]["id"] == "approve"
-        # A question's options are stable ids, not their labels.
-        question_options = [
-            event.payload.get("options", [])
-            for event in cards
-            if event.payload.get("tool_name") == "question"
-        ]
-        assert question_options == []
+        assert "cmd" not in finished
+        assert "write" not in finished
 
+    @pytest.mark.asyncio
+    async def test_required_question_pauses_mixed_batch_before_other_tools(self):
+        kit = MockRuntimeKit(steps=[
+            MockKitStep(
+                reply="",
+                tool_calls=[
+                    ToolCall(id="read", name="read_file", arguments={"path": "a.txt"}),
+                    ToolCall(id="cmd", name="run_command", arguments={"command": "echo hi"}, requires_approval=True),
+                    ToolCall(id="ask", name="question", arguments={"question": "which one?", "options": ["A", "B"]}),
+                ],
+                decision="wait",
+            ),
+        ])
+        sink = CollectingEventSink()
+        kernel = _make_kernel(kit, event_sink=sink)
+        result = await kernel.run(_make_turn_input())
+        assert result.decision == "wait"
+        assert result.state.metadata["pause_reason"] == "question"
+        assert "pending_approval" not in result.state.metadata
+        groups = [e for e in sink.events if e.name == "runtime.question_group"]
+        assert len(groups) == 1 and groups[0].payload["call_id"] == "ask"
+        assert not [e for e in sink.events if e.name == "runtime.approval_request"]
+        finished = [e.payload.get("call_id") for e in sink.events if e.name == "runtime.tool.finished"]
+        assert "read" not in finished and "cmd" not in finished
 
 class _MemoryExhaustedKit(MockRuntimeKit):
     """Kit whose context build runs the machine out of memory (the step body)."""

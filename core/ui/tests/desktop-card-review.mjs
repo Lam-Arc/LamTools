@@ -1,4 +1,4 @@
-// 说明：(实际点布局菜单，观察侧栏状态与动画；设备服务仅用内存样例。)
+// user:“切到broswer后左侧栏会闪烁一下，修掉”+(实际点布局菜单，观察侧栏状态与动画；设备服务仅用内存样例。)
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { readFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -165,7 +165,7 @@ try {
   check(await page.evaluate(()=>demo.picked==='s1'),'session event')
   check(!readFileSync('src/app/LamToolsApp.vue','utf8').includes('remote-entry-compact'),'removed narrow-only button')
   const chrome = page.locator('[data-window-controls]')
-  // 说明：(三个独立透明按钮，保留原热区、悬停与键盘焦点。)
+  // user:“去掉窗口操作的胶囊吧，简单一些”+(三个独立透明按钮，保留原热区、悬停与键盘焦点。)
   const verifyControls=async()=>{
     const buttons=chrome.locator('[data-window-control]')
     check(await chrome.locator('[data-window-control-capsule],.window-control-capsule').count()===0,'no window capsule')
@@ -229,7 +229,7 @@ try {
   await page.setViewportSize({width:720,height:700})
   await page.waitForTimeout(360)
   check(await drawer.getAttribute('aria-hidden')==='true','narrow')
-  // 说明：(从已打开分屏、已有副屏标签开始，缩窄后不丢标签，拉宽可恢复。)
+  // user:“窄屏下也不显示分屏”+(从已打开分屏、已有副屏标签开始，缩窄后不丢标签，拉宽可恢复。)
   await page.evaluate(()=>demo.update=true)
   await page.setViewportSize({width:641,height:680})
   await page.locator('[data-ws2-tab-drawer-trigger]').click()
@@ -298,15 +298,15 @@ try {
     }
     const pills=peer.locator('.connection-device__actions button')
     const n=await pills.count()
-    // 说明：(未保存桌面凭证的手机只显示文件和管理)。
+    // user:“本机主要功能是被连接，其他设备是访问/管理”+(未保存桌面凭证的手机只显示文件和管理)。
     check(n===2 && await peer.locator('[data-device-files]').count()===1,'file access and management for phone')
     check(await peer.locator('[data-device-invite],[data-open-local-invite],[data-device-desktop]').count()===0,'no proxy pass or unsupported phone desktop')
     if(n===2){
       await pills.last().click()
       check(await peer.locator('[data-device-revoke]').isVisible(),'remote options')
       await snap('peer-more'+suffix)
-      page.once('dialog',d=>d.dismiss())
       await peer.locator('[data-device-revoke]').click()
+      await page.locator('dialog[data-sunday-app-dialog][open] [data-sunday-dialog-cancel]').click()
       check(!await page.evaluate(()=>demo.events.includes('p2p_revoke')),'cancel preserved')
       await page.keyboard.press('Escape')
       check(await pills.last().evaluate(el=>document.activeElement===el),'focus returned')

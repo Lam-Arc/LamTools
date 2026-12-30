@@ -12,7 +12,7 @@ import {
 } from '../src/themeStudio/package.ts'
 
 /**
- * 说明：“导入时先隔离解包与验证”+
+ * user:“版本化主题包（.sunday-theme / ZIP + manifest + assets）”“导入时先隔离解包与验证”+
  * (文档与素材分开存，哈希对不上、路径越界、版本不兼容都要拒绝。)
  */
 

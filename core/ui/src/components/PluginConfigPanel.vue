@@ -13,7 +13,7 @@
       {{ t("加载配置中…") }}
     </p>
 
-    <!-- 说明：自定义面板挂在这块空地方，宿主只提供取值存值接口。 -->
+    <!-- user:“作者可以自定义样式”+自定义面板挂在这块空地方，宿主只提供取值存值接口。 -->
     <div
       ref="panelRoot"
       class="config-custom-panel"
@@ -21,7 +21,7 @@
       :data-panel-active="panelActive ? 'true' : 'false'"
     ></div>
 
-    <!-- 说明：(保存期间锁定字段，避免新输入被旧请求结果覆盖)。 -->
+    <!-- user:“确保视觉、功能和交互不退化”+(保存期间锁定字段，避免新输入被旧请求结果覆盖)。 -->
     <form v-if="loaded && !panelActive" class="config-form" @submit.prevent="save()">
       <label
         v-for="field in fields"
@@ -33,7 +33,7 @@
           <span class="config-label">{{ field.label }}</span>
           <small v-if="field.description" class="config-hint">{{ field.description }}</small>
         </span>
-        <!-- 说明：
+        <!-- user:“配置界面里面自带的那些样式……比如选中键、下拉框之类的”+
              枚举值走统一的下拉控件，选中行、展开动画和主题色都与设置页一致。 -->
         <UiSelect
           v-if="field.enumValues.length"
@@ -353,6 +353,7 @@ onMounted(async () => {
   margin: 0;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 11.5px;
   line-height: 1.5;
 }
@@ -382,6 +383,7 @@ onMounted(async () => {
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: currentColor;
   animation: config-loading-pulse 1.3s var(--ease-out) infinite;
 }
@@ -428,6 +430,7 @@ onMounted(async () => {
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--text)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--text)) 3.5%, transparent);
   color: var(--settings-main-text, var(--text));
   font: inherit;
@@ -452,7 +455,7 @@ textarea.config-input {
   grid-column: 1;
 }
 
-/* 说明：(配置复选框保留原有位置与大小，状态样式共用 Sunday 配方) */
+/* user:“合并冗余实现，通过参数、变体和组合保留必要差异”+(配置复选框保留原有位置与大小，状态样式共用 Sunday 配方) */
 .config-field.is-boolean .config-checkbox {
   grid-column: 2;
   grid-row: 1;

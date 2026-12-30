@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import NotesManager from '../src/study/NotesManager.vue'
 import { normalizeNote } from '../src/study/api'
 
-// 说明：(保存期间继续输入时，响应不能覆盖较新的草稿)。
+// user:“确保视觉、功能和交互不退化”+(保存期间继续输入时，响应不能覆盖较新的草稿)。
 it('preserves edits made while an earlier save is pending', async () => {
   const note = normalizeNote({ id: 'a', title: '示例', path: 'a.md', body_md: '原文', revision: 1, content_hash: 'h1', resources: [], resource_ids: [], links: [], backlinks: [], locks: [] })
   let finish!: (value: unknown) => void

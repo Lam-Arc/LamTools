@@ -128,7 +128,7 @@ export function coreAppItemToMessagePart(
   item: CoreAppItem,
   options: CoreAppItemPartOptions = {},
 ): MessagePart {
-  // 说明：(分片的语义类型在 payload.type
+  // user:“Question Group…随消息流按位置加载渲染”+(分片的语义类型在 payload.type
   // 里，顶层 type 只作回退；否则提问组会退化成普通正文。)
   const payloadType = isRecord(item.payload) ? String(item.payload.type || '') : ''
   const partType = options.type ?? coreAppItemPartType(payloadType || String(item.type || ''))

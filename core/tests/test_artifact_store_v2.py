@@ -85,14 +85,11 @@ async def test_content_path_tracks_the_file_on_disk(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_tool_artifact_outside_the_workspace_is_skipped_not_fatal(tmp_path: Path) -> None:
-    """An approved out-of-workspace file must not fail the run that wrote it.
+async def test_tool_artifact_absolute_path_preserves_reference_and_relative_escape_is_skipped(tmp_path: Path) -> None:
+    """An approved absolute file is a global Library reference, not a workspace copy.
 
-    The write/edit tools name such a file with an absolute path (a path that
-    cannot be made relative to the workspace keeps its absolute form).  Artifact
-    records only mean something inside the project, so ingestion keeps the
-    tool's own entry and moves on instead of raising
-    "Artifact path escapes project" — which used to take the whole turn down.
+    Relative paths that escape the project remain unregistered, and neither
+    form may cause the producing turn to fail.
     """
     work_root = tmp_path / "work"
     work_root.mkdir()
@@ -115,10 +112,21 @@ async def test_tool_artifact_outside_the_workspace_is_skipped_not_fatal(tmp_path
     await db.artifact_store.ingest_run_item(item, project_id=project.id, work_root=work_root)
 
     assert item.artifacts[0]["uri"] == outside.as_posix()
-    assert "artifact_id" not in item.artifacts[0]
-    assert await db.artifact_store.list(project.id) == []
+    assert item.artifacts[0]["artifact_id"]
+    assert item.artifacts[0]["path"] == outside.resolve().as_posix()
+    assert [record.path for record in await db.artifact_store.list(project.id)] == [outside.resolve().as_posix()]
 
-    # The skip is narrow: an absolute path *inside* the workspace still registers.
+    escape = RunItemEvent(
+        kind="tool_result", thread_id="thread-1", turn_id="turn-1",
+        item_id="item-escape", event_id="event-escape", status="completed",
+        payload={"tool_name": "write_file"},
+        artifacts=[{"kind": "file_change", "uri": "../elsewhere/note.txt"}],
+    )
+    await db.artifact_store.ingest_run_item(escape, project_id=project.id, work_root=work_root)
+    assert "artifact_id" not in escape.artifacts[0]
+    assert len(await db.artifact_store.list(project.id)) == 1
+
+    # Absolute paths inside the workspace normalize to workspace references.
     inside = work_root / "inside.txt"
     inside.write_text("ok", encoding="utf-8")
     inside_item = RunItemEvent(
@@ -134,9 +142,9 @@ async def test_tool_artifact_outside_the_workspace_is_skipped_not_fatal(tmp_path
     await db.artifact_store.ingest_run_item(inside_item, project_id=project.id, work_root=work_root)
 
     assert inside_item.artifacts[0]["artifact_id"]
-    assert [record.path for record in await db.artifact_store.list(project.id)] == [
-        "workspace://inside.txt"
-    ]
+    assert {record.path for record in await db.artifact_store.list(project.id)} == {
+        "workspace://inside.txt", outside.resolve().as_posix()
+    }
     await db.close()
 
 
@@ -273,7 +281,7 @@ async def test_upload_is_input_and_generated_image_is_durable_output(tmp_path: P
 
 
 @pytest.mark.asyncio
-async def test_completed_agent_message_registers_existing_workspace_paths(tmp_path: Path) -> None:
+async def test_completed_agent_message_links_existing_workspace_paths_without_registering(tmp_path: Path) -> None:
     work_root = tmp_path / "work"
     output = work_root / "gui-run-01" / "financial-model.xlsx"
     output.parent.mkdir(parents=True)
@@ -294,7 +302,7 @@ async def test_completed_agent_message_registers_existing_workspace_paths(tmp_pa
             "content": (
                 "交付：`gui-run-01/financial-model.xlsx`，重复链接 "
                 "[模型](gui-run-01/financial-model.xlsx)。\n"
-                f"不要挂载项目外文件 `{outside}` 或不存在的 `missing.pdf`。"
+                "拒绝越出工作区的相对路径 `../outside.txt` 和不存在的 `missing.pdf`。"
             ),
         },
     )
@@ -303,15 +311,49 @@ async def test_completed_agent_message_registers_existing_workspace_paths(tmp_pa
 
     assert len(item.artifacts) == 1
     assert item.artifacts[0]["uri"] == "gui-run-01/financial-model.xlsx"
-    assert item.artifacts[0]["role"] == "deliverable"
-    record = await db.artifact_store.get(item.artifacts[0]["artifact_id"])
-    assert record is not None
-    assert record.path == "workspace://gui-run-01/financial-model.xlsx"
-    assert record.thread_id == "thread-final"
-    assert record.turn_id == "turn-final"
-    assert record.item_id == "turn-final:model_text"
-    assert record.provenance["discovered_from"] == "final_response_path"
+    assert item.artifacts[0]["role"] == "reference"
+    assert item.artifacts[0]["path"] == "workspace://gui-run-01/financial-model.xlsx"
+    assert item.artifacts[0]["metadata"]["reference_only"] is True
+    assert "artifact_id" not in item.artifacts[0]
+    assert await db.artifact_store.list(project.id) == []
     await db.close()
+
+
+@pytest.mark.asyncio
+async def test_completed_agent_message_quoted_absolute_deliverable_is_downloadable_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work_root = tmp_path / "work"
+    work_root.mkdir()
+    output = tmp_path / "exports" / "report 成果.zip"
+    output.parent.mkdir()
+    output.write_bytes(b"zip fixture")
+    original_open = Path.open
+
+    def guard_open(path, *args, **kwargs):
+        assert path.resolve() != output.resolve(), "Reference discovery must not read file bytes"
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guard_open)
+    db = await open_core_app_db(tmp_path / "core.db")
+    try:
+        project, _ = await db.project_store.create(work_root)
+        content = "File ready: @" + json.dumps(output.as_posix(), ensure_ascii=False)
+        item = RunItemEvent(
+            kind="message", thread_id="thread-final", turn_id="turn-final",
+            item_id="answer", event_id="quoted-file", status="completed",
+            payload={"type": "agentMessage", "content": content},
+        )
+        await db.artifact_store.ingest_run_item(item, project_id=project.id, work_root=work_root)
+        assert len(item.artifacts) == 1
+        assert item.artifacts[0]["path"] == output.resolve().as_posix()
+        assert item.artifacts[0]["name"] == output.name
+        assert item.artifacts[0]["role"] == "reference"
+        assert item.artifacts[0]["metadata"]["reference_only"] is True
+        assert "artifact_id" not in item.artifacts[0]
+        assert await db.artifact_store.list(project.id) == []
+    finally:
+        await db.close()
 
 
 @pytest.mark.asyncio
@@ -364,3 +406,47 @@ async def test_artifact_preview_cli_prints_plain_text(tmp_path: Path, capsys: py
 
     assert result == 0
     assert capsys.readouterr().out == "print('hello')\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload,limit,expected,truncated,binary", [
+    ("\u4e2d\u6587\r\n".encode("utf-8") + b"x" * 5_000_000, 4, "\u4e2d\u6587\nx\n", True, False),
+    ("\u4e2d\u6587\r\n".encode("utf-8"), 3, "\u4e2d\u6587\n", False, False),
+    (b"abc\xffdef", 4, "abc\ufffd\n", True, False),
+    (b"abc\0" + b"x" * 5_000_000, 1, "", False, True),
+], ids=["large-unicode", "exact-limit", "invalid-utf8", "binary"])
+async def test_artifact_preview_cli_reads_only_requested_prefix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    payload: bytes, limit: int, expected: str, truncated: bool, binary: bool,
+) -> None:
+    root = tmp_path / "work"
+    root.mkdir()
+    target = root / "report.txt"
+    target.write_bytes(payload)
+    db_path = tmp_path / "core.db"
+    db = await open_core_app_db(db_path)
+    project, _ = await db.project_store.create(root)
+    artifact = await db.artifact_store.register(
+        project_id=project.id, work_root=root, path="report.txt", kind="file_change",
+    )
+    await db.close()
+    original_bytes, original_text = Path.read_bytes, Path.read_text
+
+    def no_full_bytes(path, *args, **kwargs):
+        assert path != target, "preview must not read entire artifact"
+        return original_bytes(path, *args, **kwargs)
+
+    def no_full_text(path, *args, **kwargs):
+        assert path != target, "preview must not decode entire artifact"
+        return original_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_bytes", no_full_bytes)
+    monkeypatch.setattr(Path, "read_text", no_full_text)
+    result = await cmd_artifact_preview(Namespace(
+        artifact_id=artifact.artifact_id, work_root=str(root), core_db=str(db_path), max_chars=limit,
+    ))
+    output = capsys.readouterr()
+    assert result == (1 if binary else 0)
+    assert output.out == expected
+    assert ("preview truncated" in output.err) is truncated
+    assert ("not a plain-text artifact" in output.err) is binary

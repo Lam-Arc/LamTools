@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 SQLITE_BUSY_TIMEOUT_MS = 5000
 SQLITE_WRITE_RETRY_DELAYS = (0.05, 0.15, 0.35)
 
-# 说明：(SQLite 默认 wal_autocheckpoint
+# user:“发送耗时原则上不应随历史会话长度显著增长”+(SQLite 默认 wal_autocheckpoint
 # 是 1000 页≈4MB，超过就把整段 WAL 回写并 fsync 在提交线程里同步做完。会话越长，
 # 单次写入量越大（2400 条会话一次约 1.3MB，用户的 6000 条会话约 7.8MB），于是几乎
 # 每次发送都撞上一次 0.6-1.0s 的检查点停顿：实测长会话发送确认 p95 从 84ms 变成
@@ -26,7 +26,7 @@ SQLITE_WRITE_RETRY_DELAYS = (0.05, 0.15, 0.35)
 # 做 PASSIVE 检查点，请求路径不再承担检查点成本。
 SQLITE_WAL_AUTOCHECKPOINT_PAGES = 32768          # 兜底上界，约 128MB（仅在后台巡检卡住时才会用到）
 SQLITE_WAL_MAINTENANCE_PENDING_PAGES = 2048      # 未回写页超过这个水位就报警，约 8MB
-# 说明：(机械盘上即使 pending 追平到 0，曾经暴涨到数百 MB 的 WAL 文件也不会自行缩小；超过阈值趁空闲主动 TRUNCATE)
+# user:“规划并实现”+(机械盘上即使 pending 追平到 0，曾经暴涨到数百 MB 的 WAL 文件也不会自行缩小；超过阈值趁空闲主动 TRUNCATE)
 SQLITE_WAL_MAX_BYTES = 64 * 1024 * 1024          # 64 MB
 SQLITE_WAL_MAINTENANCE_INTERVAL = 1.0            # 巡检间隔（秒）；被动检查点很快，间隔短才抢得到空档
 SQLITE_PRUNE_INTERVAL = 60.0                     # 派生数据（同步日志）裁剪间隔（秒）
@@ -56,7 +56,7 @@ async def wal_maintenance_once(session_factory: Any, *, aggressive: bool = False
     if not wal.exists():
         return {"state": "no_wal", "pending": 0, "wal_bytes": 0}
     mode = "TRUNCATE" if aggressive else "PASSIVE"
-    # 说明：(维护不能等待已耗尽的业务读池；独立短连接在工作线程执行被动检查点，既不堵事件循环也不创建丢失的数据库)。
+    # user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(维护不能等待已耗尽的业务读池；独立短连接在工作线程执行被动检查点，既不堵事件循环也不创建丢失的数据库)。
     def checkpoint():
         connection = sqlite3.connect(
             path.resolve().as_uri() + "?mode=rw",
@@ -103,7 +103,7 @@ async def wal_maintenance_tick(
         return result
 
     identity = database_identity(session_factory)
-    # 说明：(与 Python/Rust 共用写锁后再做 TRUNCATE，避免与业务写冲突报 database is locked)
+    # user:“规划并实现”+(与 Python/Rust 共用写锁后再做 TRUNCATE，避免与业务写冲突报 database is locked)
     async with _write_lock(identity):
         truncated = await wal_maintenance_once(session_factory, aggressive=True)
     after_pending = int(truncated.get("pending") or 0)
@@ -227,7 +227,7 @@ def _apply_connection_pragmas(
     statement is best-effort: a transient lock must degrade to a warning instead
     of turning a read into a user-visible error.
     """
-    # 说明：(连接初始化可能受 I/O 压力影响，依靠连接复用摊薄成本)。
+    # user:“一次 PRAGMA synchronous 要 0.4–1.4 秒”+(连接初始化可能受 I/O 压力影响，依靠连接复用摊薄成本)。
     started = perf_counter()
     try:
         cursor.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
@@ -328,7 +328,7 @@ class SQLiteWriteCoordinator:
         async with _write_lock(self.identity):
             for attempt in range(len(self.retry_delays) + 1):
                 try:
-                    # 说明：(重复取消不得穿透数据库操作；事务回滚完成才释放写入所有权)。
+                    # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(重复取消不得穿透数据库操作；事务回滚完成才释放写入所有权)。
                     cancelled = asyncio.Event()
                     transaction = asyncio.create_task(
                         self._transaction(action, cancelled), name="sqlite-write-transaction"

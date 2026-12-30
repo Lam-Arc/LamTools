@@ -104,6 +104,7 @@ const visualStyle = computed(() => ({
   box-sizing: border-box;
   flex: 0 0 auto;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--project-visual-color);
 }
@@ -116,6 +117,7 @@ const visualStyle = computed(() => ({
 
 .project-visual-icon--swatch {
   border-radius: 50%;
+  corner-shape: round;
   background: var(--project-visual-color);
 }
 </style>

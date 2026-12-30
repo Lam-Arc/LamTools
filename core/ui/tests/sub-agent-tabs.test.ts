@@ -18,7 +18,7 @@ function run(overrides: Partial<CoreSubAgentRun> = {}): CoreSubAgentRun {
   }
 }
 
-// 说明：
+// user:“点击子代理的时候若存在分屏则向分屏添加一个子代理标签页…若不存在分屏，则展开一个分屏并显示”+
 // (选屏只认辅助分屏：主区里的 agent 标签不可见，放进去等于没开；优先当前所在的辅助屏)。
 describe('pickSubAgentPane', () => {
   it('prefers the pane the request came from, then the active auxiliary pane', () => {

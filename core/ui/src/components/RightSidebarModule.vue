@@ -113,7 +113,7 @@ import { t } from '@/i18n/index.ts'
 
 import { gsap } from 'gsap'
 import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Circle, GripVertical } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Circle, GripVertical  } from 'lucide-vue-next'
 import type { RightSidebarModuleDefinition } from '@/right-sidebar/types.ts'
 
 const props = withDefaults(defineProps<{
@@ -277,7 +277,6 @@ onUnmounted(() => {
 <style scoped>
 .right-sidebar-module {
   --module-text: var(--theme-backdrop-text);
-  --sunday-state-ink: var(--module-text);
   min-width: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--module-text) 10%, transparent);
   color: var(--module-text);
@@ -315,6 +314,7 @@ onUnmounted(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--module-text) 50%, transparent);
   cursor: pointer;

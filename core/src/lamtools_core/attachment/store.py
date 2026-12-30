@@ -27,7 +27,7 @@ class _CoreAttachmentRepository:
             raise LookupError("Invalid attachment session id")
         return AttachmentSession(
             id=value,
-            # 说明：(所有会话共用内容寻址的托管文件)。
+            # user:“否则把附件创建到 artifact 目录内”+(所有会话共用内容寻址的托管文件)。
             storage_root=self.data_dir / "artifact" / "attachments",
         )
 

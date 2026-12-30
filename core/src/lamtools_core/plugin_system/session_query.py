@@ -1,4 +1,4 @@
-"""说明：(会话目录以有限扫描和不透明游标公开，不暴露完整状态或隐藏会话标识)。"""
+"""user:“继续，把 2 阶段都做完”+(会话目录以有限扫描和不透明游标公开，不暴露完整状态或隐藏会话标识)。"""
 from dataclasses import dataclass
 
 
@@ -50,7 +50,7 @@ class PluginSessionQueryAPI:
         self._scope.acquire()
         try:
             result = await self._host.query((self._scope.owner, self._scope.epoch), limit=limit, cursor=cursor, title_contains=title_contains)
-            # 说明：(已接收扫描可以排空，但撤回的启动代不能继续发布查询结果)。
+            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(已接收扫描可以排空，但撤回的启动代不能继续发布查询结果)。
             self._scope.check_open()
             return result
         finally:

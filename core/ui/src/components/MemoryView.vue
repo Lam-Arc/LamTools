@@ -1,6 +1,6 @@
 <template>
   <div class="memory-view library-surface full-area-view" :class="{ 'library-workspace-page': !isMobile }" :aria-busy="loading">
-    <!-- 说明：(在同一行显示当前位置与当前操作，写作入口贴着记忆列表)。 -->
+    <!-- user:“遵从美观易用的第一性，重做”+(在同一行显示当前位置与当前操作，写作入口贴着记忆列表)。 -->
     <header :class="{ 'library-workspace-header': !isMobile }">
       <div class="library-mobile-head">
         <button v-if="!atProjectLevel || isMobile" class="library-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
@@ -66,7 +66,7 @@
         </template>
         <template v-else-if="mode === 'reader' && selected">
           <button class="library-button" type="button" data-memory-edit @click="openEditor(selected)">{{ t("编辑") }}</button>
-          <!-- 说明：(核心认知不是一个可删除的普通文件：清空后版本历史仍在)。 -->
+          <!-- user:“清空指定作用域的核心认知”+(核心认知不是一个可删除的普通文件：清空后版本历史仍在)。 -->
           <button
             v-if="isCoreSelected"
             class="library-button library-button--danger"
@@ -103,7 +103,7 @@
           <span v-if="selected.modified">{{ selected.modified }}</span>
         </p>
       </header>
-      <!-- 说明：(核心认知自带整理状态与可恢复版本)。 -->
+      <!-- user:“查看最近一次自动整理时间 / 恢复”+(核心认知自带整理状态与可恢复版本)。 -->
       <div v-if="isCoreSelected" class="memory-core-panel" data-memory-core-panel>
         <p class="memory-core-meta">
           <span v-if="coreDream?.last_dream_at">{{ t("上次自动整理：{0}", { 0: formatStamp(coreDream.last_dream_at) }) }}</span>
@@ -129,7 +129,7 @@
       <p v-if="contentLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
       <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ contentError }}</p>
       <template v-else>
-        <!-- 说明：(长记忆先给摘要，关联只导向当前记忆库内的条目)。 -->
+        <!-- user:“记忆重视联结/易读摘要”+(长记忆先给摘要，关联只导向当前记忆库内的条目)。 -->
         <div v-if="readingSummary" class="memory-reading-summary" data-memory-reading-summary>
           <strong>{{ t('摘要') }}</strong><p>{{ readingSummary }}</p>
         </div>
@@ -181,9 +181,9 @@
     <template v-else>
       <!-- ── 工具栏：搜索 + 视图切换 ── -->
       <div class="library-toolbar" data-memory-toolbar>
-        <!-- 说明：(共享搜索框并保留本页查询和无障碍标签)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(共享搜索框并保留本页查询和无障碍标签)。 -->
         <LibrarySearchField v-model="query" :label="atProjectLevel ? t('搜索位置') : t('搜索记忆')" :input-attrs="{ 'data-memory-search': '' }" />
-        <!-- 说明：(共享视图切换并保留本页的状态与保存方式)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(共享视图切换并保留本页的状态与保存方式)。 -->
         <LibraryViewToggle v-if="!atProjectLevel" v-model="viewMode" data-memory-view-toggle />
       </div>
 
@@ -192,7 +192,7 @@
 
       <!-- ── 项目档第一层：先选是哪个项目 ── -->
       <template v-else-if="atProjectLevel">
-        <!-- 说明：(位置清单：全局 + 各项目；
+        <!-- user:“库本身的全局与项目划分也仅是一个文件划分”+(位置清单：全局 + 各项目；
              全局不依赖项目清单，项目读失败也挡不住它)。 -->
         <div class="library-locations" :aria-label="t('记忆位置')" data-memory-projects>
           <button
@@ -239,7 +239,7 @@
           {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
         </p>
         <template v-else>
-        <!-- 说明：(核心认知固定在这一层，
+        <!-- user:“查看当前 memory.md / 查看全局与项目记忆”+(核心认知固定在这一层，
              不混进普通条目；它自己就是会被自动注入的那份认知)。 -->
         <article v-if="!openFolder && !searching" class="memory-core-card" data-memory-core-card>
           <div class="memory-core-head">
@@ -268,7 +268,7 @@
         </article>
 
         <!-- ── 子文件夹 ── -->
-        <!-- 说明：(卡片内菜单的回车只操作菜单，不触发卡片打开)。 -->
+        <!-- user:“确保视觉、功能和交互不退化”+(卡片内菜单的回车只操作菜单，不触发卡片打开)。 -->
         <div v-if="childFolders.length && !searching" class="folder-grid" role="list" data-memory-folders>
           <article
             v-for="folder in childFolders"
@@ -291,7 +291,7 @@
           </article>
         </div>
 
-        <!-- 说明：(搜索没命中时说“没有匹配”并给一键清除，
+        <!-- user:“去找四个库中用户体验最差的点，处理掉”+(搜索没命中时说“没有匹配”并给一键清除，
              不再把“没匹配”说成“这片记忆还是空的”；搜索时文件夹让位给文件结果)。 -->
         <div v-if="searching && !listFiles.length" class="full-area-empty" data-memory-no-results>
           <SundayStatusMark class="full-area-empty-icon" kind="empty" />
@@ -365,13 +365,13 @@
     </template>
 
     <!-- ── 新建 / 重命名对话框 ── -->
-    <!-- 说明：(命名表单共享结构，保留各页面的校验及提交)。 -->
+    <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(命名表单共享结构，保留各页面的校验及提交)。 -->
     <Transition name="library-dialog">
       <LibraryNameDialog v-if="dialog" v-model="dialog.value" :title="dialogTitle" :field-label="dialog.kind === 'create-folder' ? t('文件夹名称') : t('记忆名称')" :placeholder="dialog.kind === 'create-folder' ? t('例如：偏好') : t('例如：用户偏好.md')" :busy="dialog.busy" :error="dialog.error" :submit-label="dialog.kind === 'rename' ? t('重命名') : t('创建')" :input-attrs="{ 'data-memory-dialog-input': dialog.kind }" :submit-attrs="{ 'data-memory-dialog-submit': '' }" data-memory-dialog @cancel="closeDialog" @submit="submitDialog" />
     </Transition>
 
     <!-- ── 删除确认 ── -->
-    <!-- 说明：(保留目录及其中内容将被删除的完整警告)。 -->
+    <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(保留目录及其中内容将被删除的完整警告)。 -->
     <LibraryConfirmDialog :open="Boolean(pendingDelete)" :title="pendingDelete?.is_dir ? t('删除文件夹') : t('删除记忆')" :aria-label="t('确认删除')" :confirm-label="t('删除')" :confirm-attrs="{ 'data-memory-confirm-delete': '' }" data-memory-confirm @cancel="cancelDelete" @confirm="confirmDelete" :busy="deleting" :error="deleteError">
       「{{ pendingDelete?.name }}{{ t("」将被删除") }}{{ pendingDelete?.is_dir ? t("，里面的条目也会一起删掉") : '' }}{{ t("，且无法恢复。") }}
     </LibraryConfirmDialog>
@@ -413,7 +413,7 @@ import LibraryNameDialog from '@/components/LibraryNameDialog.vue'
  * them: the same toolbar, level-by-level folder walk, reader and editor the
  * library uses — which is why both render the shared `.library-surface` recipe.
  *
- * 说明：(位置清单把全局与
+ * user:“库本身的全局与项目划分也仅是一个文件划分，无需单独做管理”+(位置清单把全局与
  * 各项目放在一起：进哪个位置才读哪个位置的记忆；全局/项目只是文件位置，不是两档管理)。
  *
  * `INDEX.md` is generated output and is never listed by the backend, so it
@@ -430,7 +430,7 @@ import {
   Link2,
   MoreHorizontal,
   Plus,
-  RefreshCw,
+  RefreshCw
 } from 'lucide-vue-next'
 import { marked, type Tokens } from 'marked'
 import type { CoreDurableRequest } from '@/durable/api.ts'
@@ -1238,7 +1238,7 @@ function handleBack(): boolean {
 function onBackClick(): void {
   if (!handleBack()) emit('back')
 }
-// 说明：(通用分屏关闭前可保存或保留记忆草稿)。
+// user:“内置文本编辑器”+(通用分屏关闭前可保存或保留记忆草稿)。
 defineExpose({ handleBack, isEditing: () => mode.value === 'editor', hasUnsavedChanges: () => dirty.value || saving.value, savePendingChanges: async () => { if (saving.value) return false; const location = locationId; await saveEditor(); return location === locationId && !dirty.value }, discardPendingChanges: leaveEditor })
 
 const heading = computed(() => {
@@ -1292,6 +1292,7 @@ onUnmounted(() => {
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 .memory-reading-summary p { margin: var(--space-1) 0 0; line-height: 1.55; }
@@ -1306,6 +1307,7 @@ onUnmounted(() => {
   padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 
@@ -1367,7 +1369,7 @@ onUnmounted(() => {
 .library-workspace-page .memory-core-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .library-workspace-page .memory-core-card > :not(.memory-core-actions) { grid-column: 1; }
 .library-workspace-page .memory-core-card .memory-core-actions { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
-/* 说明：(阅读页在同一栏里排标题、路径、历史和正文)。 */
+/* user:“标题是歪的”+(阅读页在同一栏里排标题、路径、历史和正文)。 */
 .memory-view.library-workspace-page .library-reader { width: min(100%, 44rem); }
 .library-workspace-page .library-reader > .library-document { width: 100%; max-width: none; }
 @container library-workspace (max-width: 650px) {
@@ -1378,6 +1380,7 @@ onUnmounted(() => {
   margin: 0;
   padding: var(--space-3);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-sunken-background, color-mix(in srgb, var(--text) 6%, transparent));
   font-family: var(--font-mono);
   font-size: 13px;

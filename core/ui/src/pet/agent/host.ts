@@ -1,7 +1,7 @@
 /**
  * 会话路由与流式会话通道。
  *
- * 说明：
+ * user:“桌宠绑定与 Ping 绑定是两套独立会话路由”+
  * (每只桌宠有自己的默认项目+会话、可右键临时切换；Ping 通路独立维护目标。
  *  每个会话一个通道，通道复用主工作台的运行时控制器，所以流式更新、排队、
  *  审批回执都走 Sunday 原有实现，而不是简化版聊天。)
@@ -103,7 +103,7 @@ export class SessionChannel {
         return created
       },
     })
-    // 说明：
+    // user:“全部都不要新建，样式待会单独说明，现在先去给其他的对齐”
     // +(通道的消息投影与审批处理改用主内容区同一套共享实现：
     //   useCoreWorkbenchProjectionController 提供窗口化消息、过程展开记忆与
     //   回合结束收起语义；useCoreApprovalController 提供共享决策映射、重复
@@ -243,14 +243,14 @@ export class SessionChannel {
   /**
    * 发送一条消息。
    *
-   * 说明：(Ping 永远不排队：
+   * user:“pin 的所有东西都是按引导进去的，不是按排队进去的”+(Ping 永远不排队：
    * 有进行中的回合就作为引导插进去；没有就开始新回合；引导被拒时明确失败，
    * 绝不落到队列里。)
    */
   async send(
     text: string,
     attachments: CoreInputItem[] = [],
-    // 说明：(卡片输入参数组与主界面同一套：模型/思考/模式/权限
+    // user:“输入框缺东西”+(卡片输入参数组与主界面同一套：模型/思考/模式/权限
     // 由 CoreExecutionControls 提供，发送时作为 turnOptions 交给同一条提交路径。)
     turnOptions: Record<string, unknown> = {},
   ): Promise<SendResult> {
@@ -310,7 +310,7 @@ export class SessionChannel {
     await this.open()
   }
 
-  // 说明：(桌宠卡片走与主会话相同的历史版本保护和原子替换)。
+  // user:“全修”+(桌宠卡片走与主会话相同的历史版本保护和原子替换)。
   readEditBasis(): CoreMessageEditBasis | undefined {
     const snapshot = this.snapshot
     if (snapshot?.thread_id === this.sessionId) {
@@ -344,7 +344,7 @@ export class SessionChannel {
   /**
    * 通道没就绪时重开，失败按 3 秒退避。
    *
-   * 说明：
+   * user:“也没有触发审批”+
    * (通道原来只在创建时 open 一次，失败就永久静默：轮询拿到的是同一个死通道，
    *  lastError 也没人看。现在由轮询驱动重试，失败只记 lastError 并按退避再来，
    *  绝不每轮都打一次 RPC。)
@@ -432,7 +432,7 @@ export class PetAgentHost {
   /**
    * 释放一个通道。
    *
-   * 说明：(会话不再需要守望时要断开订阅，
+   * user:“改让桌宠盯所有会话”+(会话不再需要守望时要断开订阅，
    *  否则会话越攒越多，每条都是一份 App Server 订阅。)
    */
   release(sessionId: string): void {
@@ -487,7 +487,7 @@ export class PetAgentHost {
   /**
    * Ping 通道：持久目标 → 默认 “ping” 会话。
    *
-   * 说明：”+
+   * user:“在 My project 里建一个新会话作为默认会话，默认会话的名字就叫“ping””+
    * (插件/内部会话不能当目标：历史上存进去的 workflow 会话会被丢弃并重建默认值。
    *  环里切换会话后由调用方写回并持久化。)
    */
@@ -540,6 +540,11 @@ export class PetAgentHost {
     const current = this.bindings.pets[petId]
     if (!current) return
     this.bindings.pets[petId] = { projectId: current.projectId, sessionId: current.sessionId }
+  }
+
+  clearPingTarget(): void {
+    this.bindings.ping = { projectId: null, sessionId: null }
+    this.save()
   }
 
   setPingTarget(projectId: string, sessionId: string): void {

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import MaterialsView from '../src/components/MaterialsView.vue'
 
 /**
- * 说明：(资料库默认是全局库：
+ * user:“库本身的全局与项目划分也仅是一个文件划分”+(资料库默认是全局库：
  * 从任何项目进来都先看到所有项目的资料；项目只作为筛选和归属标签，
  * 打开、改标签等操作要落在条目自己的项目上)。
  */

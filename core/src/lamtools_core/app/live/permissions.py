@@ -1,7 +1,7 @@
 """Session permission changes and live runtime control updates."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 from typing import Any
 from ..live_protocol import INVALID_REQUEST, rpc_error, rpc_result
@@ -17,7 +17,7 @@ async def release_pending_approval_for_preset(
 ) -> str:
     """Auto-release a parked tool approval when the new preset covers it.
 
-    说明：(权限变化除了刷新审批门，
+    user:“模式、权限、思考强度在下一步生效（即时生效）”+(权限变化除了刷新审批门，
     还要放行已经停在卡片上的工具；这条规则由权限设置与输入参数组共用)。
     """
     from lamtools_core.tool.operation_levels import pending_auto_approvable

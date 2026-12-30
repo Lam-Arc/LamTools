@@ -1,4 +1,4 @@
-"""说明：(当前插件进程内资源读取沿用原显式路由与作用域)。"""
+"""user:“复用原宿主权威”+(当前插件进程内资源读取沿用原显式路由与作用域)。"""
 import asyncio
 from urllib.parse import urlencode
 
@@ -27,7 +27,7 @@ class PluginResourceAccess:
         if method not in ('GET', 'HEAD') or type(method) is not str:
             raise ValueError('Resource method must be GET or HEAD')
         path = _path(path)
-        # 说明：(查询参数走同一资源路由，编码后沿用原查询长度限制)。
+        # user:“复用原宿主权威”+(查询参数走同一资源路由，编码后沿用原查询长度限制)。
         if query is None:
             query = {}
         if type(query) is not dict or any(type(k) is not str or type(v) is not str for k, v in query.items()):
@@ -43,7 +43,7 @@ class PluginResourceAccess:
         self._scope.acquire()
         try:
             self._check()
-            # 说明：(只读取现有插件令牌，不创建或向调用方返回密钥)。
+            # user:“复用原宿主权威”+(只读取现有插件令牌，不创建或向调用方返回密钥)。
             token = plugin_http_token(self._host, self._scope.owner, create=False)
             scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1', 'method': method,
                 'scheme': 'http', 'path': '/plugin-resource/' + self._scope.owner + path, 'query_string': query_string,
@@ -81,7 +81,7 @@ class PluginResourceAccess:
                     return self._catalog
                 except Exception:
                     return None
-            # 说明：(同一路由和受控响应先完整结算，再发布给当前插件)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(同一路由和受控响应先完整结算，再发布给当前插件)。
             response = await dispatch_resource(bound_host, bound_catalog, self._scope.owner, path[1:], Request(scope, receive))
             if method == 'HEAD':
                 response = HeadOnlyResponse(response)

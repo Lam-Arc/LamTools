@@ -4,7 +4,7 @@ import { LoaderCircle } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
 import SundayProgress from '@/components/SundayProgress.vue'
 
-// 说明：(从一个展项体验生产浮层、入场和等待；开关只模拟这份展厅的共享 CSS 动效)。
+// user:“做”+(从一个展项体验生产浮层、入场和等待；开关只模拟这份展厅的共享 CSS 动效)。
 const reduced = ref(false)
 const replay = ref(0)
 const choice = ref('first')

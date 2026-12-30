@@ -1,11 +1,11 @@
 /**
  * 测量并广播「选中会话与内容区的连接处」几何。
  *
- * 说明：
+ * user:“当前选中的会话与右侧内容区形成连续轮廓…连接处上下用内凹圆角过渡”+
  * (连接处必须画在聊天卡之上，所以那一层在 WorkspaceShell 里；会话栏只知道行在哪，
  *  把三个数写到 DOM 上就够了，两边不用互相引用组件)。
  *
- * 说明：
+ * user:“dev 界面卡死、未响应…审计并加固这条回路”+
  * (这条回路原来有三个放大器：window 捕获阶段监听滚动 = 全应用任何滚动都触发；
  *  每次触发无条件写 --session-fusion-* = 写在 .workspace-shell 上的自定义属性被子树继承，
  *  等于每帧把整个界面标脏一次；下一帧的 getBoundingClientRect 又强制一次全量布局。
@@ -22,7 +22,7 @@ const FUSION_PLATE = '.session-fusion'
 /** 只有真的“两层并排”的形态才画连接处；窄窗里会话栏是抽屉浮层。 */
 const NARROW_QUERY = '(max-width: 640px)'
 
-// 说明：
+// user:“在 dev 里用 data-session-fusion="on" 与 --session-fusion-* 是否写入自证”+
 // (不写日志就只能靠肉眼；这里把“为什么没画”和“画成了什么”都打出来，下一次跑 dev 就能对齐)。
 let lastSkipReason = ''
 function skip(reason: string): null {
@@ -50,14 +50,14 @@ export function useSessionFusion(rootRef: Ref<HTMLElement | null>) {
 
   const writer = createFusionWriter<FusionGeometry>({
     /**
-     * 说明：(量不到该画的东西就返回 null：
+     * user:“无选中项/侧栏收起时直接不写”+(量不到该画的东西就返回 null：
      * 没有选中会话、会话栏收起、窄窗抽屉形态、行滚出会话栏可见带、行高度为 0——一律不写)。
      */
     measure: () => {
       const host = shell()
       const row = selectedRow()
       const box = drawer()
-      // 说明：
+      // user:“先修测量前置（侧栏 open、行在可见带、.workspace-shell 能取到）”+
       // (固定住的侧栏在 LeftSidebarShell 里是 `pinned` 而不是 `open`；只看 open 会让连接层永远不画)。
       const drawerVisible = Boolean(box) && (box!.classList.contains('open') || box!.classList.contains('pinned'))
       if (!host) return skip('no-host')
@@ -88,7 +88,7 @@ export function useSessionFusion(rootRef: Ref<HTMLElement | null>) {
         return
       }
       if (plate) {
-        // 说明：(图层只用到 top/height，写在它自己身上，重绘范围就只有这一条)。
+        // user:“写入前做值相等短路”+(图层只用到 top/height，写在它自己身上，重绘范围就只有这一条)。
         plate.style.setProperty('--session-fusion-top', `${geometry.top}px`)
         plate.style.setProperty('--session-fusion-height', `${geometry.height}px`)
       }
@@ -113,7 +113,7 @@ export function useSessionFusion(rootRef: Ref<HTMLElement | null>) {
   onMounted(() => {
     schedule()
     window.addEventListener('resize', schedule, { passive: true })
-    // 说明：(只监听会话栏自己的滚动容器，不再用 window 捕获阶段吃掉全应用的滚动：
+    // user:“无界重排”+(只监听会话栏自己的滚动容器，不再用 window 捕获阶段吃掉全应用的滚动：
     //  聊天区流式输出时的自动滚动跟这条装饰一点关系都没有)。
     container = scroller()
     container?.addEventListener('scroll', schedule, { passive: true })

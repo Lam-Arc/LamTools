@@ -160,7 +160,7 @@ describe('CoreSettings', () => {
     expect(wrapper.emitted('delete-model')).toEqual([['model-1']])
   })
 
-  // 说明：(显示名称不会触发识别，保留手动参数和实际模型 ID。)
+  // user:“最好别看命名，去看 iD”+(显示名称不会触发识别，保留手动参数和实际模型 ID。)
   it('fills known model limits from the ID and keeps explicitly edited fields', async () => {
     const wrapper = mountSettings()
     await wrapper.get('[data-shelf-add-model="provider-1"]').trigger('click')
@@ -193,7 +193,7 @@ describe('CoreSettings', () => {
 
     expect(wrapper.findComponent({ name: 'ThemeEditor' }).exists()).toBe(true)
     await wrapper.get('.theme-advanced > summary').trigger('click')
-    // 说明：(密度改用统一分段控件，按文案选中)
+    // user:“把功能相近或者实际相似的样式和组件，统一成一套”+(密度改用统一分段控件，按文案选中)
     const looseOption = wrapper.findAll('.theme-density-section .sunday-segmented__item')
       .find((node) => node.text() === '宽松')
     expect(looseOption).toBeTruthy()
@@ -277,7 +277,7 @@ describe('CoreSettings', () => {
     expect(wrapper.emitted('set-model-group-members')).toContainEqual([{ group_id: 'free', model_ids: ['model-1'] }])
   })
 
-  // 说明：(卡片右上角的开关直接改启停，且不打开检查器。)
+  // user:“停用和启用在卡片上搞个开关”+(卡片右上角的开关直接改启停，且不打开检查器。)
   it('toggles a model from the card switch without opening the inspector', async () => {
     const wrapper = mountSettings()
 
@@ -641,7 +641,7 @@ describe('Shared Core App settings entry', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/app/LamToolsApp.vue'), 'utf8')
 
     expect(source).toContain('@settings="openSettings"')
-    expect(source).toContain('<CoreAppPage v-else-if="fullAreaView" :page="fullAreaView" :bindings="pageBindings" />')
+    expect(source).toContain('<CoreAppPage v-else-if="fullAreaView" :page="fullAreaView" :bindings="primaryPageBindings" />')
     // Preferences persist under a key split from the shell's so neither
     // schema clobbers the other (audit 19 S3).
     expect(source).toContain("useCoreUiPreferences('lamtools.core.ui.preferences')")
@@ -693,7 +693,7 @@ describe('Shared Core App settings entry', () => {
   })
 })
 
-// 说明：
+// user:“去把模型调用台从左竖栏 apprail 中移除，放进设置-模型与供应商里面作为一个子功能，自行设计”+
 // (调用台是「模型与供应商」里的第二个子视图：默认停在供应商与模型，切过去才加载并调用模型。)
 describe('settings models sub views', () => {
   it('hosts the direct call console as a sub view of models', async () => {
@@ -717,4 +717,49 @@ describe('settings models sub views', () => {
     expect(wrapper.find('[data-direct-embedded]').find('h1').exists()).toBe(false)
     expect(requestRpc).toHaveBeenCalledWith('direct.catalog', { project_id: '' })
   })
+})
+
+
+it('saves the custom system prompt independently, preserving exact whitespace and disabled text', async () => {
+  let setting = { enabled: false, text: '' }
+  const rpc = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+    if (method === 'config.custom_system_prompt.get') return { ...setting }
+    if (method === 'config.custom_system_prompt.set') { setting = { enabled: params!.enabled as boolean, text: params!.text as string }; return { ...setting } }
+    return {}
+  })
+  const wrapper = mountSettings(rpc)
+  try {
+    await flushPromises()
+    await wrapper.get('[data-settings-section="agents"]').trigger('click')
+    await flushPromises()
+    const card = wrapper.get('[data-custom-system-prompt-card]')
+    expect((card.get('input[role="switch"]').element as HTMLInputElement).checked).toBe(false)
+    const text = '  你是自定义助手。\n\nSecond line  \n'
+    await card.get('[data-custom-system-prompt-text]').setValue(text)
+    await card.get('input[role="switch"]').setValue(true)
+    await card.get('[data-custom-system-prompt-save]').trigger('click')
+    await flushPromises()
+    expect(setting).toEqual({ enabled: true, text })
+    await card.get('input[role="switch"]').setValue(false)
+    await card.get('[data-custom-system-prompt-save]').trigger('click')
+    await flushPromises()
+    expect(setting).toEqual({ enabled: false, text })
+    expect((card.get('[data-custom-system-prompt-text]').element as HTMLTextAreaElement).value).toBe(text)
+    expect(rpc.mock.calls.some(([method]) => method === 'config.agents_md.set' || method === 'config.load_context.set')).toBe(false)
+  } finally { wrapper.unmount() }
+})
+
+it('hides custom prompt only on an older unsupported Core and keeps other context controls', async () => {
+  const rpc = vi.fn(async (method: string) => {
+    if (method === 'config.custom_system_prompt.get') throw new Error('Unsupported method')
+    return {}
+  })
+  const wrapper = mountSettings(rpc, { commandShellPlatform: 'mobile' })
+  try {
+    await flushPromises()
+    await wrapper.get('[data-settings-section="agents"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-custom-system-prompt-card]').exists()).toBe(false)
+    expect(wrapper.find('[data-context-compaction-card]').exists()).toBe(true)
+  } finally { wrapper.unmount() }
 })

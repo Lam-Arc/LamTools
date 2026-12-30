@@ -22,7 +22,7 @@ import {
 import { resolveBrowserBounds } from '../src/split/browserVisibility'
 import { createSplitState, restoreSplitState } from '../src/workspace/types'
 
-// 说明：
+// user:“分屏是为了便于交互，如果有什么其他的你认为在 Sunday 中可以便于交互的方式，也可以自行设计”
 // (形态集合与每个形态的矩形都是纯函数：这里穷举边界值，真机上只需要确认“看起来对”)。
 describe('content surface modes', () => {
   const viewport = { width: 1440, height: 900 }
@@ -40,7 +40,7 @@ describe('content surface modes', () => {
       { id: 'b', surface: 'focus' as const },
       { id: 'c', surface: 'float' as const },
     ]
-    // 说明：(断言更新理由：浮层之间不再互斥——新开一个浮层不踢掉别的浮层，
+    // user:“浮层不参与矩形分屏、可多开”+(断言更新理由：浮层之间不再互斥——新开一个浮层不踢掉别的浮层，
     //  只有“聚焦全屏”这种铺满整块的形态仍然独占；浮层共存时的先后由 state.floatOrder 决定)。
     // 聚焦与悬浮之间：留下聚焦，悬浮不再被它复位（两者可以同时存在）。
     expect(exclusiveSurfaceOwners(tabs, 'b')).toEqual([])
@@ -206,7 +206,7 @@ describe('surface state across a restore', () => {
 
     const restored = restoreSplitState(JSON.stringify(state))
     const tab = restored.panes.p1.tabs[0]
-    // 说明：
+    // user:“布局保存与恢复：每个 surface 的形态一起进存档”+
     // (P0 期的旧断言要求形态一律回到分屏——那时形态只是“这一次的界面状态”。
     //  P1-3 明确要求形态随布局恢复，所以这里改成“真的恢复”：聚焦仍然留给真有网页的浏览器标签，
     //  恢复前由 normalizeStoredTab 判一次“摆不摆得出来”，判不出来的才会回落成 split)。

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-# 说明：(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
+# user:“审查后端大文件并拆分”+(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
 
 # Node kinds remain open registry identifiers so trusted plugin kinds round-trip.
 WorkflowNodeKind = str

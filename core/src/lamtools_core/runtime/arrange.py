@@ -152,7 +152,7 @@ class ArrangeJob:
     # a new token so an old worker cannot mutate a job after lease takeover,
     # even when the worker id is reused.
     fencing_token: int = 0
-    # 说明：(每次领取再给一个随机执行标识，
+    # user:“租约 fencing 与旧执行隔离”+(每次领取再给一个随机执行标识，
     # 让审计能串起 Signal→Occurrence→Execution，并让旧执行无法借用新代际)。
     execution_id: str = ""
     # Last durable execution checkpoint.  A reclaimed run keeps this value so
@@ -304,7 +304,7 @@ class ArrangeStore(Protocol):
         job_id: str | None = None,
     ) -> SignalEmission: ...
     async def get_occurrence(self, occurrence_id: str) -> ArrangeOccurrence | None: ...
-    async def list_occurrences(self, *, job_id: str | None = None) -> list[ArrangeOccurrence]: ...
+    async def list_occurrences(self, *, job_id: str | None = None, include_result: bool = True) -> list[ArrangeOccurrence]: ...
 
 
 class InMemoryArrangeStore:
@@ -363,6 +363,8 @@ class InMemoryArrangeStore:
                             completed_at=job.updated_at,
                             updated_at=job.updated_at,
                         )
+            if job.status == "cancelled":
+                self._cancel_pending_occurrences(job.id, job.updated_at)
             self._jobs[job.id] = deepcopy(job)
             return deepcopy(job)
 
@@ -549,6 +551,8 @@ class InMemoryArrangeStore:
                 revision=current.revision + 1,
                 updated_at=now,
             )
+            if next_status == "completed":
+                self._cancel_pending_occurrences(job_id, now)
             self._jobs[job_id] = updated
             return deepcopy(updated)
 
@@ -640,7 +644,7 @@ class InMemoryArrangeStore:
     async def atomic_interrupt(
         self, job_id: str, *, target: Literal["paused", "cancelled"], now: datetime
     ) -> ArrangeJob:
-        # 说明：(目标状态与新一代 token 必须在同一把锁里落地，
+        # user:“运行中任务暂停误变取消”+(目标状态与新一代 token 必须在同一把锁里落地，
         # 旧执行随后因为 token 与 execution_id 不匹配而无法回写)。
         async with self._lock:
             current = self._jobs.get(job_id)
@@ -676,6 +680,8 @@ class InMemoryArrangeStore:
                 revision=current.revision + 1,
                 updated_at=now,
             )
+            if target == "cancelled":
+                self._cancel_pending_occurrences(job_id, now)
             self._jobs[job_id] = updated
             return deepcopy(updated)
 
@@ -731,10 +737,10 @@ class InMemoryArrangeStore:
             item = self._occurrences.get(str(occurrence_id or ""))
             return deepcopy(item) if item is not None else None
 
-    async def list_occurrences(self, *, job_id: str | None = None) -> list[ArrangeOccurrence]:
+    async def list_occurrences(self, *, job_id: str | None = None, include_result: bool = True) -> list[ArrangeOccurrence]:
         async with self._lock:
             items = [
-                deepcopy(item)
+                deepcopy(item if include_result else replace(item, result={}))
                 for item in self._occurrences.values()
                 if job_id is None or item.job_id == job_id
             ]
@@ -761,6 +767,15 @@ class InMemoryArrangeStore:
         )
         self._occurrences[occurrence.id] = occurrence
         return occurrence
+
+    def _cancel_pending_occurrences(self, job_id: str, now: datetime) -> None:
+        # Terminal jobs cannot consume queued events; settle them atomically
+        # without touching completed or failed history.
+        for item in self._occurrences.values():
+            if item.job_id == job_id and item.status == "pending":
+                self._occurrences[item.id] = replace(
+                    item, status="cancelled", completed_at=now, updated_at=now,
+                )
 
     def _has_pending_occurrence(self, job_id: str) -> bool:
         return any(
@@ -928,7 +943,7 @@ class ArrangeManager:
             else:
                 raise ValueError(f"Arrange job is terminal: {job_id}")
         when = now or _utcnow()
-        next_run_at = current.next_run_at
+        next_run_at = None if status == "cancelled" else current.next_run_at
         next_status: ArrangeStatus = status
         trigger = deepcopy(current.trigger)
         if status == "paused":
@@ -942,7 +957,7 @@ class ArrangeManager:
             if paused_from == "waiting":
                 pending = any(
                     item.status == "pending"
-                    for item in await self.store.list_occurrences(job_id=current.id)
+                    for item in await self.store.list_occurrences(job_id=current.id, include_result=False)
                 )
                 next_status = "scheduled" if pending else "waiting"
                 next_run_at = when if pending else None
@@ -955,6 +970,7 @@ class ArrangeManager:
             next_run_at=next_run_at,
             lease_owner="",
             lease_expires_at=None,
+            execution_id="" if status == "cancelled" else current.execution_id,
             fencing_token=(
                 current.fencing_token + 1
                 if current.status == "running" and status in {"paused", "cancelled"}
@@ -974,7 +990,7 @@ class ArrangeManager:
     ) -> ArrangeJob:
         """把任务原子地转成 target，并让当前执行立即失效。
 
-        说明：(先落库目标状态与新一代 token，
+        user:“运行中任务暂停误变取消”+(先落库目标状态与新一代 token，
         再停执行；顺序反过来就会把暂停写成取消，而且旧执行还能回写结果)。
         """
         if target not in {"paused", "cancelled"}:
@@ -1022,8 +1038,10 @@ class ArrangeManager:
     async def get_occurrence(self, occurrence_id: str) -> ArrangeOccurrence | None:
         return await self.store.get_occurrence(str(occurrence_id or "").strip())
 
-    async def list_occurrences(self, *, job_id: str | None = None) -> list[ArrangeOccurrence]:
-        return await self.store.list_occurrences(job_id=str(job_id or "").strip() or None)
+    async def list_occurrences(self, *, job_id: str | None = None, include_result: bool = True) -> list[ArrangeOccurrence]:
+        return await self.store.list_occurrences(
+            job_id=str(job_id or "").strip() or None, include_result=include_result,
+        )
 
     @staticmethod
     def _normalize_trigger(
@@ -1167,7 +1185,7 @@ class _RunningExecution:
     fencing_token: int
     occurrence_id: str
     task: asyncio.Task[None] | None = None
-    # 说明：(每次执行都有属主，吊销后立刻杀掉其进程树)。
+    # user:“引入受管执行进程与进程组”+(每次执行都有属主，吊销后立刻杀掉其进程树)。
     guard: ExecutionGuard | None = None
 
 
@@ -1195,12 +1213,12 @@ class ArrangeRunner:
         self.clock = clock
         self.poll_interval = max(0.01, poll_interval)
         self.lease_seconds = max(1.0, lease_seconds)
-        # 说明：(领取批量与同时在跑数是两个独立概念：
+        # user:“全局并发限制（单实例运行）”+(领取批量与同时在跑数是两个独立概念：
         # claim_limit 只是每轮领取上限，max_active_jobs 才是真正的并发闸门)。
         self.claim_limit = max(1, claim_limit)
         self.max_active_jobs = max(1, max_active_jobs)
         self.max_backoff = max(self.poll_interval, max_backoff)
-        # 说明：(超时是吊销执行、杀进程树，
+        # user:“超时后旧执行不能继续跑”+(超时是吊销执行、杀进程树，
         # 而不是只把协程丢掉让它继续在后台写文件)。
         self.job_timeout_seconds = job_timeout_seconds
         self.new_thread_factory = new_thread_factory
@@ -1246,13 +1264,17 @@ class ArrangeRunner:
         if active:
             await asyncio.gather(*active, return_exceptions=True)
         self._active.clear()
+        # A concurrent explicit poll may still be committing a claim. Wait
+        # for dispatch to leave the store before the caller closes it.
+        async with self._dispatch_lock:
+            pass
         if task is not None:
             await asyncio.gather(task, return_exceptions=True)
 
     def health(self) -> dict[str, Any]:
         """后台调度循环的可查询健康快照。
 
-        说明：(HTTP 活着不等于调度器活着，
+        user:“后台调度器异常自愈及健康检查”+(HTTP 活着不等于调度器活着，
         必须能直接读到循环存活、容量、在跑数、队列长度和最近错误)。
         """
         task = self._task
@@ -1325,7 +1347,7 @@ class ArrangeRunner:
         try:
             await self.store.replace(
                 replace(
-                    current, status="cancelled", lease_owner="", lease_expires_at=None,
+                    current, status="cancelled", next_run_at=None, lease_owner="", lease_expires_at=None,
                     execution_id="", fencing_token=current.fencing_token + 1,
                     revision=current.revision + 1, updated_at=self.clock(),
                 ),
@@ -1339,7 +1361,7 @@ class ArrangeRunner:
     async def interrupt(self, job_id: str) -> bool:
         """只停止本 Runner 内该任务正在跑的协程，不动数据库状态。
 
-        说明：(暂停的正确做法是先原子落库目标状态，
+        user:“运行中任务暂停误变取消”+(暂停的正确做法是先原子落库目标状态，
         再停执行；如果这里顺手把库改成 cancelled，用户点暂停就会变成取消)。
         """
         clean_job_id = str(job_id or "")
@@ -1399,6 +1421,8 @@ class ArrangeRunner:
 
     async def run_due_once(self) -> int:
         async with self._dispatch_lock:
+            if self._stopping.is_set():
+                return 0
             # 容量核算必须在领取之前完成：先算空槽再 claim，
             # 否则轮询越快并发越高，上限形同虚设。
             available = max(0, self.max_active_jobs - len(self._active))
@@ -1411,6 +1435,11 @@ class ArrangeRunner:
                 lease_seconds=self.lease_seconds,
                 limit=min(available, self.claim_limit),
             )
+            # Shutdown may have begun while the durable claim was in flight.
+            # Do not start new effects after stop has revoked active executions.
+            # Unstarted claims follow the existing lease-expiration recovery.
+            if self._stopping.is_set():
+                return 0
             for job in jobs:
                 self._spawn(job)
             await self._refresh_queue_depth(now)
@@ -1462,7 +1491,7 @@ class ArrangeRunner:
     async def checkpoint(self, job_id: str, checkpoint: dict[str, Any]) -> ArrangeJob:
         """Persist progress for the execution that is calling right now.
 
-        说明：(不能按 job_id 去读"当前"fence：
+        user:“租约 fencing 与旧执行隔离”+(不能按 job_id 去读"当前"fence：
         租约过期被重新领取后，那个值已经是新执行的了，旧执行会借用它写进检查点)。
         """
         clean_job_id = str(job_id or "").strip()
@@ -1499,7 +1528,7 @@ class ArrangeRunner:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — 循环级自愈
-                # 说明：(一次 SQLite busy 就让
+                # user:“后台调度器异常自愈及健康检查”+(一次 SQLite busy 就让
                 # 调度循环永久停摆、而 HTTP 还报 ok，是最危险的一种静默失败)。
                 self._consecutive_failures += 1
                 self._last_error = f"{type(exc).__name__}: {exc}"
@@ -1579,7 +1608,7 @@ class ArrangeRunner:
 
         if not self.job_timeout_seconds:
             return await _call()
-        # 说明：(到点吊销并杀进程树，
+        # user:“超时后旧执行不能继续跑”+(到点吊销并杀进程树，
         # 不是丢下 to_thread 里的线程继续跑)。
         return await asyncio.wait_for(_call(), timeout=self.job_timeout_seconds)
 
@@ -1606,6 +1635,10 @@ class ArrangeRunner:
                 # another worker (audit 07 S2).  Async executors still work —
                 # their coroutine is awaited here on the loop.
                 result = await self._invoke_executor(effective_job)
+                # Process termination may unwind the executor before interrupt()
+                # reaches task.cancel(). Revoked work cannot publish a result.
+                if handle.guard is not None and handle.guard.revoked:
+                    return
                 status = (
                     result.get("status", "ok")
                     if isinstance(result, dict)
@@ -1630,6 +1663,8 @@ class ArrangeRunner:
             except asyncio.CancelledError:
                 raise
             except TimeoutError as exc:
+                if handle.guard is not None and handle.guard.revoked:
+                    return
                 # 超时：先吊销、杀进程树，再按失败记账（可重试）。
                 self._revoke(handle, REVOKE_TIMEOUT)
                 await self._terminate_all([handle])
@@ -1655,6 +1690,8 @@ class ArrangeRunner:
                         raise
                 del exc
             except Exception as exc:
+                if handle.guard is not None and handle.guard.revoked:
+                    return
                 # A lease takeover is a normal recovery boundary.  The stale
                 # worker must not turn its rejected completion into a second
                 # failure (or an unhandled task exception).
@@ -1694,7 +1731,7 @@ class ArrangeRunner:
                 execution_id=handle.execution_id,
             )
             if not renewed:
-                # 说明：(续租失败不是静默返回，
+                # user:“租约失效后旧执行不能继续修改工作区”+(续租失败不是静默返回，
                 # 而是立刻吊销这次执行、杀掉它的进程树、并停掉协程)。
                 self._revoke(handle, REVOKE_LEASE_LOST)
                 await self._terminate_all([handle])

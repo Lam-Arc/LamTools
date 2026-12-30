@@ -1,4 +1,4 @@
-// 说明：(气泡只从 core.items 组装，
+// user:“让「写进会话」真的能看见：补 item 写入端点”+(气泡只从 core.items 组装，
 // 只写 messages 表的会话永远是空的。这条用例吃到的是新端点写出的真实行形状：
 // kind='message' + payload.type='agentMessage' → selectChatMessages 必须产出助手气泡。)
 import { describe, expect, it } from 'vitest'

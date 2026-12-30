@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// 说明：(标题带空白处拖窗；按钮/输入/标签页等交互件不触发)。
+// user:“非交互区域均可拖拽”+(标题带空白处拖窗；按钮/输入/标签页等交互件不触发)。
 const tauri = vi.hoisted(() => ({ inTauri: true, startDragging: vi.fn(async () => undefined) }))
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => tauri.inTauri }))

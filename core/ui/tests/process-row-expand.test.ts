@@ -9,7 +9,7 @@ import type { CoreMessage } from '../src/types'
 import { createFakeTransport } from './fake-transport'
 
 /**
- * 说明：
+ * user:“把会话内过程行改造成「折叠态 → 一级展开 → 二级展开」三段式渐进披露，并修掉三个交互缺陷”+
  * (覆盖：preview↔expanded 循环、划选不切换、位移 <4px 才切换、默认变量下 6/10 行、
  *  遮罩只在溢出时出现、暂停态不折叠、running 时一级展开锚定底部。)
  */
@@ -160,7 +160,7 @@ describe('process row three-stage disclosure', () => {
   it('sizes both stages from the shared variables with 6/10 line defaults', () => {
     const previewRule = ruleOf('.thread .reasoning-body.process-card-body--preview {')
     const expandedRule = ruleOf('.thread .reasoning-body.process-card-body--expanded {')
-    // 说明：(悬停增高整条规则已移除，高度只由
+    // user:“鼠标 hover 和不 hover 它的长度不一样”+(悬停增高整条规则已移除，高度只由
     // 一级/二级展开决定，这里断言它不会回来。)
     const hoverRule = ruleOf('.thread .reasoning-body.process-card-body--expanded:hover {')
     const toolBodyRule = ruleOf('.tool-card-body.process-card-body--preview,')

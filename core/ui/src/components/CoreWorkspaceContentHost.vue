@@ -10,7 +10,7 @@ const props = defineProps<{
   host?: WorkspaceContentTarget
 }>()
 
-// 说明：(内容按标签保活，移动时只换绘制位置和原生网页的矩形来源)。
+// user:“快速精准高效的解决”+(内容按标签保活，移动时只换绘制位置和原生网页的矩形来源)。
 provide(WORKSPACE_AREA_RECT, id => id === props.tab.id ? props.host?.rects() ?? null : null)
 provide(WORKSPACE_CONTENT_RECT, computed(() => props.host?.rects().contentRect ?? { x: 0, y: 0, width: 0, height: 0 }))
 const shown = computed(() => Boolean(props.host && props.visible))

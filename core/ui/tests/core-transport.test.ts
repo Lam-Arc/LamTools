@@ -54,7 +54,7 @@ class FakeRpcTransport implements LamToolsTransport {
   }
 }
 
-// 说明：(已经发出的请求被断线中断，标记待确认，随后按原编号只查回执)。
+// user:“全修”+(已经发出的请求被断线中断，标记待确认，随后按原编号只查回执)。
 it('classifies a socket disconnect as unknown acceptance without retransmitting', async () => {
   const transport = new FakeRpcTransport()
   const write = vi.spyOn(transport, 'request').mockImplementation(async (request) => {
@@ -339,7 +339,7 @@ class NotInitializedTransport implements LamToolsTransport {
 }
 
 describe('Core pre-handshake recovery', () => {
-  // 说明：(服务器说连接还没握手时，客户端必须
+  // user:"界面出现 Connection is not initialized"+(服务器说连接还没握手时，客户端必须
   // 在同一条连接上补一次 initialize 并重试这一帧，而不是把这条拒绝当成失败丢掉)。
   it('re-handshakes and retries once when the server reports not_initialized', async () => {
     const transport = new NotInitializedTransport()
@@ -353,7 +353,7 @@ describe('Core pre-handshake recovery', () => {
     client.close()
   })
 
-  // 说明：(重握手也失败时，用户看到的是
+  // user:"界面出现 Connection is not initialized"+(重握手也失败时，用户看到的是
   // 中文提示，而不是协议英文原句；技术细节留在 error.code 里)。
   it('surfaces a readable message instead of the raw protocol text', async () => {
     const transport = new NotInitializedTransport()
@@ -367,7 +367,7 @@ describe('Core pre-handshake recovery', () => {
   })
 })
 
-// 说明：
+// user:“标注后无法引用”+
 // (预览器先用 `<img>` 以 no-cors 缓存了同一个地址，之后 CORS `fetch` 同一 URL 会被浏览器
 //  判成“没有 ACAO”；读字节必须显式绕过缓存，否则合成标注图这一步永远失败。)
 describe('preview byte reads bypass the http cache', () => {

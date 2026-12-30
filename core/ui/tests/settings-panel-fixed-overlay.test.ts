@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * 说明：
+ * user:“模型配置界面点击添加供应商后，背景变为黑色，但是配置卡片未出现，p0 级 bug”+
  * (根因不是卡片没渲染，而是入场动画 fill-mode: both 结束后留着一个单位矩阵 transform；
  *  transform 会把 position: fixed 的子孙改成相对设置面板定位，供应商卡片被推到屏幕外。
  *  这里锁住两件事：动画不再保留填充值；窄目录里的编辑器居中显示、保存键不被底部导航挡住)。

@@ -2,7 +2,7 @@
 /**
  * 标签拖拽的纯逻辑（供组件与单测共用）。
  *
- * 说明：
+ * user:“落点判定只用 workspace/hit.ts：hitWorkspace(…) 与 dropEdgeFor(…)；不要自己写第二套几何”+
  * (所以这里只做“把命中结果翻译成计划”，一个像素都不自己算：矩形、边缘带、标签栏带全部来自引擎)。
  */
 import {
@@ -14,15 +14,15 @@ import {
   type WorkspaceModel,
 } from '@/workspace'
 
-/** 说明：(阈值是唯一口径，组件与测试都读它)。 */
-// 说明：(提高拖拽起步阈值到 12px，避免点击标签时轻微抖动就触发分屏/拖出)。
+/** user:“拖动距离 <4px 视为点击”+(阈值是唯一口径，组件与测试都读它)。 */
+// user:“拖动标签太敏感了，现在稍微一拖就分屏了”+(提高拖拽起步阈值到 12px，避免点击标签时轻微抖动就触发分屏/拖出)。
 export const TAB_DRAG_THRESHOLD = 12
 
 /** 分隔条两侧各自至少要留下的像素：拖动只缩放，绝不把任何一侧压没。 */
 export const DIVIDER_MIN_PANE_PX = 96
 
 /**
- * 说明：
+ * user:“分屏有问题，我随便拖动了一下导致分屏完全消失，无法出现了”+
  * (分隔条只负责缩放：比例被夹在“两侧都还留得住 DIVIDER_MIN_PANE_PX”的范围内，
  *  拖动永远不会折叠或剪掉分屏——收起分屏只留给显式的「暂存收起分屏」)。
  */
@@ -45,8 +45,8 @@ export type TabDropPlan =
   | { kind: 'none' }
 
 /**
- * 说明：
- * 说明：
+ * user:“三种结果：同区排序、跨区移动、拖到区域边缘=切分；拖到内容区=移动；拖到标签栏=移动（不是切分）”+
+ * user:“同时让每个标签都可被拖拽到区域成为浮层”+
  * (拖到标签栏=同区排序/跨区移动；拖到边缘=切分；拖到内容区或空白处=脱离成为浮层)。
  */
 export function planTabDrop(input: {
@@ -57,7 +57,7 @@ export function planTabDrop(input: {
   band?: number
 }): TabDropPlan {
   const { geometry, model, point, source } = input
-  // 说明：(拖到工作区页眉以上/标题栏时不触发浮窗或分屏)
+  // user:“其实主要是页眉和页眉以上不应该作为可生效区域”+(拖到工作区页眉以上/标题栏时不触发浮窗或分屏)
   if (point.y < 0) return { kind: 'none' }
   const hit = hitWorkspace(geometry, model, point, { priority: 'tabbar-first', edgeBand: 24 })
   if (hit.kind === 'none') {
@@ -132,8 +132,9 @@ export interface TabDragMachine {
 }
 
 /**
- * 说明：
- * 说明：
+ * user:“idle → pending(4px) → dragging → commit/cancel”+
+ * user:“拖动开始时 controller.beginInteraction('draggingTab')，提交走 switchTabInteraction(commit)
+ * （若控制器没有该方法，就用 beginInteraction + endInteraction(commit)）”+
  * (控制器没有 switchTabInteraction，所以提交走 `endInteraction(commit)`：先执行变更、再回 idle，
  *  网页因此只在手势期间让位，松手立刻恢复——这正是它该有的时序)。
  */
@@ -185,11 +186,12 @@ export function createTabDragMachine(options: {
 /**
  * 工作区外壳（V2-C1b-4）：区域、分隔条、浮层、折叠提示、标签拖拽、键盘。
  *
- * 说明：
+ * user:“用新引擎把工作区外壳换掉…slot 契约保持 { tab, pane, visible }，这样里面的
+ * CoreSplitContent 一行不用改”+
  * (外壳只做“照几何摆东西”：矩形全部来自 `controller.geometry`（computeWorkspace），
  *  组件自己不量内容宿主——那是旧版“网页跑到别处”的来源。
  *
- * 说明：(几何缩小时继续使用紧凑布局，失败提示由操作本身触发)。
+ * user:“删掉分屏空间不足的提示”+(几何缩小时继续使用紧凑布局，失败提示由操作本身触发)。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowReactive, watch } from 'vue'
 import { keyboardIntent, type WorkspaceController } from '@/workspace/useWorkspace'
@@ -199,7 +201,7 @@ import CoreWorkspaceArea from './CoreWorkspaceArea.vue'
 import CoreWorkspaceFloat from './CoreWorkspaceFloat.vue'
 import CoreWorkspaceContentHost from './CoreWorkspaceContentHost.vue'
 import { WORKSPACE_COMPOSED_RECT, type WorkspaceContentTarget } from './workspaceInjection'
-// 说明：(裁切由独立模块提供，打包时可完整挂载工作区)。
+// user:“中间消失了”+(裁切由独立模块提供，打包时可完整挂载工作区)。
 import { buildCutoutClipPath, workspaceFloatCutouts } from '@/workspace/composition'
 
 import '@/styles/workspace-v2.css'
@@ -223,7 +225,7 @@ function measure() {
   const rect = root.value?.getBoundingClientRect()
   if (!rect || rect.width <= 0) return
   windowWidth.value = window.innerWidth
-  // 说明：(网页以物理像素对齐，工作区原点保留小数，避免把裁切边界错移半个 CSS 像素)。
+  // user:“网页遇见分屏会出现细线”+(网页以物理像素对齐，工作区原点保留小数，避免把裁切边界错移半个 CSS 像素)。
   rootOrigin.value = { x: rect.left, y: rect.top }
   controller.setBounds({ x: 0, y: 0, width: Math.round(rect.width), height: Math.round(rect.height) })
 }
@@ -235,7 +237,7 @@ function schedule() {
 
 const geometry = computed(() => controller.geometry.value)
 const areas = computed(() => controller.areas.value)
-// 说明：(内容按标签挂载一次，分屏、浮层和收起只变更位置与显隐)。
+// user:“快速精准高效的解决”+(内容按标签挂载一次，分屏、浮层和收起只变更位置与显隐)。
 const targets = shallowReactive(new Map<string, WorkspaceContentTarget>())
 function setTarget(key: string, target: WorkspaceContentTarget | null) {
   if (target && targets.get(key)?.element !== target.element) targets.set(key, target)
@@ -258,7 +260,7 @@ const placedContent = computed(() => {
   return placed
 })
 
-// 说明：(网页用实际显示范围，让比它低的表面挖洞，比它高的浮窗照常遮挡)。
+// user:“层级应为红>绿>黄”+(网页用实际显示范围，让比它低的表面挖洞，比它高的浮窗照常遮挡)。
 const liveComposedRects = shallowReactive(new Map<string, Rect>())
 provide(WORKSPACE_COMPOSED_RECT, (id, rect) => {
   if (!rect) {
@@ -280,11 +282,11 @@ const floatCutouts = computed(() => {
 const liveComposedFloatHoles = computed(() => workspaceFloatCutouts(controller.floatOrder.value, localComposedRects.value))
 
 /**
- * 说明： 主区矩形翻成旧变量名（`--split-primary-*`），App 那两行不用改。
+ * user:“存在分屏时将窗口变为小窗口…”+ 主区矩形翻成旧变量名（`--split-primary-*`），App 那两行不用改。
  */
 function onCloseTab(entry: (typeof areas.value)[number], surfaceId: string) {
   const tab = entry.tabs.find(item => item.id === surfaceId)
-  // 说明：(标签条与其他关闭入口共用工作区的首页回退)。
+  // user:“全部都变成browser统一为browser的标签页”+(标签条与其他关闭入口共用工作区的首页回退)。
   if (tab) controller.closeTab(entry.area.id, tab)
 }
 
@@ -292,7 +294,7 @@ function emitShellStyle() {
   const main = areas.value.find(entry => entry.area.role === 'main') ?? areas.value[0]
   const rect = main?.geometry?.rect
   if (!rect) return
-  // 说明：(收起分屏时主内容必须铺满整个工作区，不能停留在收起前的分屏宽度)
+  // user:“收起分屏时主内容会填充吗”+(收起分屏时主内容必须铺满整个工作区，不能停留在收起前的分屏宽度)
   if (controller.state.hidden) {
     const fullWidth = Math.max(rect.width, ...areas.value.map(entry => (entry.geometry?.rect.x ?? 0) + (entry.geometry?.rect.width ?? 0)))
     const fullHeight = Math.max(rect.height, ...areas.value.map(entry => (entry.geometry?.rect.y ?? 0) + (entry.geometry?.rect.height ?? 0)))
@@ -310,7 +312,7 @@ function emitShellStyle() {
     })
     return
   }
-  // 说明：(同步输出自由让位内边距 CSS 变量，使开启让位的浮窗自动缩让主区内容并保留最小可用空间)
+  // user:“依旧不可见，你来完成新布局系统的开发工作”+(同步输出自由让位内边距 CSS 变量，使开启让位的浮窗自动缩让主区内容并保留最小可用空间)
   const yieldInsets = computeYieldInsets(
     rect,
     controller.floats.value.filter(f => f.yieldEnabled).map(f => f.rect),
@@ -320,7 +322,7 @@ function emitShellStyle() {
     '--split-primary-y': `${rect.y}px`,
     '--split-primary-width': `${rect.width}px`,
     '--split-primary-height': `${rect.height}px`,
-    // 说明：(上下分屏时输入框也停在主区下沿)。
+    // user:“分屏布局下，消息流尾部区域会低于输入框上沿，导致尾部消息被遮挡”+(上下分屏时输入框也停在主区下沿)。
     '--split-primary-bottom': `${Math.max(0, controller.bounds.value.height - rect.y - rect.height)}px`,
     '--split-primary-visible': rect.width ? 'visible' : 'hidden',
     '--ws2-yield-left': `${yieldInsets.left}px`,
@@ -379,13 +381,13 @@ const dividers = computed<DividerView[]>(() => {
 })
 
 /**
- * 说明：
+ * user:“无法拖动，它位置只会大幅跳变”+
  * (分隔条的落点必须是“按下时的边界 + 指针位移”：之前拿指针的屏幕坐标直接对工作区本地坐标算比例，
  *  被左侧栏/标题栏的偏移量污染，第一下就跳到被夹死的极端，于是只能跳、拖不动)。
  */
-let drag: { view: DividerView; start: number; extent: number; origin: number; boundary: number } | null = null
+let drag: { view: DividerView; start: number; extent: number; origin: number; boundary: number; pointerId?: number } | null = null
 
-// 说明：
+// user:“分屏拖动手感不佳，卡顿/不跟手”+
 // (每个 pointermove 都 clone 一次模型会在一帧里重复提交；这里同帧只落一次，松手补最后一帧。
 //  吸附也从 4% 的比率带改成 8px 的像素带：只有真的靠近 25/50/75 才吸，其他位置完全跟手)。
 let dividerFrame = 0
@@ -410,28 +412,32 @@ function cancelDivider() {
 }
 
 function onDividerDown(view: DividerView, event: PointerEvent) {
-  if (event.button !== 0) return
+  if (event.button !== 0 || drag) return
   event.preventDefault()
   cancelDivider()
   const horizontal = view.direction === 'row'
   drag = {
     view,
+    pointerId: event.pointerId,
     start: horizontal ? event.clientX : event.clientY,
     extent: horizontal ? view.union.width : view.union.height,
     origin: horizontal ? view.union.x : view.union.y,
     boundary: horizontal ? view.boundary.x : view.boundary.y,
   }
   ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  window.addEventListener('pointerup', onDividerUp, true)
+  window.addEventListener('pointercancel', onDividerUp, true)
+  window.addEventListener('blur', onDividerUp)
   controller.beginInteraction('resizingDivider')
 }
 
 function onDividerMove(event: PointerEvent) {
-  if (!drag) return
+  if (!drag || (drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return
   const horizontal = drag.view.direction === 'row'
   const current = horizontal ? event.clientX : event.clientY
   // 只认位移：边界（本地坐标）+ 指针位移（屏幕坐标之差，与偏移量无关）。
   const raw = drag.extent > 0 ? (drag.boundary + (current - drag.start) - drag.origin) / drag.extent : .5
-  // 说明：
+  // user:“分屏有问题，我随便拖动了一下导致分屏完全消失，无法出现了”+
   // (拖分隔条只改比例，绝不折叠/销毁分屏：越界一律夹到“两侧都还留得住”的最小比例，
   //  收起分屏只留给显式的「暂存收起分屏」——拖动永远拖不没东西)。
   const tolerance = drag.extent > 0 ? 8 / drag.extent : .02
@@ -439,8 +445,11 @@ function onDividerMove(event: PointerEvent) {
   scheduleDivider(drag.view.path, clampDividerRatio(snapped, drag.extent))
 }
 
-function onDividerUp() {
-  if (!drag) return
+function onDividerUp(event?: Event) {
+  if (!drag || (event instanceof PointerEvent && drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return
+  window.removeEventListener('pointerup', onDividerUp, true)
+  window.removeEventListener('pointercancel', onDividerUp, true)
+  window.removeEventListener('blur', onDividerUp)
   flushDivider()
   drag = null
   controller.endInteraction()
@@ -454,7 +463,7 @@ function onDividerDouble(view: DividerView) {
 // 标签拖拽：状态机 + 引擎落点
 // ---------------------------------------------------------------------------
 const dragMachine = createTabDragMachine({
-  // 说明：
+  // user:“拖动期间网页让位：用控制器 interactionPhase 驱动，不新增第二套布尔”
   begin: () => controller.beginInteraction('draggingTab'),
   end: commit => controller.endInteraction(commit),
 })
@@ -482,7 +491,7 @@ function onPinHover(surfaceId: string, active: boolean) {
     : null
 }
 
-// 说明：(固定前确保视口已测量；若极端窄窗下仍无法分屏，给出空间不足提示而非静默无响应)。
+// user:“点固定没反应，check”+(固定前确保视口已测量；若极端窄窗下仍无法分屏，给出空间不足提示而非静默无响应)。
 function onPinCommit(surfaceId: string) {
   onPinHover(surfaceId, false)
   if (controller.bounds.value.width <= 0) measure()
@@ -549,7 +558,7 @@ function onDragUp() {
   dragPlan.value = null
   dragPhase.value = 'idle'
   dragMachine.up(plan && plan.kind !== 'none' ? () => applyPlan(plan) : undefined)
-  // 说明：(按下到松手未超过拖拽阈值时视为点击，即使指针轻微滑出标签外沿也照常切换标签)
+  // user:“我点切换标签页没有反应 为什么”+(按下到松手未超过拖拽阈值时视为点击，即使指针轻微滑出标签外沿也照常切换标签)
   if (wasPending && pendingSource) {
     controller.activate(pendingSource.pane, pendingSource.surfaceId)
   }
@@ -581,7 +590,7 @@ function activeArea() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  // 说明：(映射表在 useWorkspace 的 keyboardIntent 里；这里只负责执行)。
+  // user:“键盘单一来源”+(映射表在 useWorkspace 的 keyboardIntent 里；这里只负责执行)。
   const intent = keyboardIntent({
     key: event.key,
     ctrlKey: event.ctrlKey,
@@ -633,6 +642,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+  onDividerUp()
   cancelDivider()
   observer?.disconnect()
   observer = null
@@ -640,7 +650,7 @@ onBeforeUnmount(() => {
   detachDrag()
 })
 
-// 说明：(不能直接把 rect 对象 .join('|') 成 "[object Object]"，否则窗口尺寸变化时 watch 永不触发，主区停留在 0x0 且 visibility:hidden)
+// user:“会话无法显示了，排查一下”+(不能直接把 rect 对象 .join('|') 成 "[object Object]"，否则窗口尺寸变化时 watch 永不触发，主区停留在 0x0 且 visibility:hidden)
 watch(
   () => [
     String(controller.state.hidden),
@@ -710,6 +720,7 @@ watch(
       @pointermove="onDividerMove"
       @pointerup="onDividerUp"
       @pointercancel="onDividerUp"
+      @lostpointercapture.self="onDividerUp"
       @dblclick="onDividerDouble(view)"
     ></div>
 
@@ -758,7 +769,7 @@ watch(
         border: '2px dashed color-mix(in srgb, var(--blue, #3b82f6) 88%, transparent)',
         boxSizing: 'border-box',
         borderRadius: 'var(--radius)',
-        cornerShape: 'var(--sunday-g2-corner, round)',
+        cornerShape: 'var(--sunday-g2-corner, superellipse(2))',
         pointerEvents: 'none',
         zIndex: 'calc(var(--z-composer, 40) + 2)',
       }"
@@ -780,7 +791,7 @@ watch(
         border: '2px dashed color-mix(in srgb, var(--theme-main-text) 55%, transparent)',
         boxSizing: 'border-box',
         borderRadius: 'var(--radius)',
-        cornerShape: 'var(--sunday-g2-corner, round)',
+        cornerShape: 'var(--sunday-g2-corner, superellipse(2))',
         pointerEvents: 'none',
         zIndex: 50,
       }"

@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(插件配置表单读写内存示例，不加载插件面板)。
+// user:“直接渲染项目真实组件…交互测试”+(插件配置表单读写内存示例，不加载插件面板)。
 describe('plugin configuration gallery', () => {
   it('edits and saves local configuration and displays failures', async () => {
     const wrapper = mount(Gallery)

@@ -129,8 +129,9 @@ async def test_completed_signal_claim_does_not_bypass_input_validation(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("variant", ["workflow_id", "revision", "digest"])
+@pytest.mark.parametrize("restart", [False, True])
 async def test_completed_run_claim_does_not_bypass_workflow_identity(
-    tmp_path: Path, variant: str,
+    tmp_path: Path, variant: str, restart: bool,
 ) -> None:
     """A terminal run result belongs only to its pinned workflow definition."""
     events = WorkflowRunEventStore(root=tmp_path)
@@ -146,7 +147,7 @@ async def test_completed_run_claim_does_not_bypass_workflow_identity(
     else:
         changed = _simple_workflow(instruction="different-effect")
 
-    second = WorkflowRunner(sub_agent_runner=_Agent(), event_store=events)
+    second = WorkflowRunner(sub_agent_runner=_Agent(), event_store=events) if restart else first
     result = await second.run(changed, thread_id="thread", run_id="run")
     assert result.status == "failed"
     assert "changed" in result.error

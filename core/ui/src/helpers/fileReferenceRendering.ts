@@ -51,7 +51,7 @@ export function renderFileReferenceNodes(root: HTMLElement, workRoot: string): v
     if (originalText) anchor.dataset.fileReferenceRaw = originalText
     anchor.href = '#'; anchor.title = path
     anchor.classList.add('file-reference-link'); anchor.removeAttribute('target')
-    // 说明：(引用只保留文件类型徽标 + 文件名，
+    // user:“把那个@的符号去掉 换成对应的文件图标”+(引用只保留文件类型徽标 + 文件名，
     // 徽标按扩展名取色、30% 圆角；完整路径仍在 title 里)。
     const name = path.split('/').pop() || path
     const badgeData = fileTypeBadge(name)
@@ -73,7 +73,7 @@ export function renderFileReferenceNodes(root: HTMLElement, workRoot: string): v
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes: Text[] = []
   while (walker.nextNode()) {
     const node = walker.currentNode as Text
-    // 说明：(隐藏原稿和交互源码必须逐字保留，不能被文件引用转换改写)。
+    // user:“不要出错”+(隐藏原稿和交互源码必须逐字保留，不能被文件引用转换改写)。
     if (!node.parentElement?.closest('a,pre,script,style,svg,math,.katex,[hidden],[data-no-linkify]')) nodes.push(node)
   }
   for (const node of nodes) {

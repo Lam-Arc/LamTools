@@ -5,7 +5,7 @@
     :data-process-icon-kind="kind"
     :style="{ width: `${size}px`, height: `${size}px` }"
   >
-    <!-- 说明：(过程行的图标由语义类别决定，
+    <!-- user:“所有内置及系统级能力必须映射至语义明确的专属图标”+(过程行的图标由语义类别决定，
          状态只做叠加，不再让扳手之类的通用图标混进过程行。) -->
     <component
       :is="icon"
@@ -14,7 +14,7 @@
       :stroke-width="stroke"
       aria-hidden="true"
     />
-    <!-- 说明：
+    <!-- user:“执行中图标带微弱呼吸脉冲或外圈细环旋转；完成转静态；失败着色警戒红并角标提示”
          +(运行态靠外圈细环旋转表达，完成态静态降透明度，失败态染色并加右下角标点。) -->
   </span>
 </template>
@@ -70,7 +70,7 @@ import { defineComponent, h } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
 
 /**
- * 说明：(过程行的图标和展开箭头同源，
+ * user:“加一个折叠态展开指示箭头的导出，供主代理统一用”+(过程行的图标和展开箭头同源，
  * 主代理一处 import 就能同时拿到两者，不必每个页面自己拼旋转样式和动效降级。)
  *
  * 具名导出：`import ProcessIcon, { ProcessChevron } from '@/components/process/ProcessIcon.vue'`
@@ -92,7 +92,7 @@ export const ProcessChevron = defineComponent({
 })
 </script>
 <style scoped>
-/* 说明：(语义图标跟随所在行的文字色，不再套
+/* user:“过程行的那个思考怎么又变成紫色了？”+(语义图标跟随所在行的文字色，不再套
    「过程图标专用色」——那个字段是给非语义的状态图标用的，套上来整排图标会变紫。
    运行态用正文色、失败态用警戒红，颜色不写死 hex。) */
 .process-icon {
@@ -128,13 +128,13 @@ export const ProcessChevron = defineComponent({
 }
 
 /* 外圈细环：只描上边，转起来像一段弧，不抢图标的视线。 */
-/* 说明：(失败只把图标与摘要
+/* user:“我不是说错误标红吗？…就是仅仅简简单单地标红就行了”+(失败只把图标与摘要
    标红，不再额外挂右下角小点。) */
 </style>
 <style>
 /* ProcessChevron 是同文件的具名导出组件，拿不到本 SFC 的 scoped 作用域标记，
    所以它的规则放在独立的非 scoped 块里，用 .process-chevron 前缀限定，不污染其它元素。 */
-/* 说明：(折叠箭头
+/* user:“transition: transform 160ms ease-out; .is-expanded { transform: rotate(90deg) }”+(折叠箭头
    展开时右转 90°，颜色跟随文字色)。 */
 .process-chevron {
   color: currentColor;

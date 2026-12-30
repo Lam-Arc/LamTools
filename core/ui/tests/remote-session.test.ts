@@ -29,7 +29,7 @@ describe('sunday1 resume tickets', () => {
   })
 
   it('keeps the address ticket as the durable credential after pairing', () => {
-    // 说明：(5 分钟配对票不能当长期凭据；
+    // user:“配对成功后建立持久设备信任，下次自动连接”+(5 分钟配对票不能当长期凭据；
     // 连接成功后当前票、重连票和设备清单都换成 sunday1)。
     const pairing = 'sunday2:not-a-resume-ticket'
     const resume = resumeTicket('device-1')
@@ -61,7 +61,7 @@ describe('sunday1 resume tickets', () => {
     expect(readDevices()).toEqual([])
   })
 
-  // 说明：(后台保持连接默认开，只有用户明确关掉才持久化为关)。
+  // user:“简单可靠易用”+(后台保持连接默认开，只有用户明确关掉才持久化为关)。
   it('keeps background connection on unless the user turned it off', () => {
     expect(readKeepAlivePref()).toBe(true)
     saveKeepAlivePref(false)

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import CoreSplitFileTree from '../src/components/CoreSplitFileTree.vue'
 import type { LamToolsTransport } from '../src/transport'
 
-// 说明：
+// user:“给现有 search_files 能力一个可见入口”+
 // (验收的是入口本身：结果落在同一棵树的位置上、点开走同一条打开通道、
 // 并且一定要说清「扫了多少、扫全了没有」，不能让用户以为搜的就是全部)。
 
@@ -62,7 +62,7 @@ describe('file tree search entry', () => {
   })
 
   it('says the scan was cut short instead of pretending the results are complete', async () => {
-    // 说明：(预算耗尽必须明示可能不全)。
+    // user:“检索带扫描预算与进度反馈…不要自研全盘索引”+(预算耗尽必须明示可能不全)。
     const { transport } = fakeTransport({
       matches: [{ path: 'a.txt', line: null, text: '' }],
       match_count: 1,
@@ -124,7 +124,7 @@ describe('file tree search entry', () => {
   })
 
   it('reports a backend failure instead of silently showing nothing', async () => {
-    // 说明：。
+    // user:“失败要有明确错误，不允许点了没反应”。
     const { transport } = fakeTransport({ detail: '项目目录不存在' }, 400)
     const wrapper = mountTree(transport)
     await settle()

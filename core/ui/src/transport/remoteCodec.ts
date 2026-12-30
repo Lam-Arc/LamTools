@@ -9,18 +9,18 @@ import type { TransportRequest } from '@/transport/types.ts'
 /**
  * 只在读操作上重放。
  *
- * 说明：(写操作可能已经在电脑上执行过，只是回包在断线里丢了；
+ * user:“断联时不得静默丢消息”+(写操作可能已经在电脑上执行过，只是回包在断线里丢了；
  * 重发一次会做两遍。所以写操作失败就如实告诉用户，别偷偷重试)。
  */
 const REPLAY_SAFE_METHODS = new Set([
-  // 说明：
+  // user:“断线后恢复未确认的消息与任务状态……消息可靠且不会重复执行任务”+
   // (只重放真正的读操作。以前按 `config.` / `settings.` / `workspace/` 前缀判断，
   // 结果 `config.provider.create`、`config.model.*`、`settings.update` 这些写操作
   // 也被当成只读，半断线重试会重复创建 provider/模型)。
   'initialize',
   'thread/list',
   'thread/read',
-  'thread/writeReceipts', // 说明：(断线后这条只读查询可以安全重连)。
+  'thread/writeReceipts', // user:“全修”+(断线后这条只读查询可以安全重连)。
   'thread/outline',
   'thread/resume',
   'thread/history',
@@ -35,6 +35,7 @@ const REPLAY_SAFE_METHODS = new Set([
   'attachment/open',
   'config.agents_md.get',
   'config.load_context.get',
+  'config.custom_system_prompt.get',
   'config.loadtools.get',
   'config.models.list',
   'config.models.usage',

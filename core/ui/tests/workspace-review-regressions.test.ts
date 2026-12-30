@@ -6,7 +6,7 @@ import CoreSplitBrowser from '../src/components/CoreSplitBrowser.vue'
 import CoreWorkspace from '../src/components/CoreWorkspace.vue'
 import { useWorkspace } from '../src/workspace/useWorkspace'
 
-// 说明：(用真实控制器验证恢复、关闭和跨位保活)。
+// user:“快速精准高效的解决”+(用真实控制器验证恢复、关闭和跨位保活)。
 it('restores the file type, scope and latest browser address', () => {
   vi.useFakeTimers()
   const key = ref('review-workspace-roundtrip')
@@ -65,7 +65,7 @@ it('keeps the whole pane until its tabs allow it to close', () => {
   expect(ws.state.panes[pane]?.tabs).toHaveLength(2)
   allow!()
   expect(ws.state.panes[pane]).toBeUndefined()
-  // 说明：
+  // user:“更好的方式是折叠就等于关闭，这样可以通过右上角标签页抽屉直接再次将其显示出来”+
   // (关掉分屏不再销毁内容：两个标签都进「已收起」，抽屉里随时唤得回来)。
   expect(ws.model.value.surfaces[other.id]).toBeTruthy()
   expect(ws.parkedFloats.value.map(tab => tab.id)).toEqual(expect.arrayContaining([editor.id, other.id]))

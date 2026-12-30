@@ -16,6 +16,11 @@ def estimate_text_tokens(text: str, *, fast: bool = False) -> int:
         return 0
     if fast:
         return ceil(len(text) / 3.2)
+    # Every ASCII code point, including whitespace and control characters,
+    # lands in the same category of the exact loop below. Use the identical
+    # formula without traversing long code/log/tool-output strings in Python.
+    if type(text) is str and text.isascii():
+        return ceil(len(text) / 3.5)
     ascii_chars = 0
     cjk_chars = 0
     emoji_chars = 0

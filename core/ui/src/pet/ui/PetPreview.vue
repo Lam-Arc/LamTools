@@ -1,14 +1,14 @@
 <script setup lang="ts">
-// 说明：(调试及命中区域勾选复用共享控件，保留原有状态与确认行为)。
+// user:“确保视觉、功能和交互不退化”+(调试及命中区域勾选复用共享控件，保留原有状态与确认行为)。
 /**
  * 导入预览器（也是角色调试器）。
  *
- * 说明：
+ * user:“预览内模拟桌面复用正式运行时的物理、寻路、动作和行为逻辑，不用另一套假规则”+
  * “内置测试图符合外回形 + 内左竖边接地 + 内右标准半圆 + 外上缘断口”+
  * (确认添加后才创建真实桌面实例；取消不留残留。)
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-// 说明：(独立桌宠预览也加载共享控件样式)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(独立桌宠预览也加载共享控件样式)。
 import '@/styles/sunday-controls.css'
 import UiSelect from '@/components/UiSelect.vue'
 import { PetWorld } from '../engine/world.ts'
@@ -32,7 +32,7 @@ const world = shallowRef<PetWorld | null>(null)
 const petId = 'preview'
 const running = ref(true)
 const actionList = ['idle', 'walk', 'jump', 'jump_happy', 'climb', 'hang', 'fall', 'dance', 'interact', 'rest']
-// 说明：(桌宠预览复用同一套动作下拉，保留测试与确认行为)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(桌宠预览复用同一套动作下拉，保留测试与确认行为)。
 const actionOptions = actionList.map(value => ({ value, label: value }))
 const doubleActionOptions = [{ value: '', label: '（无）' }, ...actionOptions]
 const selectedAction = ref('idle')
@@ -613,6 +613,7 @@ async function confirm(): Promise<void> {
   display: flex;
   flex-direction: column;
   border-radius: 18px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(19, 22, 28, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 26px 60px rgba(0, 0, 0, 0.5);
@@ -661,6 +662,7 @@ async function confirm(): Promise<void> {
   position: relative;
   width: 100%;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
   background: #11141a;
 }
@@ -697,6 +699,7 @@ async function confirm(): Promise<void> {
   gap: 6px;
   padding: 8px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(255, 255, 255, 0.04);
 }
 
@@ -717,6 +720,7 @@ async function confirm(): Promise<void> {
 .preview__group button {
   padding: 4px 9px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
   color: inherit;
@@ -734,6 +738,7 @@ async function confirm(): Promise<void> {
 .preview__group input[type='number'] {
   padding: 3px 6px;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.3);
   color: inherit;
@@ -773,6 +778,7 @@ async function confirm(): Promise<void> {
 .preview__message {
   padding: 6px 8px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(96, 148, 255, 0.14);
   font-size: 11px;
   line-height: 1.5;

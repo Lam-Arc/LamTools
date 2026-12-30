@@ -6,7 +6,8 @@ import CoreSplitFileTree from '../src/components/CoreSplitFileTree.vue'
 import { closeContextMenu, contextMenuState } from '../src/components/context-menu/context-menu.ts'
 import type { SplitFileEntry } from '../src/split/native.ts'
 
-// 说明：
+// user:“CoreSplitFileTree.vue 右键菜单加「发送到设备」，复用现成 SendToDeviceMenu；
+// 发送资格沿用现有判定，不另写”+
 // (这里只证明两件事：文件行右键能拿到这一项、目录行拿不到；点下去出现的清单是那个
 //  现成组件，而不是又造一个发送入口。)
 

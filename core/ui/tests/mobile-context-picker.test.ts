@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import MobileContextPicker from '../src/components/MobileContextPicker.vue'
 
-// 说明：
+// user:“项目不应该和环境放在一个选项内”+
 // (这张面板只说运行环境；项目与会话在列表里按项目折叠，项目的新建/管理也在列表里)。
 describe('MobileContextPicker (运行环境)', () => {
   it('lists the environment only and never mixes projects into it', () => {

@@ -1,7 +1,7 @@
 """Queue acceptance, editing, deletion and guidance operations."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import hashlib
 import json
@@ -94,7 +94,7 @@ async def handle_queue_create_operation(
         runtime_snapshot=queue_runtime_snapshot,
     )
     payload["work_root"] = prepared.work_root
-    # 说明：(引导转入队列时，队列接收和转发凭据同一次提交)。
+    # user:“去找消息发送/引导/排队/分叉/编辑中最应优化/重构的地方”+(引导转入队列时，队列接收和转发凭据同一次提交)。
     if guidance_handoff_ids:
         payload[GUIDANCE_HANDOFF_IDS] = list(guidance_handoff_ids)
     if params.get("goal_continuation"):
@@ -184,7 +184,7 @@ async def handle_queue_create_operation(
             return event, materialized
 
         event, materialized = await context.persistence.write(write)
-    # 说明：(排队重试按最初接受的条目 ID 查询当前状态，已移除的条目不重新广播)。
+    # user:“全做”+(排队重试按最初接受的条目 ID 查询当前状态，已移除的条目不重新广播)。
     snapshot = None
     include_snapshot = _include_snapshot_param(params)
     if materialized is None:
@@ -223,7 +223,7 @@ async def handle_queue_create_operation(
         from .background import _spawn_live_background
         from .queue_dispatch import _dispatch_next_queue_item
 
-        # 说明：(桌面入队晚于回合收尾时主动唤醒派发，入队回执不等派发)。
+        # user:“及优化速度/逻辑”+(桌面入队晚于回合收尾时主动唤醒派发，入队回执不等派发)。
         _spawn_live_background(_dispatch_next_queue_item(
             context=context, thread_id=thread_id, work_root=prepared.work_root,
             completed_turn_id="", only_after_completion=True,
@@ -278,7 +278,7 @@ async def handle_queue_update_operation(
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc))
         )
-    # 说明：(校验和修改在同一事务中，派发后不能再把条目写回队列)。
+    # user:“及优化速度/逻辑”+(校验和修改在同一事务中，派发后不能再把条目写回队列)。
     async def write(
         db: AsyncSession,
     ) -> tuple[str, AppEventEnvelope | None]:
@@ -440,7 +440,7 @@ async def handle_queue_guidance_operation(
             # 引导把排队条目转成两枚追加事件（turn/steered + itemDeleted）并在内存
             # 注册表登记，不读改写共享的持久字段。活跃回合持续追加事件会让客户端修订
             # 号落后，CAS 会把合法的引导打成修订冲突（2026-10-12，同 queue.create）。
-            # 说明：(队列转引导也保留已登记 ID，不复制图片。)
+            # user:“比如图片，可以直传”+(队列转引导也保留已登记 ID，不复制图片。)
             try:
                 runtime_items = await _reference_input(db, plan.runtime_input_items, thread_id)
             except ValueError as exc:
@@ -536,7 +536,7 @@ async def handle_queue_reorder_operation(
     params: dict[str, Any],
     context: CoreLiveContext,
 ) -> CoreLiveOperationOutcome:
-    # 说明：(拖拽后的顺序以一条 queue/itemReordered
+    # user:“排队项可拖拽上下移动重新排序”+(拖拽后的顺序以一条 queue/itemReordered
     #   事件落库；分发与托盘共用 position 排序，事件流重放即可还原顺序)。
     from .events import _append_app_event
     from .params import _expected_revision, _include_snapshot_param, _load_snapshot_outside_write_lock

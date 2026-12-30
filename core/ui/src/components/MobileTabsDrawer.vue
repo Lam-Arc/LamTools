@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：(抽屉是自绘弹层：传送到 body，避免被外壳的层叠与裁剪吃掉)。 -->
+  <!-- user:“注意出入口”+(抽屉是自绘弹层：传送到 body，避免被外壳的层叠与裁剪吃掉)。 -->
   <Teleport to="body">
     <div v-if="open" class="mobile-tabs" data-mobile-tabs @click.self="emit('close')">
     <section class="mobile-tabs__sheet" role="dialog" aria-modal="true" :aria-label="t('标签页')">
@@ -14,7 +14,7 @@
       </header>
 
       <ul class="mobile-tabs__list">
-        <!-- 说明：(会话本身也算一页：
+        <!-- user:“桌面的分屏标签页对于手机来说，等于换页”+(会话本身也算一页：
              它始终排在最前，选中它就是回到对话)。 -->
         <li class="mobile-tabs__row" :class="{ 'is-active': !activeId }">
           <button
@@ -69,7 +69,7 @@ import { FileText, Globe, MessageCircle, SquareTerminal, X } from 'lucide-vue-ne
 import { t } from '@/i18n/index.ts'
 
 /**
- * 说明：
+ * user:“会话内右上角有没有标签页抽屉？在手机端……应该收进标签页抽屉”+
  * “注意出入口，进来页之后要能切、能返回”+(手机没有并排分屏：标签就是页；
  * 这张抽屉同时是入口(从会话切到某一页)、切换器(页与页之间)和出口(回到会话、关掉某一页))。
  */
@@ -113,7 +113,7 @@ function iconFor(kind: string) {
 }
 
 .mobile-tabs__sheet {
-  /* 说明：(横屏底部面板按内容限宽，背景仍挡住整屏)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(横屏底部面板按内容限宽，背景仍挡住整屏)。 */
   box-sizing: border-box;
   inline-size: min(100%, 560px);
   margin-inline: auto;

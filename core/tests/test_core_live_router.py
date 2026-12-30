@@ -649,7 +649,7 @@ def test_core_live_connection_sends_non_delta_run_item_immediately_after_buffere
     asyncio.run(run())
 
 
-def test_core_live_connection_flushes_run_item_buffer_before_other_events() -> None:
+def test_core_live_connection_prioritizes_control_and_flushes_buffered_progress() -> None:
     async def run() -> None:
         class SessionFactory:
             async def __aenter__(self):
@@ -683,13 +683,16 @@ def test_core_live_connection_flushes_run_item_buffer_before_other_events() -> N
         })
         reader = asyncio.create_task(connection._hub_reader())
         try:
-            merged = await asyncio.wait_for(connection._next_outbound(), timeout=0.1)
-            assert merged["method"] == "core/runItem"
-            assert merged["params"]["payload"]["payload"]["delta"] == "partial"
+            # Independent reliable control frames must not wait behind
+            # replaceable streaming progress. The progress still flushes
+            # without waiting for its ten-second coalescing timer.
             interrupt = await asyncio.wait_for(connection._next_outbound(), timeout=0.1)
             assert interrupt["method"] == "turn/interrupted"
             snapshot = await asyncio.wait_for(connection._next_outbound(), timeout=0.1)
             assert snapshot["method"] == "thread/snapshot"
+            merged = await asyncio.wait_for(connection._next_outbound(), timeout=0.1)
+            assert merged["method"] == "core/runItem"
+            assert merged["params"]["payload"]["payload"]["delta"] == "partial"
         finally:
             reader.cancel()
             with pytest.raises(asyncio.CancelledError):

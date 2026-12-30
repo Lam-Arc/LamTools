@@ -133,7 +133,7 @@ describe('native webpage and float stacking', () => {
     expect(source('../src/components/CoreSplitBrowser.vue')).toContain('stackIndex')
     expect(source('../src/split/native.ts')).toContain('stackIndex')
     expect(source('../../desktop/src-tauri/src/browser/mod.rs')).toContain('set_stacked_bounds')
-    // 说明：(合成层改成“总序重排 + 加到最上层”的显式方向，
+    // user:“浮层网页层级不对，被分屏遮挡了”+(合成层改成“总序重排 + 加到最上层”的显式方向，
     //  reorder_visual 的相对插入已下线：这里断言当前真正决定层级的两个入口)。
     expect(source('../../desktop/src-tauri/src/browser/compositor.rs')).toContain('stack_order')
     expect(source('../../desktop/src-tauri/src/browser/compositor.rs')).toContain('add_visual_on_top')

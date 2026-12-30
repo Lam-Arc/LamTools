@@ -19,7 +19,7 @@ import { STUDIO_STYLE_ID } from '../src/themeStudio/runtime.ts'
 import { THEME_STUDIO_DRAFT_STORAGE_KEY, THEME_STUDIO_STORAGE_KEY } from '../src/themeStudio/constants.ts'
 
 /**
- * 说明：“保留上一版发布主题与版本历史”+
+ * user:“主题保存、发布、回退和迁移”“保留上一版发布主题与版本历史”+
  * (发布不丢上一版；坏主题有与主题无关的恢复入口。)
  */
 

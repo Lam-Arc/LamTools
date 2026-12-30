@@ -1,6 +1,6 @@
 """A meta-path finder that replaces modules and patches single functions.
 
-说明：函数补丁必须
+user:“甚至是说去禁用我们的某一段函数，然后自己提供一个函数上去”+函数补丁必须
 在模块执行完成、调用方绑定名字之前应用，否则 ``from module import f`` 会拿到
 旧引用；这里用导入时的补丁加载器解决。
 """
@@ -86,7 +86,7 @@ class PatchLoader(importlib.abc.Loader):
         return create(spec) if callable(create) else None
 
     def __getattr__(self, name: str) -> Any:
-        # 说明：(补丁加载器保留原加载器可选的资源读取接口)。
+        # user:“修”+(补丁加载器保留原加载器可选的资源读取接口)。
         return getattr(self.original, name)
 
     def exec_module(self, module: ModuleType) -> None:
@@ -124,7 +124,7 @@ class OverrideFinder(importlib.abc.MetaPathFinder):
         original = importlib.machinery.PathFinder.find_spec(fullname, path)
         if original is None or original.loader is None:
             return None
-        # 说明：(原模块的文件位置、缓存路径和包搜索路径随规格一起保留)。
+        # user:“修”+(原模块的文件位置、缓存路径和包搜索路径随规格一起保留)。
         original.loader = PatchLoader(original.loader, patches)
         return original
 

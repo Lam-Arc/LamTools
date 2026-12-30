@@ -8,7 +8,7 @@ from typing import Any
 from .live_protocol import int_param as _int_param
 from .queue_state import ACTIVE_TURN_STATUSES
 
-# 说明：(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
+# user:“审查后端大文件并拆分”+(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
 
 # History paging bounds.
 #
@@ -461,7 +461,8 @@ def _character_page_snapshot(
     for index, raw_id in enumerate(raw_top_order, 1):
         item_id = str(raw_id)
         item = raw_top_items.get(item_id)
-        # 说明：(systemMessage 触发的回合跨分页边界时与 userMessage 一样需要保留开场条目)
+        # user:“查一下 constant 内会话为什么出现了：部分消息在最新消息的下方”
+        # +(systemMessage 触发的回合跨分页边界时与 userMessage 一样需要保留开场条目)
         if not isinstance(item, dict) or str(item.get("type") or "") not in ("userMessage", "systemMessage"):
             continue
         turn_id = str(item.get("turn_id") or "")

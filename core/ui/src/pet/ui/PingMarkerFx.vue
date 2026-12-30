@@ -2,10 +2,10 @@
 /**
  * Ping 标记的轻量动画：约 2–3 秒的脉冲确认。
  *
- * 说明：
+ * user:“? 标记在指向处显示约 2–3 秒的轻微动画”+
  * (动画只是给用户的视觉回执，不参与请求时序：截图与提交在动画开始前就已经发出，
  *  所以标记再漂亮也不会阻塞 Agent。)
- * 说明：
+ * user:"ping 环跟桌宠应当是解耦的，它们是两个独立的功能"+
  * (组件只依赖 Ping 运行时（ping/），不引用桌宠运行时与宠物实例。)
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -90,6 +90,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   width: 54px;
   height: 54px;
   border-radius: 50%;
+  corner-shape: round;
   border: 2px solid;
   display: block;
   transition: opacity 80ms linear;
@@ -104,6 +105,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   width: 30px;
   height: 30px;
   border-radius: 50%;
+  corner-shape: round;
   border: 2px solid;
   background: rgba(14, 17, 22, 0.55);
   font-size: 15px;
@@ -119,6 +121,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   white-space: nowrap;
   padding: 2px 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(14, 17, 22, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.16);
   font-size: 11px;

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(模型与权限选择只更改展厅本地状态)。
+// user:“直接渲染项目真实组件…交互测试”+(模型与权限选择只更改展厅本地状态)。
 describe('execution controls gallery', () => {
   it('changes local permission and model, and closes menus on disable', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

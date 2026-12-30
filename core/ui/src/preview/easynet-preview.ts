@@ -1,5 +1,7 @@
-// 说明：(独立预览页：用真实组件 + 本地示例数据，不连后端)。
-import { createApp, reactive } from 'vue'
+// user:“整个 easynet 与其相关界面，浏览器打开我随时看”+(独立预览页：用真实组件 + 本地示例数据，不连后端)。
+import { createApp, h, reactive, ref } from 'vue'
+import SundayAppDialog from '@/components/SundayAppDialog.vue'
+import '@/styles/variables.css'
 import NetworkApp from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue'
 import pluginCss from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/style.css?inline'
 import redesignCss from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/redesign.css?inline'
@@ -21,12 +23,12 @@ const state: any = reactive({
   traffic: { download: 3560000, upload: 220000, received: 14_300_000_000, sent: 1_200_000_000 },
   history: Array.from({ length: 40 }, (_, i) => ({ download: 900_000 + Math.round(Math.sin(i / 3) * 600_000) + i * 30_000, upload: 120_000 })),
   downloads: [
-    { gid: 'a1', filename: 'ubuntu-24.04-desktop-amd64.iso', status: 'active', totalLength: '5900000000', completedLength: '2300000000', downloadSpeed: '3200000', directory: 'C:\\Downloads', source: 'browser', route: 'auto' },
-    { gid: 'a2', filename: 'Sunday-Setup-0.3.43.exe', status: 'paused', totalLength: '82000000', completedLength: '41000000', downloadSpeed: '0', directory: 'C:\\Downloads', source: 'tool', route: 'auto' },
-    { gid: 'a3', filename: 'zhihu-weekly-notes.pdf', status: 'complete', totalLength: '2400000', completedLength: '2400000', downloadSpeed: '0', directory: 'C:\\Downloads', source: 'page', route: 'auto' },
-    { gid: 'a4', filename: 'broken-asset.zip', status: 'error', errorCode: '3', errorText: '源站返回 404，文件不存在或链接已失效', totalLength: '0', completedLength: '0', directory: 'C:\\Downloads' },
+    { gid: 'a1', filename: 'ubuntu-24.04-desktop-amd64.iso', status: 'active', totalLength: '5900000000', completedLength: '2300000000', downloadSpeed: '3200000', directory: 'C:\\Users\\Administrator\\Downloads', source: 'browser', route: 'auto' },
+    { gid: 'a2', filename: 'Sunday-Setup-0.3.43.exe', status: 'paused', totalLength: '82000000', completedLength: '41000000', downloadSpeed: '0', directory: 'C:\\Users\\Administrator\\Downloads', source: 'tool', route: 'auto' },
+    { gid: 'a3', filename: 'zhihu-weekly-notes.pdf', status: 'complete', totalLength: '2400000', completedLength: '2400000', downloadSpeed: '0', directory: 'C:\\Users\\Administrator\\Downloads', source: 'page', route: 'auto' },
+    { gid: 'a4', filename: 'broken-asset.zip', status: 'error', errorCode: '3', errorText: '源站返回 404，文件不存在或链接已失效', totalLength: '0', completedLength: '0', directory: 'C:\\Users\\Administrator\\Downloads' },
   ],
-  download_default: 'C:\\Downloads',
+  download_default: 'C:\\Users\\Administrator\\Downloads',
   subscriptions: [
     { id: 'sub-1', host: 'sub.example.com', saved_at: now(), active: true },
     { id: 'sub-2', host: 'backup.example.net', saved_at: now(), active: false },
@@ -148,7 +150,7 @@ if (requested) {
   try { sessionStorage.setItem('easynet:page', requested) } catch { /* 忽略 */ }
 }
 
-// 说明：(?notext=1 只隐藏文字，图标、开关、进度条保持可见)。
+// user:“把所有文字都去掉，还能不能猜到怎么做”+(?notext=1 只隐藏文字，图标、开关、进度条保持可见)。
 if (new URLSearchParams(location.search).get('notext') === '1') {
   const noText = document.createElement('style')
   noText.textContent = `
@@ -160,13 +162,19 @@ if (new URLSearchParams(location.search).get('notext') === '1') {
   document.head.append(noText)
 }
 
-createApp(NetworkApp, {
-  context: {
-    rpc,
-    visible: true,
-    signal: new AbortController().signal,
-    onVisibilityChange: () => () => {},
-    openFile: (path: string) => window.alert(`用系统程序打开：${path}`),
-    pickDirectory: async () => 'D:\\EasyNetDownloads',
-  },
+const previewNotice = ref('')
+const context = {
+  rpc,
+  visible: true,
+  signal: new AbortController().signal,
+  onVisibilityChange: () => () => {},
+  openFile: (path: string) => { previewNotice.value = path },
+  pickDirectory: async () => 'D:\\EasyNetDownloads',
+}
+createApp({
+  setup: () => () => [
+    h(NetworkApp, { context }),
+    h(SundayAppDialog, { mode: 'notice', open: Boolean(previewNotice.value), title: '用系统程序打开（预览）',
+      detail: previewNotice.value, onConfirm: () => { previewNotice.value = '' }, onCancel: () => { previewNotice.value = '' } }),
+  ],
 }).mount(root)

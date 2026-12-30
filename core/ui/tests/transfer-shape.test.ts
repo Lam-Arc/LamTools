@@ -12,7 +12,7 @@ import {
 } from '../src/transfer/shape'
 
 /**
- * 说明：
+ * user:“进度展示：进度优先使用现有事件/状态推送…进度整形”+
  * 宿主给什么，界面就得画成什么：缺百分比用字节算、越界夹住、状态不认识的时候不假装在传。
  */
 describe('transfer shaping', () => {

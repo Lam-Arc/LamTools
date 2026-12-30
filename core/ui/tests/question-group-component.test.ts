@@ -5,10 +5,10 @@ import CoreQuestionGroup from '@/components/CoreQuestionGroup.vue'
 import type { MessagePart } from '@/types.ts'
 
 /**
- * 说明：(投影已经产出 questionGroup 分片，若界面仍空白，只剩组件
+ * user:“无，依旧不显示”+(投影已经产出 questionGroup 分片，若界面仍空白，只剩组件
  * 自身在 setup/模板抛错这一种可能——Vue 会静默跳过出错的组件。这个测试直接挂载它。)
  *
- * 说明：(外观按定稿的提问卡落地：无抬头、无编号、题型标签、一项一行、
+ * user:“样式就到这里”+(外观按定稿的提问卡落地：无抬头、无编号、题型标签、一项一行、
  * 提交后收起为摘要胶囊、点开可追加并取消。这些都在下面钉住。)
  */
 
@@ -196,7 +196,7 @@ describe('CoreQuestionGroup', () => {
     await skip.trigger('click')
 
     expect(wrapper.emitted('skip')).toBeTruthy()
-    // 说明：(卡片不改自己的状态：跳过要走恢复请求，由后端关组并继续，
+    // user:“跳过等于 done”+(卡片不改自己的状态：跳过要走恢复请求，由后端关组并继续，
     // 前端先收起会让界面说「已跳过」而回合仍停在暂停。)
     expect(wrapper.attributes('data-state')).toBe('pending')
     expect(wrapper.find('[data-question-open]').exists()).toBe(false)

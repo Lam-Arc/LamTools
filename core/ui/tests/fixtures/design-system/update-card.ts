@@ -1,6 +1,6 @@
 import { createApp, h, ref } from 'vue'
 import CoreUpdateCard from '@/components/CoreUpdateCard.vue'
-// 说明：(更新窗口使用本地示例，不执行真实更新)。
+// user:“确保视觉、功能和交互不退化”+(更新窗口使用本地示例，不执行真实更新)。
 const host = document.createElement('div'); host.id = 'update-card-fixture'; document.body.append(host)
 createApp({ setup() {
   const open = ref(false), origin = ref<HTMLElement | null>(null)

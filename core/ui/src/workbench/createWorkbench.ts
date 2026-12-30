@@ -102,6 +102,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
   const activeTurnId = computed(() => snapshot.value ? selectLatestActiveTurnId(snapshot.value) : '')
   const turnActive = computed(() => isCoreActiveTurnStatus(turnState.value))
   const lastEvent = ref<CoreAppEvent | null>(null)
+  const lastThreadDeletion = shallowRef<CoreSyncChangeNotification | null>(null)
   const shallowThinking = (options.shallowThinking || ref(false)) as Ref<boolean>
   let turnOptionsProvider: NonNullable<typeof options.getTurnOptions> = options.getTurnOptions || (() => ({}))
   let composerCallbacks: WorkbenchComposerCallbacks = {
@@ -167,7 +168,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     return await (await ensureRpcClient()).request(method, params, timeoutMs)
   }
 
-  // 说明：(正式消息只确认同一聊天、同一提交，不能由任意用户消息撤下占位)。
+  // user:“做吧”+(正式消息只确认同一聊天、同一提交，不能由任意用户消息撤下占位)。
   let onSubmissionEvent: ((event: CoreAppEvent) => void) | undefined
   let sharedClient: CoreAppServerClient | null = null
   let sharedCallbacks: {
@@ -220,6 +221,10 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     onResponseEvent: (event) => onSubmissionEvent?.(event),
     onSessionUpdated: () => { void refreshSessions() },
     createClient: async ({ onEvent: receiveEvent, onSnapshot, onSyncChange, onConnectionState }) => {
+      const receiveSyncChange = (change: CoreSyncChangeNotification) => {
+        onSyncChange?.(change)
+        if (change.entity_type === 'thread' && change.operation === 'delete') lastThreadDeletion.value = change
+      }
       const onEvent = (event: CoreAppEvent) => {
         lastEvent.value = event
         receiveEvent(event)
@@ -230,7 +235,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
           transport: options.transport,
           onEvent,
           onSnapshot,
-          onSyncChange,
+          onSyncChange: receiveSyncChange,
           onConnectionState,
         })
       }
@@ -249,7 +254,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
           onConnectionState: (state) => sharedCallbacks?.onConnectionState(state),
         })
       }
-      sharedCallbacks = { onEvent, onSnapshot, onSyncChange, onConnectionState }
+      sharedCallbacks = { onEvent, onSnapshot, onSyncChange: receiveSyncChange, onConnectionState }
       return sharedClient
     },
   })
@@ -296,7 +301,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     activeThreadId: activeSessionId,
     composerText,
     queueInput: (threadId, input) => runtimeController.queueInput(threadId, input),
-    // 说明：(队列失败的引导回到原会话的草稿，切回时与已有正文一起恢复)。
+    // user:“全做”+(队列失败的引导回到原会话的草稿，切回时与已有正文一起恢复)。
     restoreDraft: (threadId, text) => {
       const draft = readDraft(threadId).trimEnd()
       writeDraft(threadId, draft ? `${draft}\n${text}` : text)
@@ -429,7 +434,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
   /**
    * Jump straight to the window that contains one message.
    *
-   * 说明：
+   * user:“高效搜索跳转：根据消息索引直接定位目标窗口，避免循环扩大历史窗口”
    * Walking ``loadMoreHistory`` until the target appears costs one round trip per
    * page — a hit thousands of turns back is hundreds of pages. The server can
    * resolve the message's seq, so this is a single bounded read. The merged view
@@ -503,7 +508,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     // "is the main agent working" sent a new turn while the server still had one
     // active, and the refusal surfaced as an error.
     status: composerTurnStatus,
-    // 说明：(发送控制器读共享
+    // user:“设置中可调消息发送后直接引导或排队，默认直接引导”+(发送控制器读共享
     //   偏好单例：设置页改完立刻生效，不用重开会话)。
     sendMode: coreSendBehaviorModeRef,
     attachments,
@@ -541,7 +546,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     canSubmit: () => composerCallbacks.canSubmit?.() !== false,
     onSubmitStart: (submittedText: string) => composerCallbacks.onSubmitStart?.(submittedText),
     onSubmitSettled: () => composerCallbacks.onSubmitSettled?.(),
-    // 说明：(只清理被服务端接收的原始草稿和附件，保护等待期间的新输入)。
+    // user:“做吧”+(只清理被服务端接收的原始草稿和附件，保护等待期间的新输入)。
     clearComposer: (expectedText) => { if (composerText.value.trim() === expectedText) composerText.value = '' },
     clearAttachments: (submitted = []) => {
       const sent = new Set(submitted.map(item => JSON.stringify(item)))
@@ -603,11 +608,14 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     respondApproval: (requestId, decision, guidance) => (
       runtimeController.respondApproval(requestId, decision, guidance)
     ),
-    // 说明：
+    // user:“在我输入框已有内容的时候，我提交一个回复，会把原有的输入框内容给吞掉，且没有恢复”+
     // (答案本身就是一条完整消息：直接带着正文发出去，不往输入栏里写、也不清空它——
     //  用户没发出去的草稿与待发附件都还在原地。)
     submitText: async (text) => {
-      await liveComposerController.submit({ text, attachments: [] })
+      const result = await liveComposerController.submit({ text, attachments: [] })
+      if (!result || result.status === 'ignored' || ('ok' in result && !result.ok)) {
+        throw new Error(liveComposerController.lastError.value || '消息尚未确认提交，请重试')
+      }
     },
     deferText: (text) => { composerText.value = text },
   })
@@ -620,6 +628,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
       : []
   ))
   const queue = useCoreQueuedInputController({
+    activeThreadId: activeSessionId,
     activeTurnId,
     ensureConnected: async (threadId) => {
       if (!await liveComposerController.ensureConnected(threadId)) {
@@ -632,7 +641,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
       await runtimeController.reorderQueueInputs(threadId, order)
     },
     guideQueueInput: async (threadId, turnId, itemId, text) => {
-      // 说明：(引导完成会移除队列条目，提前记下待生效气泡的显示文字)。
+      // user:“及优化速度/逻辑”+(引导完成会移除队列条目，提前记下待生效气泡的显示文字)。
       const itemText = text?.trim()
         || queuedInputs.value.find(candidate => candidate.id === itemId)?.text
         || ''
@@ -697,7 +706,8 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
       throw new Error(liveComposerController.lastError.value || '连接不可用')
     }
     const outcome = await runtimeController.steerTurn(threadId, activeTurnId.value, text.trim())
-    // 说明：(这段文字已经成为新回合里的用户消息：对外调用不能再当成失败，也不能
+    // user:“引导在结束边界之后被接收：原回合结束，创建一条真实用户消息并开启新
+    // 回合”+(这段文字已经成为新回合里的用户消息：对外调用不能再当成失败，也不能
     // 让调用方以为需要再发一次)。
     if (!outcome.applied && !outcome.submitted && !outcome.queued) {
       throw new Error(outcome.message || '引导没有生效')
@@ -756,6 +766,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     loadMoreHistory,
     loadHistoryAround,
     lastEvent,
+    lastThreadDeletion,
     approval: approvalController,
     queue,
     composer: liveComposerController,
@@ -809,6 +820,7 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
 }
 
 interface RawSession {
+  completion_id?: string
   id: string
   title?: string
   status?: string
@@ -841,6 +853,7 @@ function isRawSession(value: unknown): value is RawSession {
 
 function toSession(raw: RawSession): CoreSessionListItem {
   return {
+    completionId: typeof raw.completion_id === 'string' ? raw.completion_id || undefined : undefined,
     id: raw.id,
     title: raw.title || raw.id,
     status: raw.status,

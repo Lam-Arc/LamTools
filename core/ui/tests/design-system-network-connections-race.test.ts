@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import ConnectionsView from '../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ConnectionsView.vue'
 
-// 说明：(较早的连接查询不能覆盖新的搜索结果或提前结束加载)。
+// user:“确保视觉、功能和交互不退化”+(较早的连接查询不能覆盖新的搜索结果或提前结束加载)。
 it('keeps the newest connections search when responses arrive out of order', async () => {
   const pending: Array<(value: unknown) => void> = []
   const read = vi.fn(() => new Promise(resolve => pending.push(resolve)))

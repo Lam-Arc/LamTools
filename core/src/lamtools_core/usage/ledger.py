@@ -17,6 +17,13 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from lamtools_voice import realtime_latency as _qa
+
+
+def _usage_phase(event: str) -> None:
+    if wire := _qa.wire_id.get():
+        _qa.stamp("core", event, wire=wire)
+
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +70,12 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
     target = path or ledger_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target), timeout=2.0)
+    _usage_phase("usage_sqlite_connected")
     conn.execute("PRAGMA journal_mode=WAL")
+    _usage_phase("usage_wal_ready")
     conn.execute("PRAGMA busy_timeout=2000")
     conn.executescript(_SCHEMA)
+    _usage_phase("usage_schema_ready")
     return conn
 
 
@@ -107,6 +117,11 @@ def record_model_call(
     )
     try:
         with _WRITE_LOCK:
+            _usage_phase("usage_lock_acquired")
+            from . import native
+            if native.record(ledger_path(), row):
+                _usage_phase("usage_native_committed")
+                return
             conn = _connect()
             try:
                 conn.execute(
@@ -115,9 +130,12 @@ def record_model_call(
                     " calls, usage_available) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     row,
                 )
+                _usage_phase("usage_row_inserted")
                 conn.commit()
+                _usage_phase("usage_commit_done")
             finally:
                 conn.close()
+                _usage_phase("usage_connection_closed")
     except Exception:  # noqa: BLE001 - usage bookkeeping is best-effort
         logger.warning("failed to record model usage for %s", record_id, exc_info=True)
 
@@ -156,6 +174,10 @@ def read_usage(*, days: int | None) -> dict[str, Any]:
         return _empty_summary(days, now)
 
     try:
+        # Pin totals, calendar-month budgets and sparkline reads to the same
+        # WAL snapshot. Calls committed during aggregation appear next refresh,
+        # rather than only in one part of the response. Closing ends the snapshot.
+        conn.execute("BEGIN")
         tracking_row = conn.execute("SELECT MIN(day) FROM model_usage").fetchone()
         tracking_since = str(tracking_row[0]) if tracking_row and tracking_row[0] else ""
 
@@ -167,7 +189,8 @@ def read_usage(*, days: int | None) -> dict[str, Any]:
 
         totals = _empty_bucket()
         by_model: dict[str, dict[str, Any]] = {}
-        by_provider: dict[str, dict[str, Any]] = {}
+        by_provider: dict[tuple[str, str], dict[str, Any]] = {}
+        by_model_provider: dict[tuple[str, tuple[str, str]], dict[str, Any]] = {}
         daily: dict[str, dict[str, Any]] = {}
         for row in conn.execute(
             "SELECT ts, day, model_record_id, model_id, provider_id, provider_name,"
@@ -188,20 +211,28 @@ def read_usage(*, days: int | None) -> dict[str, Any]:
             })
             _add(model_bucket, metrics)
             if last_ts and str(last_ts) > str(model_bucket.get("last_used_at") or ""):
-                model_bucket["last_used_at"] = last_ts
+                model_bucket.update(last_used_at=last_ts, model_id=model_id,
+                                    provider_id=provider_id, provider_name=provider_name)
 
-            provider_key = provider_id or provider_name or "unknown"
+            # Historical provider identity is independent of the model's current binding.
+            # An id-less display name must not collide with an actual provider ID.
+            provider_key = ("id", provider_id) if provider_id else ("name", str(provider_name or "").casefold())
             provider_bucket = by_provider.setdefault(provider_key, {
                 **_empty_bucket(), "provider_id": provider_id, "provider_name": provider_name,
             })
             _add(provider_bucket, metrics)
+            binding_bucket = by_model_provider.setdefault((model_record_id, provider_key), {
+                **_empty_bucket(), "model_record_id": model_record_id,
+                "provider_id": provider_id, "provider_name": provider_name,
+            })
+            _add(binding_bucket, metrics)
 
             day_bucket = daily.setdefault(day, {**_empty_bucket(), "date": day})
             _add(day_bucket, metrics)
 
         # Current calendar month per provider, for the user-set monthly budget.
         month_start = now.date().replace(day=1).isoformat()
-        month_by_model: dict[str, dict[str, Any]] = {}
+        month_by_model: dict[tuple[str, tuple[str, str]], dict[str, Any]] = {}
         for row in conn.execute(
             "SELECT model_record_id, provider_id, provider_name, SUM(input_tokens),"
             " SUM(output_tokens), SUM(cached_tokens)"
@@ -209,7 +240,8 @@ def read_usage(*, days: int | None) -> dict[str, Any]:
             " GROUP BY model_record_id, provider_id, provider_name",
             [month_start],
         ):
-            bucket = month_by_model.setdefault(str(row[0] or ""), {
+            provider_key = ("id", row[1]) if row[1] else ("name", str(row[2] or "").casefold())
+            bucket = month_by_model.setdefault((str(row[0] or ""), provider_key), {
                 "model_record_id": row[0], "provider_id": row[1], "provider_name": row[2],
                 "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "tokens": 0,
             })
@@ -253,6 +285,7 @@ def read_usage(*, days: int | None) -> dict[str, Any]:
     return {
         "totals": totals,
         "by_model": list(by_model.values()),
+        "by_model_provider": list(by_model_provider.values()),
         "by_provider": list(by_provider.values()),
         "month_by_model": list(month_by_model.values()),
         "daily": axis,
@@ -267,6 +300,7 @@ def _empty_summary(days: int | None, now: datetime) -> dict[str, Any]:
     return {
         "totals": _empty_bucket(),
         "by_model": [],
+        "by_model_provider": [],
         "by_provider": [],
         "daily": [
             {**_empty_bucket(), "date": (now - timedelta(days=offset)).date().isoformat()}

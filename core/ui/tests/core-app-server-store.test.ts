@@ -232,7 +232,7 @@ describe('core appServer runtime store', () => {
     expect(runtime.state?.snapshot_seq).toBe(9)
   })
 
-  // 说明：(桌面发送携带闲时派发选项，队列编辑被拒时提示未保存)。
+  // user:“及优化速度/逻辑”+(桌面发送携带闲时派发选项，队列编辑被拒时提示未保存)。
   it('requests desktop queue wake-up and surfaces an edit refused after dispatch', async () => {
     const runtime = createCoreAppServerRuntimeState()
     const request = vi.fn(async (method: string, _params: Record<string, unknown>) => {
@@ -247,7 +247,7 @@ describe('core appServer runtime store', () => {
     await expect(controller.updateQueueInput('thread-1', 'sent-item', 'edited')).rejects.toThrow('修改未保存')
   })
 
-  // 说明：(编辑提交后重载原会话并接受更低的对话游标，迟到的回执不影响当前会话)。
+  // user:“全做”+(编辑提交后重载原会话并接受更低的对话游标，迟到的回执不影响当前会话)。
   it('reloads a committed replacement once and never reloads a different selected thread', async () => {
     const runtime = createCoreAppServerRuntimeState()
     const reads: string[] = []
@@ -500,7 +500,7 @@ describe('core appServer runtime store', () => {
     })
     await controller.connect('thread-1')
 
-    // 说明：
+    // user:“引导在结束边界之后被接收：原回合结束，创建一条真实用户消息并开启新回合”
     // +(这段文字已经是新回合里的用户消息：界面既不能报"引导没有生效"，也不能报"已排队")。
     const outcome = await controller.steerTurn('thread-1', 'turn-1', '继续写')
     expect(outcome.applied).toBe(false)
@@ -927,8 +927,8 @@ describe('core appServer runtime store', () => {
       { type: 'text', text: '请 ' },
       { type: 'skill', name: 'reviewer', source_text: '/reviewer' },
     ])
-    const commands = await controller.listCommands('D:\\Example')
-    const result = await controller.executeCommand('thread-1', 'compact', 'D:\\Example', '创建发布计划')
+    const commands = await controller.listCommands('E:\\LamTools')
+    const result = await controller.executeCommand('thread-1', 'compact', 'E:\\LamTools', '创建发布计划')
     const guided = await controller.guideQueueInput('thread-1', 'turn-1', 'queue-1', 'updated guidance')
 
     expect(calls[0].method).toBe('turn/start')
@@ -945,7 +945,7 @@ describe('core appServer runtime store', () => {
         thread_id: 'thread-1',
         command: 'compact',
         arguments: '创建发布计划',
-        work_root: 'D:\\Example',
+        work_root: 'E:\\LamTools',
         expected_revision: 0,
       },
     })
@@ -1212,6 +1212,41 @@ describe('core appServer runtime store', () => {
     expect(part?.artifacts).toHaveLength(1)
     expect(part?.artifacts?.[0]?.kind).toBe('image')
     expect(part?.artifacts?.[0]?.artifact_id).toBe('art-1')
+  })
+
+  it('keeps unregistered final message file references from the live event', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: (callbacks) => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async (method) => method === 'thread/resume'
+          ? { snapshot: snapshot(1, 'running') }
+          : {})
+      },
+      scheduleFrame: (callback) => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    const artifact = {
+      kind: 'file_change', name: 'report 成果.zip', path: 'C:/exports/report 成果.zip',
+      uri: 'C:/exports/report 成果.zip', role: 'reference', availability: 'reference',
+    }
+    onEvent?.({
+      event_id: 'final-file', thread_id: 'thread-1', seq: 2,
+      method: 'core/runItem', created_at: '2026-07-15T00:00:01Z',
+      turn_id: 'turn-1', item_id: 'turn-1:response-0:text',
+      payload: {
+        event_id: 'final-file', thread_id: 'thread-1',
+        turn_id: 'turn-1', item_id: 'turn-1:response-0:text',
+        kind: 'message', status: 'completed',
+        payload: { type: 'agentMessage', content: 'File ready: @"C:/exports/report 成果.zip"', final_response: true, has_tool_calls: false },
+        artifacts: [artifact],
+      },
+    } as CoreAppEvent)
+    frames[0]()
+    const parts = selectChatMessages(runtime.state!).flatMap((message) => message.parts)
+    expect(parts.flatMap((part) => part.artifacts ?? [])).toContainEqual(artifact)
   })
 
   it('keeps a terminal failure explanation and closes the leftovers', async () => {

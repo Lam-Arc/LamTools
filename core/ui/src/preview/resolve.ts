@@ -1,10 +1,10 @@
 /**
  * 内容寻址层：把「预览什么」解析成「浏览器表面怎么显示」。
  *
- * 说明：(这里只处理"用户已经拥有的内容"：
+ * user:“预览器是内容终点，浏览器是内容入口”+(这里只处理"用户已经拥有的内容"：
  * 本地文件、已渲染的 HTML、回环地址。任意外部站点一律拒绝，交给将来的浏览器模块)。
  *
- * 说明：
+ * user:“预览的三态解析只有一份…不允许再出现「两套按扩展名分派」”+
  * (扩展名知识全部来自 `./route` 那唯一一张表；本文件只负责在它之上补三件事：
  * 拼本机地址、把 Markdown 转成 HTML、把「灯箱没有这类渲染器」翻译成一句人话)。
  *
@@ -23,7 +23,7 @@ import type { PreviewTarget } from './target'
 /**
  * 三态契约：浏览器原生能看 / 需要本地转换器渲染 / 明确看不了。
  *
- * 说明：(调用方只需按 mode 分支，不关心某个扩展名到底归谁)。
+ * user:“产出三态”+(调用方只需按 mode 分支，不关心某个扩展名到底归谁)。
  */
 export type PreviewDocument =
   | { mode: 'native'; url: string; mime: string; title: string }
@@ -33,7 +33,7 @@ export type PreviewDocument =
 /**
  * 解析选项：宿主自己有没有本地渲染器。
  *
- * 说明：(灯箱没有 Office 渲染器，只能说“去分屏看”；
+ * user:“预览的三态解析只有一份”+(灯箱没有 Office 渲染器，只能说“去分屏看”；
  *  分屏自己有 docx/xlsx/pptx 渲染器，要能把它当“可显示”处理)。
  */
 export interface PreviewResolveOptions {
@@ -53,7 +53,7 @@ const INTERNAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 /**
  * 允许 iframe 加载的地址白名单。
  *
- * 说明：
+ * user:“URL 只允许 http://127.0.0.1 与内部源，禁止 file:、javascript:、任意远程站点”+
  * (灯箱只承载本地内容；外部站点既嵌不进来，也不该由预览器承担)。
  */
 export function isInternalPreviewUrl(url: string): boolean {
@@ -76,7 +76,7 @@ export function isDangerousReference(value: string): boolean {
 /**
  * 转换出来的 HTML 的清理规则。
  *
- * 说明：
+ * user:“rendered 的 HTML 必须过白名单清理，禁止脚本、禁止远程资源引用”+
  * (转换器输出可能与文件内容同源，不能信任：脚本、内嵌框架、表单一律去掉，
  * 图片/链接只保留回环地址，远程资源直接删掉属性而不是留一个坏链)。
  */
@@ -128,10 +128,10 @@ export function previewMimeLabel(mime: string): string {
 /**
  * 本机文件的内联读取地址。
  *
- * 说明：(Starlette 默认带 Content-Disposition: attachment，
+ * user:“必须实测 read-reference 的响应头”+(Starlette 默认带 Content-Disposition: attachment，
  * 会让 iframe 变成下载；inline=1 是后端为内联渲染开的那一个口子)。
  *
- * 说明：(分屏也走这一个函数，两处不能再各拼一份查询参数)。
+ * user:“与灯箱共用同一条解析与呈现链路”+(分屏也走这一个函数，两处不能再各拼一份查询参数)。
  */
 export function previewReadPath(path: string, workRoot?: string): string {
   const query = new URLSearchParams({ path, inline: '1', ...(workRoot ? { work_root: workRoot } : {}) })
@@ -141,7 +141,7 @@ export function previewReadPath(path: string, workRoot?: string): string {
 /**
  * 浏览器解不了的位图（TIF/TIFF）走这条：后端用 Pillow 转成 PNG 再给图片查看器。
  *
- * 说明：(否则这些图只能交给默认应用，灯箱里看不到)。
+ * user:“除了Office类，别的都把它修好”+(否则这些图只能交给默认应用，灯箱里看不到)。
  */
 export function previewRasterPath(path: string, workRoot?: string): string {
   const query = new URLSearchParams({ path, inline: '1', ...(workRoot ? { work_root: workRoot } : {}) })
@@ -155,7 +155,7 @@ function unsupported(reason: string, title: string): PreviewDocument {
 /**
  * 解析成浏览器表面要显示的内容。
  *
- * 说明：(调用方把目标与通道交进来，
+ * user:“resolvePreviewDocument(target, transport)”+(调用方把目标与通道交进来，
  * 拿回三态之一；同一种文件在灯箱和别处走同一条判定，不会有两套体验)。
  */
 export async function resolvePreviewDocument(
@@ -209,7 +209,7 @@ export async function resolvePreviewDocument(
   }
 
   if (route.kind === 'local') {
-    // 说明：(灯箱没有这些渲染器，说清去哪儿看)。
+    // user:“不能看的，给的原因和动作与灯箱一致”+(灯箱没有这些渲染器，说清去哪儿看)。
     // 分屏声明自己会排版时，交给它继续读字节渲染，不再说“去分屏看”。
     if (options.localRenderers) return { mode: 'native', url, mime: 'application/octet-stream', title }
     return unsupported(LOCAL_RENDERER_REASONS[route.renderer], title)

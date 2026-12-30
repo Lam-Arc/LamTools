@@ -131,7 +131,7 @@ class AppPersistenceHost:
 
         rust_db = self._active_rust_db() if self.can_use_rust_write else None
         if rust_db is not None:
-            # 说明：(事件批量写库与快照增量投影合并为 Rust 单次事务，提交后原地刷新缓存)。
+            # user:“实现，我需要最后可感觉到的体验优化”+(事件批量写库与快照增量投影合并为 Rust 单次事务，提交后原地刷新缓存)。
             from .core_db import _json_safe
 
             serialized_events: list[dict[str, Any]] = []
@@ -178,7 +178,7 @@ class AppPersistenceHost:
             member_defaults = getattr(projector, "member_defaults", None)
             emit_sync = getattr(self.event_store, "sync_change_model", None) is not None
             try:
-                # 说明：(透传 only_new 并在无新增事件时免于清缓存/广播)
+                # user:“check，事件通道压力过高：可靠通道 32/64；已丢弃 257 帧可丢进度；正在自动恢复，无需操作”+(透传 only_new 并在无新增事件时免于清缓存/广播)
                 res = await rust_db.call(
                     "append_and_project_batch",
                     {
@@ -562,8 +562,12 @@ class AppPersistenceHost:
         thread_id: str,
         after_seq: int = 0,
         limit: int = 500,
+        replay_page_bytes: int | None = None,
     ) -> list[AppEventEnvelope]:
-        return await self.event_store.list_after(db, thread_id=thread_id, after_seq=after_seq, limit=limit)
+        kwargs = {"replay_page_bytes": replay_page_bytes} if replay_page_bytes is not None else {}
+        return await self.event_store.list_after(
+            db, thread_id=thread_id, after_seq=after_seq, limit=limit, **kwargs,
+        )
 
     async def list_thread(
         self,
@@ -592,7 +596,7 @@ class AppPersistenceHost:
             methods=methods,
         )
 
-    # 说明：(失败收尾查询目标回合，不能只检查会话的前五百条事件)。
+    # user:“该修修，相关插件也要修”+(失败收尾查询目标回合，不能只检查会话的前五百条事件)。
     async def find_turn_event(
         self, db: AsyncSession, *, thread_id: str, turn_id: str,
         terminal_only: bool = False, run_id: str | None = None, method: str | None = None,

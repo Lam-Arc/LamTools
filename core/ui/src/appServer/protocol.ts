@@ -257,7 +257,8 @@ export interface CoreRuntimeTurn {
   waiting_on_members?: boolean
   /** See `CoreAppTurn.running_members`. */
   running_members?: string[]
-  /** 说明：(回合级实时阶段：request_building / request_sent /
+  /** user:“消息发送成功到请求构造并发送成功时，使用动画样式 1，请求发送成功到
+   *  收到首字，使用样式 2”+(回合级实时阶段：request_building / request_sent /
    *  first_token，只用于等待指示器切换动画，不落成聊天记录)。
    */
   model_phase?: string

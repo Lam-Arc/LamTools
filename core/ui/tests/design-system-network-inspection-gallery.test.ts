@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(连接和检测结果均为本地数据)。
+// user:“直接渲染项目真实组件…交互测试”+(连接和检测结果均为本地数据)。
 it('tests connection search and diagnostics using local data', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

@@ -1,4 +1,4 @@
-"""说明：(编码文件写入原会话附件存储，不伪造暂存凭证)。"""
+"""user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(编码文件写入原会话附件存储，不伪造暂存凭证)。"""
 import asyncio
 import base64
 import binascii
@@ -28,7 +28,7 @@ async def _next_chunk(iterator, scope, validate):
             scope.check_open()
             if task.done():
                 return task.result()
-            # 说明：(空闲分块读取也复核会话，撤回后取消读取并等待清理)。
+            # user:“继续”+(空闲分块读取也复核会话，撤回后取消读取并等待清理)。
             await validate()
     finally:
         await finish_on_cancel(cleanup(), name="file-upload-chunk-pull-cleanup")
@@ -60,7 +60,7 @@ class PluginFileUploadsAPI:
 
     async def _read_session(self, session_id):
         from .session_controller import _cancel_owned_read
-        # 说明：(上传会话准入重复取消时等待原读取清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(上传会话准入重复取消时等待原读取清理)。
         return await _cancel_owned_read(self._host._read(session_id, self._root), name="file-upload-session-read")
 
     async def read_encoded(self, session_id, attachment_id):
@@ -88,7 +88,7 @@ class PluginFileUploadsAPI:
                         or type(item.get("size")) is not int or not 0 <= item["size"] <= MAX_ENCODED_UPLOAD_BYTES
                         or type(item.get("mime_type")) is not str or len(item["mime_type"]) > 256):
                     raise FileUploadError("file-upload/invalid-file", "Choose a bounded managed attachment")
-                # 说明：(限定原托管目录并核对真实字节长度和指纹，不暴露本机路径)。
+                # user:“复用原宿主权威”+(限定原托管目录并核对真实字节长度和指纹，不暴露本机路径)。
                 root = Path(self._host._data_dir).resolve() / "artifact" / "attachments"
                 try:
                     raw = PluginFilesystemAPI(root, self._scope).read_bytes(item["path"], max_bytes=MAX_ENCODED_UPLOAD_BYTES)
@@ -150,7 +150,7 @@ class PluginFileUploadsAPI:
                         chunk = await _next_chunk(iterator, self._scope, validate)
                     except StopAsyncIteration:
                         break
-                    # 说明：(每个分块后复核原会话和启动代；未完整接收前不创建持久附件)。
+                    # user:“继续”+(每个分块后复核原会话和启动代；未完整接收前不创建持久附件)。
                     self._check()
                     await self._read_session(session_id)
                     self._check()
@@ -175,7 +175,7 @@ class PluginFileUploadsAPI:
         self._scope.acquire()
         try:
             picker = PluginAttachmentAPI(self._host, self._scope, self._root, "attachments")
-            # 说明：(写入后再次经原附件服务核对会话和项目，不能发布失效作用域的结果)。
+            # user:“复用原宿主权威”+(写入后再次经原附件服务核对会话和项目，不能发布失效作用域的结果)。
             try:
                 result = await picker.create(session_id, filename=filename, content=raw, mime_type=mime_type)
             except SessionDataError as error:
@@ -183,7 +183,7 @@ class PluginFileUploadsAPI:
                                   "session-data/invalid-content", "session-data/invalid-mime"}:
                     raise
                 self._check_after_write()
-                # 说明：(原写入抛错时文件或索引可能已经保存，不能假定回滚)。
+                # user:“完成真实接口、参数/错误、作用域、取消/清理”+(原写入抛错时文件或索引可能已经保存，不能假定回滚)。
                 raise FileUploadError("file-upload/write-uncertain", "Attachment write failed; inspect current state", may_have_changed=True) from None
             except Exception:
                 self._check_after_write()
@@ -191,7 +191,7 @@ class PluginFileUploadsAPI:
             self._check_after_write()
             try:
                 from .session_controller import _cancel_owned_read
-                # 说明：(提交后附件复核在重复取消时等待原读取清理)。
+                # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(提交后附件复核在重复取消时等待原读取清理)。
                 await _cancel_owned_read(picker.get(session_id, result["id"]), name="file-upload-committed-read")
             except asyncio.CancelledError:
                 raise

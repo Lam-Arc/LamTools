@@ -266,7 +266,7 @@ describe('system row next to an earlier conclusion', () => {
     expect(first?.content).not.toContain('renderer_dev')
   })
 
-  // 说明：
+  // user:“子代理信息结束…那条消息 UI 显示的时候记得折叠成一行胶囊”+
   // (默认单行胶囊，点开才展开明细；记忆续跑这类低频行不受影响。)
   it('collapses a member wake into one-line pill and expands on click', async () => {
     const text = '子代理 renderer_dev 已完成：渲染器与冒烟脚本都已交付。'

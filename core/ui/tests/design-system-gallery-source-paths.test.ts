@@ -5,7 +5,7 @@ import { parse } from '@vue/compiler-sfc'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
-// 说明：“建立组件目录、使用说明与复用规范”+(展厅登记的主源码与组合组件路径必须真实存在)。
+// user:“源码定位”“建立组件目录、使用说明与复用规范”+(展厅登记的主源码与组合组件路径必须真实存在)。
 describe('gallery source paths', () => {
   it('resolves every declared preview path in the Sunday workspace', () => {
     const uiRoot = resolve(import.meta.dirname, '..')

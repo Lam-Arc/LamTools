@@ -3,7 +3,7 @@ import { isRetryableRpcError } from '@/app/rpcRetry.ts'
 import { TransportRpcError, TransportRequestTimeoutError } from '@/transport/types.ts'
 
 /**
- * 说明：(手机端会话参数写入被
+ * user:“虽然消息发出去了，但是显示输入参数保存失败这个报错”+(手机端会话参数写入被
  * 旧核心拒绝后，界面按网络故障重试了六次才报错；这类“服务器说我参数不对”的答复必须
  * 立刻交给调用方，只有超时/掉线才值得重试)。
  */

@@ -1,6 +1,6 @@
 """The unified plugin system.
 
-说明：清单、装配、生命周期、钩子、路径权威、会话可见性
+user:“删 v1 成单一系统”+清单、装配、生命周期、钩子、路径权威、会话可见性
 全部落在这一包；``lamtools_core.plugins`` 只保留随包 ``bundled`` 目录。
 """
 
@@ -79,7 +79,7 @@ from .config_store import (
     write_config_values,
 )
 from .context import PluginContext
-# 说明：(插件作者从公开 SDK 导入服务键和可撤回引用)。
+# user:“宿主能力补齐和接口完善与文档更新”+(插件作者从公开 SDK 导入服务键和可撤回引用)。
 from .services import ServiceError, ServiceKey, ServiceRef
 from .sessions import SESSIONS, SessionControl, SessionError
 from .tool_extensions import ToolDecision, ToolPatch, ToolInvocation, ToolOutcome

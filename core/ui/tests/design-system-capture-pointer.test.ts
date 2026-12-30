@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(标注拖出画布后松开仍能完成并撤销)。
+// user:“确保视觉、功能和交互不退化”+(标注拖出画布后松开仍能完成并撤销)。
 it('finishes an arrow when the pointer is released outside the canvas', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

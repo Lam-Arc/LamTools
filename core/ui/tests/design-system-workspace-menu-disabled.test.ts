@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import CoreWorkspaceMenu from '../src/components/CoreWorkspaceMenu.vue'
 
-// 说明：(工作环境变为不可选时关闭已展开的菜单)。
+// user:“确保视觉、功能和交互不退化”+(工作环境变为不可选时关闭已展开的菜单)。
 describe('workspace menu availability', () => {
   const options = [{ id: 'local', label: '本机', platform: 'windows', online: true }]
   it.each(['disabled', 'empty'] as const)('closes when %s', async reason => {

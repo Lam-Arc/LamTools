@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RemoteConnectionPanel from '../src/components/RemoteConnectionPanel.vue'
 import AndroidPanel from '../android/components/RemoteConnectionPanel.vue'
 
-// 说明：(入口验收只替换宿主边界，不伪造第二套配对或账号密码流程)。
+// user:“这个设计稿可以，做吧”+(入口验收只替换宿主边界，不伪造第二套配对或账号密码流程)。
 const first = 'sunday3:fixture_first-long-invitation'
 const replacement = 'sunday3:fixture_replacement'
 const resume = 'sunday1:address-only'
@@ -148,7 +148,7 @@ it('Android submits only the real scan or entered invitation and cannot issue a 
   expect(called('p2p_ticket')).toHaveLength(0)
   expect(panel.find('[data-pair-own]').exists()).toBe(false)
 })
-// 说明：(亮码和主动添加不互相代办，更多只操作自己的设备)。
+// user:“本机主要功能是被连接，其他设备是访问/管理”+(亮码和主动添加不互相代办，更多只操作自己的设备)。
 it.each([false, true])('separates the local host and the peer controls on mobile=%s', async mobile => {
   const { panel, called, click } = fixture(mobile)
   await flushPromises()
@@ -206,7 +206,7 @@ it('allows retry after approval times out and never issues a replacement automat
   expect(called('p2p_ticket')).toHaveLength(0)
 })
 
-// 说明：(核验本机缓存复用、丢失回退、错误退图；不同主机由浏览器实测)。
+// user:“这个用对应设备桌面壁纸”+(核验本机缓存复用、丢失回退、错误退图；不同主机由浏览器实测)。
 it('reuses the local device thumbnail for the local pass outside the quick page and falls back on decode failure', async () => {
   const { panel, called, click } = fixture()
   await flushPromises()
@@ -241,7 +241,7 @@ it.each([true, false])('keeps native password viewing in settings only (browser=
   expect(called('p2p_crossdesk_password_settings_view')).toHaveLength(browser ? 0 : 1)
 })
 
-// 说明：(只用合成状态区分本机入站、启动偏好与当前出站会话)。
+// user:“这些给我整糊涂了都”+(只用合成状态区分本机入站、启动偏好与当前出站会话)。
 it('separates inbound access from the launch preference and asks before stopping the host', async () => {
   const { panel, called, click, state } = fixture(false, false, { desktopBento: true })
   await flushPromises()
@@ -256,25 +256,32 @@ it('separates inbound access from the launch preference and asks before stopping
   await flushPromises()
   expect(state.auto).toBe(true)
   expect(called('p2p_serve_stop')).toHaveLength(0)
-  const action = async (confirm: boolean) => {
-    const stopsBefore = called('p2p_serve_stop').length
-    await access().setValue(false)
-    await flushPromises()
-    const dialog = document.querySelector<HTMLDialogElement>('dialog[data-sunday-app-dialog][open]')
-    expect(dialog?.textContent).toContain('文件')
-    expect(called('p2p_serve_stop')).toHaveLength(stopsBefore)
-    dialog?.querySelector<HTMLButtonElement>(confirm ? '[data-sunday-dialog-confirm]' : '[data-sunday-dialog-cancel]')?.click()
-    await flushPromises()
-  }
-  await action(false)
+  const dialog = () => document.querySelector<HTMLDialogElement>('dialog[data-sunday-app-dialog][open]')!
+  const nativeConfirm = vi.spyOn(window, 'confirm').mockImplementation(() => { throw new Error('native confirm forbidden') })
+  await access().setValue(false)
+  await flushPromises()
+  expect(dialog()?.textContent).toContain('正在接收的文件会中断')
   expect(access().element.checked).toBe(true)
   expect(called('p2p_serve_stop')).toHaveLength(0)
+  expect(document.activeElement).toBe(dialog().querySelector('[data-sunday-dialog-cancel]'))
+  dialog().querySelector<HTMLButtonElement>('[data-sunday-dialog-cancel]')!.click()
+  await flushPromises()
+  expect(dialog()).toBeNull()
+  expect(called('p2p_serve_stop')).toHaveLength(0)
+  expect(access().element.checked).toBe(true)
   state.stopFails = true
-  await action(true)
+  await access().setValue(false)
+  await flushPromises()
+  dialog().querySelector<HTMLButtonElement>('[data-sunday-dialog-confirm]')!.click()
+  await flushPromises()
   expect(access().element.checked).toBe(true)
   state.stopFails = false
-  await action(true)
+  await access().setValue(false)
+  await flushPromises()
+  dialog().querySelector<HTMLButtonElement>('[data-sunday-dialog-confirm]')!.click()
+  await flushPromises()
   expect(access().element.checked).toBe(false)
+  expect(nativeConfirm).not.toHaveBeenCalled()
   expect(pref.element.checked).toBe(true)
   expect(panel.find('[data-open-local-invite]').exists()).toBe(false)
   expect(called('p2p_ticket')).toHaveLength(0)
@@ -303,7 +310,7 @@ it('does not expose invite delegation or an outbound disconnect on an inbound pe
   }
 })
 
-// 说明：(添加设备读同一张本机通行证；查看、复制、切换窗口不重发，也不替对方连接)。
+// user:“这里为什么不显示本机的码？”+(添加设备读同一张本机通行证；查看、复制、切换窗口不重发，也不替对方连接)。
 it('reuses the current QR and invitation across add, blur, return and the standalone pass', async () => {
   const { panel, click, called, copy, state } = fixture(false, true)
   await flushPromises()
@@ -365,4 +372,30 @@ it('uses the existing QR retry and never restarts a stopped host by opening add'
   await click('[data-add-local] [data-p2p-generate]')
   expect(called('p2p_ticket')).toHaveLength(1)
   expect(panel.find('[data-add-local] [data-pair-qr]').exists()).toBe(true)
+})
+
+it('asks before revoking the selected peer, supports Escape and calls the host once after explicit confirmation', async () => {
+  const { panel, called, click } = fixture(false, false, { desktopBento: true })
+  await flushPromises()
+  await click('[data-other-devices] [data-device-card] .device-pill--more')
+  const opener = panel.get<HTMLButtonElement>('[data-device-revoke]')
+  opener.element.focus()
+  await opener.trigger('click')
+  await flushPromises()
+  const current = () => document.querySelector<HTMLDialogElement>('dialog[data-sunday-app-dialog][open]')!
+  expect(current()?.textContent).toContain('工作室电脑')
+  expect(current()?.textContent).toContain('重新配对')
+  expect(called('p2p_revoke')).toEqual([])
+  current().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await flushPromises()
+  expect(current()).toBeNull()
+  expect(document.activeElement).toBe(opener.element)
+  expect(called('p2p_revoke')).toEqual([])
+  await opener.trigger('click')
+  await flushPromises()
+  const confirm = current().querySelector<HTMLButtonElement>('[data-sunday-dialog-confirm]')!
+  confirm.click()
+  confirm.click()
+  await flushPromises()
+  expect(called('p2p_revoke')).toEqual([{ id: 'studio' }])
 })

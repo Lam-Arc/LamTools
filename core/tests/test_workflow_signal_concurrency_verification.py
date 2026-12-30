@@ -139,7 +139,8 @@ async def test_duplicate_signal_across_runner_instances_does_not_repeat_side_eff
 
 
 @pytest.mark.asyncio
-async def test_crash_recovery_reuses_interrupted_attempt_identity(tmp_path: Path) -> None:
+@pytest.mark.parametrize("journal_state", ["legacy", "interrupted", "completed"])
+async def test_crash_recovery_requires_settled_attempt(tmp_path: Path, journal_state: str) -> None:
     observed: list[str] = []
     workflow = WorkflowDef(
         id="crash-recovery",
@@ -155,7 +156,18 @@ async def test_crash_recovery_reuses_interrupted_attempt_identity(tmp_path: Path
         ],
         output_port="side.answer",
     )
+    from lamtools_core.plugins.bundled.workflow.backend.runner_state import _claim_request_fingerprint
+
     digest = definition_digest(workflow.to_dict())
+    options = {"start_node": None, "single_node": None, "max_steps": None}
+    fingerprint = _claim_request_fingerprint({
+        "workflow_id": workflow.id, "workflow_revision": workflow.revision,
+        "definition_digest": digest, "thread_id": "thread", "work_root": "",
+        "inputs": {}, "options": options,
+    })
+    admission = {} if journal_state == "legacy" else {
+        "thread_id": "thread", "admission_fingerprint": fingerprint, "admission_options": options,
+    }
     attempt_id, idempotency_key = attempt_identity("run", "side", 1)
     events = WorkflowRunEventStore(root=tmp_path)
     snapshots = WorkflowSnapshotStore(root=tmp_path)
@@ -166,7 +178,7 @@ async def test_crash_recovery_reuses_interrupted_attempt_identity(tmp_path: Path
             kind="run.started",
             workflow_id=workflow.id,
             workflow_revision=workflow.revision,
-            payload={"definition_digest": digest},
+            payload={"definition_digest": digest, **admission},
         )
     )
     await events.append(
@@ -181,6 +193,15 @@ async def test_crash_recovery_reuses_interrupted_attempt_identity(tmp_path: Path
             payload={"number": 1, "idempotency_key": idempotency_key},
         )
     )
+    if journal_state == "completed":
+        await events.append(
+            WorkflowRunEvent(
+                event_id=f"{attempt_id}:completed", run_id="run", kind="attempt.completed",
+                workflow_id=workflow.id, workflow_revision=workflow.revision,
+                node_id="side", attempt_id=attempt_id,
+                payload={"outputs": {"answer": "already completed"}},
+            )
+        )
     await snapshots.save(
         "thread",
         "run",
@@ -218,8 +239,13 @@ async def test_crash_recovery_reuses_interrupted_attempt_identity(tmp_path: Path
         snapshot_store=snapshots,
     ).run(workflow, thread_id="thread", run_id="run")
 
-    assert result.status == "completed"
-    assert observed == [idempotency_key]
+    assert observed == []  # Never replay a possibly executed external effect.
+    if journal_state == "completed":
+        assert result.status == "completed", result.error
+        assert result.output == "already completed"
+    else:
+        assert result.status == "failed"
+        assert result.error
 
 
 @pytest.mark.asyncio

@@ -38,7 +38,7 @@
             <span>{{ block.label || t("进度") }}</span>
             <strong>{{ progressLabel(block.value, block.max) }}</strong>
           </div>
-          <!-- 说明：(侧栏插件进度使用共享配方，保留紧凑尺寸和百分比)。 -->
+          <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(侧栏插件进度使用共享配方，保留紧凑尺寸和百分比)。 -->
           <SundayProgress class="right-sidebar-widget-progress-track" :value="block.value" :max="block.max" :label="block.label || t('进度')" />
           <small v-if="block.detail">{{ block.detail }}</small>
         </template>
@@ -351,7 +351,7 @@ watch(() => props.snapshot, (value) => {
 .right-sidebar-widget-block li small { grid-column: 1 / -1; margin-top: calc(-1 * var(--space-1)); }
 .right-sidebar-widget-progress-track { height: 4px; margin-top: var(--space-1); border-radius: 0; background: color-mix(in srgb, var(--theme-backdrop-text) 10%, transparent); }
 .right-sidebar-widget-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.right-sidebar-widget-action { min-height: 30px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-control-text) 16%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-size: 12px; }
+.right-sidebar-widget-action { min-height: 30px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--theme-control-text) 16%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-control-background) 70%, transparent); color: var(--theme-control-text); font-size: 12px; }
 .right-sidebar-widget-action:hover { background: color-mix(in srgb, var(--theme-control-text) var(--alpha-hover), var(--theme-control-background)); }
 .right-sidebar-widget-action:active { background: color-mix(in srgb, var(--theme-control-text) var(--alpha-active), var(--theme-control-background)); }
 .right-sidebar-widget-action:disabled { opacity: .45; cursor: default; }

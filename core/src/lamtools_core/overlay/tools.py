@@ -1,6 +1,8 @@
 """desktop_overlay 工具：让 Agent 在真实桌面上画标记，并读回用户的圈选批注。
 
-说明：(模型负责决定画什么、画在哪；工具只做校验、落状态和回读，
+user:“AI 直接在屏幕上标记、绘制、互动、发弹幕：箭头、框选、高亮、涂鸦、文字、
+悬浮控件、动态提示。标记可跟随窗口和对象，用户能直接点击、圈选、批注，与
+Agent 实时互动。”+(模型负责决定画什么、画在哪；工具只做校验、落状态和回读，
 不替模型猜坐标)。
 
 一次调用做一类事：
@@ -239,7 +241,7 @@ def handle(call: ToolCall, *, store: store_module.Store | None = None,
             )
 
         if action == "clear":
-            # 说明：(参数类型必须
+            # user:“对代码进行审查，不要出错或者低级漏洞或问题”+(参数类型必须
             # 先校验：字符串 "false" 真值化之后会把整屏清掉)。
             all_marks = _arg(args, "all", False)
             if not isinstance(all_marks, bool):
@@ -257,7 +259,7 @@ def handle(call: ToolCall, *, store: store_module.Store | None = None,
             )
 
         if action == "capture":
-            # 说明：(同一套请求：工具让用户圈一块，
+            # user:“对外开放API，可外部调用批注功能”+(同一套请求：工具让用户圈一块，
             # 交互层轮询到就进框选，拖完进 Ping 的截图编辑器)。
             active.request_capture()
             return _result(call, content="已请求用户在屏幕上圈选一块区域。")
@@ -276,7 +278,7 @@ def handle(call: ToolCall, *, store: store_module.Store | None = None,
     except ValueError as exc:
         return _result(call, status="failed", error=str(exc))
     except OSError as exc:
-        # 说明：(读写图片时的系统
+        # user:“对代码进行审查，不要出错或者低级漏洞或问题”+(读写图片时的系统
         # 错误不能直接冒到工具层，转成能看懂的中文错误)。
         return _result(call, status="failed", error=f"读写图片失败：{exc}")
 

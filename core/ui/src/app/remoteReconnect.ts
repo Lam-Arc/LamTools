@@ -1,7 +1,7 @@
 /**
  * 断线重连策略与「能不能显示已连接」的判定。
  *
- * 说明：“短暂断线尽量
+ * user:“自动恢复：Wi-Fi/移动网络切换、电脑休眠唤醒、Core 重启后自动恢复”“短暂断线尽量
  * 无感（不弹提示），持续异常才轻量提示”“只有业务真正可用才显示「已连接电脑」”+
  * (策略必须只有一份：界面、宿主、CLI 说的是同一套节奏和同一套判定，否则会出现「CLI 已经
  * 恢复、界面还在转圈」)。
@@ -20,7 +20,7 @@ export function retryDelayMs(attempt: number): number {
 export const MAX_RECONNECT_ATTEMPTS = 20
 
 /**
- * 说明：
+ * user:“短暂断线尽量无感（不弹提示），持续异常才轻量提示”+
  * (20 秒之内自己连回去就别打扰用户)。
  */
 export const NOTICE_AFTER_MS = 20_000
@@ -47,7 +47,7 @@ export interface LayeredStatus {
 /**
  * 这条连接现在能不能当成「可用」。
  *
- * 说明：
+ * user:“只有业务真正可用才显示「已连接电脑」；Core 无响应时必须降级显示”+
  * (老宿主只给 connected，新宿主给 view；两者都认，但 degraded / connecting / offline
  *  一律不算可用，哪怕隧道还活着)。
  */
@@ -93,7 +93,7 @@ export interface OutageBanner {
 }
 
 /**
- * 说明：
+ * user:“短暂断线尽量无感（不弹提示），持续异常才轻量提示”+
  * (这条判定以前散在界面里：什么时候弹横幅、弹什么字，没有一处能被单测。现在只剩一个
  * 纯函数：连着就不弹；断得短不弹；超过阈值才弹，并说清是断了还是在降级)。
  */
@@ -117,7 +117,7 @@ export function outageBanner(input: {
 /**
  * 这台设备已经扫码，但还在等电脑上的用户点「确认」。
  *
- * 说明：(待确认不是连接失败；界面要说清下一步)。
+ * user:“电脑显示待确认设备，用户确认配对”+(待确认不是连接失败；界面要说清下一步)。
  */
 export function isAwaitingApproval(message: string): boolean {
   const text = String(message || '')

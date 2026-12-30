@@ -19,7 +19,7 @@ class MCPServerConfig(BaseModel):
     enabled: bool = True
     builtin: bool = False
     transport: MCPTransport = "headers"
-    # 说明：(默认三级，安装配置可细化到工具及 action)。
+    # user:“他家的 MCP 可以提前声明等级吗”+(默认三级，安装配置可细化到工具及 action)。
     level: int = Field(default=3, ge=0, strict=True)
     tool_levels: dict[str, Any] = Field(default_factory=dict)
     source_file: str = Field(default="", exclude=True, repr=False)

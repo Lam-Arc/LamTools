@@ -38,7 +38,7 @@
               <X :size="13" :stroke-width="1.8" aria-hidden="true" />
             </button>
           </div>
-          <!-- 说明：(搜索范围使用资料库与任务列表共用的筛选样式)。 -->
+          <!-- user:“同时收敛一下套系”+(搜索范围使用资料库与任务列表共用的筛选样式)。 -->
           <nav class="search-tabs sunday-page-tabs" :aria-label="t('搜索范围')">
             <button
               v-for="category in CATEGORIES"
@@ -101,8 +101,8 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 /**
@@ -131,7 +131,7 @@ import {
   Search,
   Sparkles,
   Webhook,
-  X,
+  X
 } from 'lucide-vue-next'
 import type { CoreSessionListItem } from '@/types.ts'
 import { type ThemeData } from '@/helpers/theme.ts'
@@ -425,7 +425,7 @@ const rows = computed<SearchRow[]>(() => {
   return built.map((row, index) => ({ ...row, index }))
 })
 
-// 说明：(搜索框暴露当前结果及展开状态，键盘选择与视觉同步)。
+// user:“确保视觉、功能和交互不退化”+(搜索框暴露当前结果及展开状态，键盘选择与视觉同步)。
 const searchListId = `search-results-${useId()}`
 const visibleRows = computed(() => rows.value)
 const resultsShown = computed(() => !searching.value && !error.value && visibleRows.value.length > 0)
@@ -531,7 +531,7 @@ function moveCursor(step: number): void {
   cursor.value = selectable[next]
 }
 
-// 说明：(输入一变化就作废旧请求，防止等待新搜索时显示过期结果)。
+// user:“确保视觉、功能和交互不退化”+(输入一变化就作废旧请求，防止等待新搜索时显示过期结果)。
 watch(query, (value) => {
   searchSeq++
   if (debounceTimer) clearTimeout(debounceTimer)
@@ -618,7 +618,7 @@ async function searchStudy(needle: string): Promise<SearchHit[]> {
   return (result.results || result.hits || []) as SearchHit[]
 }
 
-// 说明：(多个页面使用同一主题映射)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(多个页面使用同一主题映射)。
 const settingsThemeStyle = computed(() => settingsThemeVars(props.theme))
 
 function titleOf(sessionId: string | undefined): string {
@@ -671,7 +671,7 @@ function escapeRegExp(text: string): string {
 onMounted(async () => {
   await nextTick()
   if (disposed) return
-  // 说明：(嵌入预览不抢焦点，真实搜索保留自动聚焦)。
+  // user:“确保视觉、功能和交互不退化”+(嵌入预览不抢焦点，真实搜索保留自动聚焦)。
   if (props.autoFocus !== false) inputEl.value?.focus()
   void loadCatalog()
   try {
@@ -683,7 +683,7 @@ onMounted(async () => {
   }
 })
 
-// 说明：(关闭搜索时取消定时查询并忽略未完成结果)。
+// user:“确保视觉、功能和交互不退化”+(关闭搜索时取消定时查询并忽略未完成结果)。
 onBeforeUnmount(() => { disposed = true; searchSeq++; if (debounceTimer) clearTimeout(debounceTimer) })
 
 /** Three catalogues, fetched once, filtered locally: typing costs no RPC. */
@@ -743,7 +743,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
 </script>
 
 <style scoped>
-/* 说明：(按页面实际宽度调整布局，宽窗口中的窄分屏也能独立折叠)。 */
+/* user:“专门对小屏或者说分屏状态做一下适配”+(按页面实际宽度调整布局，宽窗口中的窄分屏也能独立折叠)。 */
 
 /* 整版界面：输入与结果落在与会话同一条轴线上（full-area-column）。 */
 .search-view {
@@ -772,6 +772,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: color-mix(in srgb, var(--theme-composer-text) 55%, transparent);
 }
@@ -799,6 +800,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   flex: 0 0 auto;
   border: none;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 2px;
   background: none;
   color: inherit;
@@ -855,6 +857,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   min-height: 44px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 /* 行式高亮：无圆角遮罩，hover/active 只作用于背景层并左右渐隐。 */
@@ -888,6 +891,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   height: var(--space-6);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: color-mix(in srgb, var(--text) 72%, transparent);
 }
@@ -920,6 +924,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
 
 .search-row-copy mark {
   border-radius: 2px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 1px;
   background: color-mix(in srgb, var(--settings-control-background, #ffd166) 55%, transparent);
   color: inherit;
@@ -939,6 +944,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   position: relative;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 1px var(--space-1);
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: color-mix(in srgb, var(--text) 65%, transparent);
@@ -971,6 +977,7 @@ async function safeCatalog(call: () => Promise<Record<string, unknown>>): Promis
   min-width: 20px;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, #fff) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 1px var(--space-1);
   background: color-mix(in srgb, var(--settings-main-text, #fff) 4%, transparent);
   color: color-mix(in srgb, var(--settings-main-text, #fff) 65%, transparent);

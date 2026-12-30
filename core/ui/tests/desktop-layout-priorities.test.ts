@@ -7,7 +7,7 @@ import { useShellLayout } from '@/composables/useShellLayout'
 import { useWorkspace } from '@/workspace/useWorkspace'
 import type { SplitTab } from '@/workspace/types'
 
-// 说明：(验收桌面标签导航、溢出和侧栏宽度)。
+// user:“找出 3 个及以上优化，并给出下三个候选”+(验收桌面标签导航、溢出和侧栏宽度)。
 const tabs: SplitTab[] = Array.from({ length: 8 }, (_, index) => ({
   id: `tab-${index}`, title: `Tab ${index + 1}`, kind: 'editor', resource: '',
 }))

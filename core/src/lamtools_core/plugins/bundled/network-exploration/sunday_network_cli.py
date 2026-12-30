@@ -1,4 +1,4 @@
-"""说明：(Agent 通过已有 command 调用运行中的插件，不增加 Agent 工具或启动第二个控制器)。"""
+"""user:“实现这个插件，也正好实验我们的新插件架构”+(Agent 通过已有 command 调用运行中的插件，不增加 Agent 工具或启动第二个控制器)。"""
 import csv
 import json
 import os
@@ -10,7 +10,7 @@ from lamtools_core.app.live_client import CoreAppServerClient
 
 DEFAULT_BASE_URL = 'http://127.0.0.1:5172'
 DEFAULT_WS_PATH = '/api/core/app-server'
-# 说明：(命令必须真的连上正在运行的那个宿主，不能因为端口变成随机值就整体失效)。
+# user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(命令必须真的连上正在运行的那个宿主，不能因为端口变成随机值就整体失效)。
 HEALTH_MARKER = b'"agent_id":"core-agent"'
 
 
@@ -28,7 +28,7 @@ def _listening_ports() -> list[tuple[int, int]]:
     if os.name != 'nt':
         return []
     try:
-        # 说明：(网络插件读 netstat 也不许弹窗)。
+        # user:“启动后台任务时会弹命令行窗，能不能隐藏掉？”+(网络插件读 netstat 也不许弹窗)。
         from lamtools_core.win_spawn import hidden_kwargs
 
         raw = subprocess.run(['netstat', '-ano', '-p', 'TCP'], capture_output=True, timeout=10, **hidden_kwargs()).stdout

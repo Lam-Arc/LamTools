@@ -1,6 +1,7 @@
 """Everything 接入：用本机已有索引做全盘文件名/路径检索。
 
-说明：(这里只做一件事：把用户
+user:“自动检测本机 Everything 可用状态；对已安装且运行的兼容版本直接连接；
+使用 Everything 现有索引，不重新扫描整个硬盘”+(这里只做一件事：把用户
 的搜索意图翻译成 Everything 查询，再把结果读回来。索引、变更追踪、磁盘
 扫描都归 Everything，Sunday 不建第二套索引)。
 
@@ -186,13 +187,14 @@ def _format_date(value: date | None) -> str:
 def compile_query(spec: SearchSpec) -> str:
     """把结构化筛选合并进 Everything 查询表达式。
 
-    说明：(用户自己写的 size:/dm:/regex: 原样保留，界面筛选只追加自己那一部分，
+    user:“高级表达式与普通筛选控件应能协同工作，且不会意外改变搜索含义”
+    +(用户自己写的 size:/dm:/regex: 原样保留，界面筛选只追加自己那一部分，
     不覆盖、不改写用户表达式)。
     """
     normalized = spec.normalized()
     tokens: list[str] = []
     query = normalized.query
-    # 说明：(正则只作用于查询词，大小和扩展名仍作为独立条件)。
+    # user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(正则只作用于查询词，大小和扩展名仍作为独立条件)。
     if query and normalized.regex and not query.lower().startswith("regex:"):
         query = f'regex:"{query}"' if any(character.isspace() for character in query) else f"regex:{query}"
     if query:
@@ -255,7 +257,7 @@ def install_es(
 ) -> dict[str, Any]:
     """把官方 ES 下载并放到应用数据目录；只在用户明确点击时调用。
 
-    说明：“不静默安装第三方服务”
+    user:“支持经过验证的安装引导或合法打包分发”“不静默安装第三方服务”
     +(下载的是 voidtools 官方发布的单文件命令行工具，不装服务、不改 Everything
     配置；失败时保留原状并说明原因，用户仍可手工放置 es.exe)。
     """
@@ -278,7 +280,7 @@ def install_es(
             # 打包版用 requests（随包带 certifi），避免冻结解释器没有系统 CA。
             import requests
 
-            # 说明：(下载到上限即停止读流，避免把超大响应装进内存)。
+            # user:“全部审查，提交，发布”+(下载到上限即停止读流，避免把超大响应装进内存)。
             collected = bytearray()
             with requests.get(source, timeout=(10.0, timeout), headers=headers, stream=True) as response:
                 response.raise_for_status()
@@ -436,9 +438,9 @@ class EverythingProvider:
             yield Path(found)
 
     def resolve_es_path(self) -> str | None:
-        # 说明：(搜索与计数并发时共用一次探测，任一请求都不会误报查询工具缺失)。
+        # user:“同时保障性能”+(搜索与计数并发时共用一次探测，任一请求都不会误报查询工具缺失)。
         with self._discovery_lock:
-            # 说明：(不永久缓存缺失或已被移动的工具。)
+            # user:“让它更稳定一些”+(不永久缓存缺失或已被移动的工具。)
             if self._es_path and os.path.isfile(self._es_path):
                 return self._es_path
             self._es_path = None
@@ -515,7 +517,7 @@ class EverythingProvider:
             raise EverythingError("install_failed", "Everything 安装未完成，请确认 Windows 管理员授权后重试")
 
     def start_engine(self) -> None:
-        # 说明：(优先连接已有进程，只有缺少引擎时才从离线安装包启用)。
+        # user:“随包分发”+(优先连接已有进程，只有缺少引擎时才从离线安装包启用)。
         with self._startup_lock:
             if self.resolve_es_path():
                 probe = self._run(["-get-everything-version"], timeout=4.0)
@@ -538,7 +540,7 @@ class EverythingProvider:
     # -- process -------------------------------------------------------
     @staticmethod
     def _search_command(executable: str, args: list[str]) -> str:
-        # 说明：(ES 把整个带空格的参数当成字面短语，按其原生命令行语法传递组合查询)。
+        # user:“吃掉……everything……的能力”+(ES 把整个带空格的参数当成字面短语，按其原生命令行语法传递组合查询)。
         query = args[-1]
         words = re.findall(r'(?:[^\s"]+|"[^"]*")+', query)
         if "".join(words).count('"') != query.count('"'):
@@ -679,7 +681,7 @@ class EverythingProvider:
         args: list[str] = []
         normalized = spec.normalized()
         if normalized.scope:
-            # 说明：(搜索范围和目录浏览使用相同的 Windows 根路径规则)。
+            # user:“修，如有类似问题都修”+(搜索范围和目录浏览使用相同的 Windows 根路径规则)。
             args.extend(["-path", normalize_path(normalized.scope)])
         if normalized.folders_only:
             args.append("/ad")
@@ -795,7 +797,7 @@ class EverythingProvider:
                 attributes=attributes,
                 is_dir="D" in attributes.upper(),
             ))
-        # 说明：(并发计数可能早于文件入索引，不能把可见结果报成零条。)
+        # user:“让它更稳定一些”+(并发计数可能早于文件入索引，不能把可见结果报成零条。)
         loaded = normalized.offset + len(items)
         if total is not None and total < loaded and items:
             total = loaded if len(items) < normalized.limit else None

@@ -8,9 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -19,7 +17,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.abs
 
@@ -74,9 +71,10 @@ class SundayOverlayService : Service() {
   }
 
   private lateinit var windowManager: WindowManager
-  private var buttonView: TextView? = null
+  private var buttonView: OverlayRingView? = null
+  private var selectedSectorId: String? = null
   private var buttonParams: WindowManager.LayoutParams? = null
-  private var ringView: OverlayRingView? = null
+  private var restingConfig: OverlayRingConfig? = null
   private var operationActive = false
 
   private var downRawX = 0f
@@ -112,6 +110,16 @@ class SundayOverlayService : Service() {
     return START_NOT_STICKY
   }
 
+  override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    super.onConfigurationChanged(newConfig)
+    stopOperation()
+    buttonParams?.let { params ->
+      params.y = params.y.coerceIn(0, maxButtonY(params.height))
+      snapToEdge(params)
+    }
+    buttonView?.invalidate()
+  }
+
   override fun onDestroy() {
     stopOperation()
     removeButton()
@@ -136,7 +144,7 @@ class SundayOverlayService : Service() {
     }
     val notification = notificationBuilder()
       .setContentTitle("悬浮环")
-      .setContentText("长按屏幕任意位置打开 Pin 环")
+      .setContentText("点击悬浮圆点打开 Pin 环")
       // A system icon keeps this feature from depending on a drawable resource, which the
       // generated project does not carry for us.
       .setSmallIcon(android.R.drawable.ic_menu_compass)
@@ -172,26 +180,30 @@ class SundayOverlayService : Service() {
 
   // ------------------------------------------------------------------ 悬浮按钮
 
-  private fun addButton() {
-    val view = TextView(this).apply {
-      text = "◎"
-      setTextColor(Color.WHITE)
-      textSize = 20f
-      gravity = Gravity.CENTER
-      background = circleBackground(false)
+  private fun selectedIndex(config: OverlayRingConfig): Int =
+    config.sectors.indexOfFirst { it.id == selectedSectorId }.coerceAtLeast(0)
+
+  private fun createRestingDial(): OverlayRingView {
+    val config = readOverlayRingConfig(this)
+    restingConfig = config
+    return OverlayRingView(this, config, expanded=false, rightEdge=true,
+      initialIndex=selectedIndex(config), onSector={ commit(it) }, onDismiss={ stopOperation() }, onTapOutside={ stopOperation() }).apply {
+      setOnClickListener { if (!operationActive) startOperation() }
+      setOnTouchListener(dragListener)
     }
-    val size = dp(44)
-    val params = overlayParams(size, size)
-    params.x = screenWidth() - size - dp(10)
-    params.y = screenHeight() / 2
-    view.setOnTouchListener(dragListener)
+  }
+
+  private fun addButton() {
+    val view = createRestingDial()
+    val params = overlayParams(dp(112), dp(48))
+    params.x = maxButtonX(params.width)
+    params.y = (screenHeight()*0.62f - params.height/2).toInt().coerceIn(0,maxButtonY(params.height))
     try {
-      windowManager.addView(view, params)
-      buttonView = view
-      buttonParams = params
-    } catch (error: Throwable) {
-      Log.w(TAG, "cannot add the floating button", error)
-      Toast.makeText(this, "悬浮环无法显示", Toast.LENGTH_SHORT).show()
+      windowManager.addView(view,params)
+      buttonView=view
+      buttonParams=params
+    } catch(error: Throwable) {
+      Log.w(TAG,"cannot add the floating dial",error)
       stopSelf()
     }
   }
@@ -208,6 +220,7 @@ class SundayOverlayService : Service() {
   }
 
   private val dragListener = View.OnTouchListener { view, event ->
+    if (operationActive) return@OnTouchListener false
     val params = buttonParams ?: return@OnTouchListener false
     Log.d(TAG, "button touch ${event.actionMasked} at ${event.rawX},${event.rawY}")
     when (event.actionMasked) {
@@ -238,7 +251,7 @@ class SundayOverlayService : Service() {
       }
 
       MotionEvent.ACTION_UP -> {
-        if (dragging) snapToEdge(params) else toggleOperation()
+        if (dragging) snapToEdge(params) else view.performClick()
         true
       }
 
@@ -249,7 +262,9 @@ class SundayOverlayService : Service() {
   /** 松手吸附到最近的左右边缘：屏幕中间停一个按钮会挡住内容。 */
   private fun snapToEdge(params: WindowManager.LayoutParams) {
     val view = buttonView ?: return
-    params.x = if (params.x + params.width / 2 < screenWidth() / 2) dp(10) else maxButtonX(params.width)
+    val right = params.x + params.width / 2 >= screenWidth() / 2
+    params.x = if (right) maxButtonX(params.width) else dp(6)
+    view.setEdge(right)
     try {
       windowManager.updateViewLayout(view, params)
     } catch (error: Throwable) {
@@ -259,54 +274,51 @@ class SundayOverlayService : Service() {
 
   // ------------------------------------------------------------------ 操作态与环
 
-  private fun toggleOperation() {
-    Log.d(TAG, "toggle operation, active=$operationActive")
-    if (operationActive) stopOperation() else startOperation()
-  }
-
   private fun startOperation() {
     if (operationActive) return
-    operationActive = true
-    buttonView?.let { view ->
-      view.text = "◉"
-      view.background = circleBackground(true)
-    }
-    val ring = OverlayRingView(
-      this,
-      readOverlayRingConfig(this),
-      onSector = { sector -> commit(sector) },
-      onDismiss = { stopOperation() },
-      onTapOutside = { stopOperation() },
-    )
-    val params = overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-    // 全屏透明层只收触摸，不抢焦点，所以不会弹出输入法，也不会盖掉系统的返回手势区之外的东西。
-    params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-      WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-    params.format = PixelFormat.TRANSLUCENT
+    val view=buttonView ?: return
+    val p=buttonParams ?: return
+    val config=readOverlayRingConfig(this)
+    restingConfig=config
+    val right=p.x+p.width/2 >= screenWidth()/2
+    val centerY=p.y+p.height/2
+    operationActive=true
+    p.width=minOf(dp(136),screenWidth()-dp(12)).coerceAtLeast(dp(112))
+    p.height=minOf(dp(144),screenHeight()-dp(64)).coerceAtLeast(dp(112))
+    p.x=if(right) maxButtonX(p.width) else dp(6)
+    p.y=(centerY-p.height/2).coerceIn(0,maxButtonY(p.height))
+    p.flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+      WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+      WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
     try {
-      windowManager.addView(ring, params)
-      ringView = ring
-      Log.d(TAG, "operation layer added, sectors=${readOverlayRingConfig(this).sectors.size}")
-    } catch (error: Throwable) {
-      Log.w(TAG, "cannot add the ring layer", error)
+      windowManager.updateViewLayout(view,p)
+      view.setDialState(config,true,right,selectedIndex(config))
+      Log.d(TAG,"operation dial opened, sectors=${config.sectors.size}")
+    } catch(error: Throwable) {
+      Log.w(TAG,"cannot expand the dial window",error)
       stopOperation()
     }
   }
 
   private fun stopOperation() {
-    operationActive = false
-    val view = ringView
-    ringView = null
-    if (view != null) {
-      try {
-        windowManager.removeView(view)
-      } catch (error: Throwable) {
-        Log.w(TAG, "cannot remove the ring layer", error)
-      }
-    }
-    buttonView?.let { button ->
-      button.text = "◎"
-      button.background = circleBackground(false)
+    if (!operationActive) return
+    operationActive=false
+    val view=buttonView ?: return
+    val p=buttonParams ?: return
+    val config=restingConfig ?: readOverlayRingConfig(this)
+    val right=p.x+p.width/2 >= screenWidth()/2
+    val centerY=p.y+p.height/2
+    p.width=dp(112)
+    p.height=dp(48)
+    p.x=if(right) maxButtonX(p.width) else dp(6)
+    p.y=(centerY-p.height/2).coerceIn(0,maxButtonY(p.height))
+    p.flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+    try {
+      windowManager.updateViewLayout(view,p)
+      view.setDialState(config,false,right,selectedIndex(config))
+    } catch(error: Throwable) {
+      Log.w(TAG,"cannot collapse the dial window",error)
+      stopSelf()
     }
   }
 
@@ -318,7 +330,13 @@ class SundayOverlayService : Service() {
    */
   private fun commit(sector: OverlaySector) {
     // 先把覆盖层收掉再拉应用，否则环会短暂盖在 Sunday 自己的界面上。
-    stopOperation()
+    selectedSectorId=sector.id
+    if (operationActive) stopOperation()
+    else {
+      val config=restingConfig ?: readOverlayRingConfig(this)
+      val p=buttonParams
+      if (p!=null) buttonView?.setDialState(config,false,p.x+p.width/2 >= screenWidth()/2,selectedIndex(config))
+    }
     when (sector.kind) {
       "question", "exclamation", "note" ->
         OverlayBridge.deliver(sector.kind, sector.prompt ?: defaultPrompt(sector.kind))
@@ -362,17 +380,11 @@ class SundayOverlayService : Service() {
     }
   }
 
-  private fun circleBackground(active: Boolean): GradientDrawable = GradientDrawable().apply {
-    shape = GradientDrawable.OVAL
-    setColor(if (active) 0xE6357AE6.toInt() else 0xCC1B2230.toInt())
-    setStroke(dp(1), if (active) 0x99FFFFFF.toInt() else 0x66FFFFFF.toInt())
-  }
-
   private fun screenWidth(): Int = resources.displayMetrics.widthPixels
 
   private fun screenHeight(): Int = resources.displayMetrics.heightPixels
 
-  private fun maxButtonX(width: Int): Int = (screenWidth() - width - dp(10)).coerceAtLeast(0)
+  private fun maxButtonX(width: Int): Int = (screenWidth() - width - dp(6)).coerceAtLeast(0)
 
   // Leaves room for the navigation bar or gesture area: a bubble tucked under it cannot
   // be grabbed back.

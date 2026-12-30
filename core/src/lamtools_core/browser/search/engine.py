@@ -1,9 +1,9 @@
 """搜索编排：开页 → 等待 → 提取（L1→L2→L3）→ 清洗 → 结构化返回。
 
-说明：
+user:“引擎不可用时可以尝试其他引擎；不因单一引擎失败而直接终止整个搜索任务”+
 (所以 `auto` 是一串有序尝试：每一台的失败都记进 diagnostics，拿到确定答案就停)。
 
-说明：(L3 只把截图落盘并返回路径；
+user:“默认不使用视觉模型解析搜索结果”+(L3 只把截图落盘并返回路径；
 不发图、不发整页，默认路径永远是 L1)。
 """
 
@@ -155,7 +155,7 @@ def _current_url(invoke, tab: str) -> str:
 
 
 def _await_target_page(invoke, tab: str, target: str, diagnostics: list[dict], engine: str) -> None:
-    """说明：(单标签原地导航时，旧页面的结果容器**早就在**，
+    """user:“查询完整、结果却是上一个词”+(单标签原地导航时，旧页面的结果容器**早就在**，
     于是 wait_for 立刻返回、随后提取到的是上一页的 DOM：地址栏是新查询，内容是旧结果。
     这里按地址确认「页面已经换成这次查询」再继续，确认不了就记一条诊断并照常往下走)。"""
     deadline = time.monotonic() + NAVIGATION_TIMEOUT
@@ -188,7 +188,7 @@ def _read_answer_block(invoke, tab: str, adapter: EngineAdapter, page_url: str) 
 
 
 def _wait_for_results(invoke, tab: str, adapter: EngineAdapter, diagnostics: list[dict]) -> None:
-    # 说明：(结果是 JS 填进容器的：只等容器会在骨架阶段就提取，
+    # user:“先等结果容器，再等页面加载完”+(结果是 JS 填进容器的：只等容器会在骨架阶段就提取，
     # 专用选择器匹配 0 条，通用兜底就会把词典卡/相关搜索当结果——看起来像「把查询切成了一个字」)。
     kind = "selector" if adapter.wait_selector else "load"
     value = adapter.wait_selector
@@ -230,7 +230,7 @@ def _next_page(adapter: EngineAdapter, request: SearchRequest) -> dict:
 def _relevance(query: str, results: list[dict]) -> float:
     """查询词在结果里被覆盖的比例（CJK 用二元组、英文用整词/字母对）。
 
-    说明：之后还要能发现「引擎没按整句搜」+(Bing 对长中文串会退化成按首词匹配，
+    user:“保留完整搜索词”之后还要能发现「引擎没按整句搜」+(Bing 对长中文串会退化成按首词匹配，
     返回的是另一个主题；这个函数只做一件事：让调用方知道「这页其实没回答你」)。
     """
     compact = "".join(char for char in str(query or "").lower() if char.isalnum())
@@ -249,7 +249,7 @@ def _relevance(query: str, results: list[dict]) -> float:
 def _is_navigation_card(query: str, results: list[dict]) -> bool:
     """结果很少、且几乎全来自同一个站点 —— 引擎把查询当成了「去某个官网」。
 
-    说明：
+    user:“是被分词截断的只剩 DeepSeek 了”+
     (实测：查「DeepSeek 4.2 Flash 发布时间」，Bing 只回一张 deepseek.com 导航卡 +
     一堆站内链接，「发布时间」这层信息完全没被回答；同一个地址在普通浏览器里
     却是 39,300 条正常结果。这种不能当搜索成功，要换引擎再试)。
@@ -270,7 +270,7 @@ def _is_navigation_card(query: str, results: list[dict]) -> bool:
 def _close_stale_search_tabs(invoke, adapter: EngineAdapter, keep: str) -> None:
     """收掉除 keep 之外的 Agent 搜索标签：界面只留最新那一块分屏。
 
-    说明：
+    user:“每次搜索都会单独开一个分屏吗？”+
     (实测：分屏和网页越积越多，界面每次开新网页都要重新布局，越来越慢，最后连指令都超时。
      只留最新一块，用户看到的永远是「这次搜索的结果」)。
     """
@@ -297,7 +297,7 @@ def _close_stale_search_tabs(invoke, adapter: EngineAdapter, keep: str) -> None:
 def _reusable_tab(invoke, adapter: EngineAdapter) -> str:
     """找回上一次搜索用的 Agent 标签，能在原地换查询就不要新开一个网页。
 
-    说明：
+    user:“加，但是我好奇为什么你搜和我搜进的网页不一样”+
     (排查实测：每搜一次都新建网页，界面开网页那一下要重新布局、主线程忙好几秒，
      后面的指令就会撞上「桌面应用没有响应这条浏览器指令」；标签越积越多还会越来越慢。
      所以只在 Agent 自己的搜索标签里原地换查询，不碰用户开的标签)。
@@ -351,7 +351,7 @@ def _type_in_search_box(invoke, tab: str, adapter: EngineAdapter, request: Searc
                     "text": request.query,
                     "clear": True,
                     "submit": True,
-                    # 说明：(把表单的 form 字段拨回搜索入口，避免跳进「热门轮播」视图)。
+                    # user:“不被分词等异化”+(把表单的 form 字段拨回搜索入口，避免跳进「热门轮播」视图)。
                     **({"formValue": adapter.search_form_value} if adapter.search_form_value else {}),
                 },
             },
@@ -373,7 +373,9 @@ def _type_in_search_box(invoke, tab: str, adapter: EngineAdapter, request: Searc
 def _human_search(invoke, tab: str, adapter: EngineAdapter, request: SearchRequest, diagnostics: list) -> bool:
     """像人一样搜：先回引擎首页，再在它的搜索框里输入查询、回车。
 
-    说明：
+    user:“这个要的不是兜底 而是更好的底层策略，为什么我手动输入就永远不会触发这种分词异常的情况呢？
+    如果不行的话，你就模拟手动输入，所有的 API 走我们内置浏览器里面最开始那个新标签页，
+    它不是可以更换搜索引擎，然后填入搜索内容点击发送吗？一个搜索慢个秒级是可以接受的”+
     (实测：同一个结果地址，Agent 直接导航拿到的是「只按首词匹配」的降级页——搜
     「DeepSeek 4.2 Flash 发布时间」回了 150,000 条、全是 deepseek.com 官网；
     而人在同一个浏览器里手动进入同一个地址，是 39,300 条正常自然结果。
@@ -402,12 +404,12 @@ def _attempt(adapter: EngineAdapter, request: SearchRequest, invoke, work_root: 
     }
     diagnostics = attempt["diagnostics"]
     query_url = adapter.build_query(request.query, request.page, request.type, request.freshness)
-    # 说明：(一次搜索只开一个标签：换引擎是**原地导航**，
+    # user:“开一个分屏，加一个标签页”+(一次搜索只开一个标签：换引擎是**原地导航**，
     # 不是再开一个——否则每台引擎留一个分屏标签，失败的还会变成死标签)。
-    # 说明：(用户中途接管了这个标签，就另开一个去搜)。
+    # user:“不得无故覆盖用户当前标签页”+(用户中途接管了这个标签，就另开一个去搜)。
     if tab and _owner_of(invoke, tab) != "agent":
         tab = ""
-    # 说明：
+    # user:“你就模拟手动输入，所有的 API 走我们内置浏览器里面最开始那个新标签页”+
     # (优先走真人路径：引擎首页 -> 在它的搜索框里输入 -> 回车；只有拿不到搜索框时才退回
     #  直接打开结果地址。同一条查询，真人路径拿到的是正常自然结果，直接撞地址会被降级)。
     # 只有第 1 页走「首页 -> 搜索框」：引擎的搜索框只能搜第一页，翻页仍然要开分页地址。
@@ -437,7 +439,7 @@ def _attempt(adapter: EngineAdapter, request: SearchRequest, invoke, work_root: 
     attempt["tab"] = tab
     attempt["pageUrl"] = query_url
 
-    # 说明：(先确认页面已经换成这次查询，再谈提取)。
+    # user:“查询完整、结果却是上一个词”+(先确认页面已经换成这次查询，再谈提取)。
     _await_target_page(invoke, tab, query_url, diagnostics, adapter.name)
     _wait_for_results(invoke, tab, adapter, diagnostics)
 
@@ -446,7 +448,7 @@ def _attempt(adapter: EngineAdapter, request: SearchRequest, invoke, work_root: 
         tab,
         [*adapter.card_selectors, *adapter.container_selectors[:2]],
         max_nodes=request.limit + 6,
-        # 说明：
+        # user:“不被分词等异化”+
         # (实测：命中结果容器时整页只有一份片段，按默认 12000 字符截断就只装得下一条半结果，
         #  于是永远只回 1 条——看起来就像查询被截成首词。容器要按整页给预算)。
         per_node=40000,
@@ -483,7 +485,7 @@ def _attempt(adapter: EngineAdapter, request: SearchRequest, invoke, work_root: 
             diagnostic("notResultPage", f"打开的页面不像 {adapter.name} 的结果页：{page_url}", engine=adapter.name, stage="detect")
         )
 
-    # 说明：(单独抓摘要块：它只在
+    # user:“加，但是我好奇为什么你搜和我搜进的网页不一样”+(单独抓摘要块：它只在
     # answer-first 版式里出现，不进自然排名；抓不到就是没有，不编)。
     attempt["answer"] = _read_answer_block(invoke, tab, adapter, page_url)
     nodes = _field(page, "nodes", default=[]) or []
@@ -496,9 +498,9 @@ def _attempt(adapter: EngineAdapter, request: SearchRequest, invoke, work_root: 
         requested_type=request.type,
         mode=MODE_L1,
     )
-    # 说明：(专用选择器一条都没命中时，先等半秒重取一次；
+    # user:“结果没渲染完就提取会抓到空壳”+(专用选择器一条都没命中时，先等半秒重取一次；
     # 宁可多花一次 round-trip，也不要拿骨架页去喂通用兜底)。
-    # 说明：
+    # user:“是被分词截断的只剩 DeepSeek 了”+
     # (诊断出的真相：不是引擎把查询拆成了首词，而是抓得太早——Bing 的答案优先版式
     #  先渲染一张「去某官网」的导航卡，把查询里的意图词丢掉，其余自然结果随后由 JS 补上。
     #  所以「条数太少且集中在一个站点」也要重取，不能拿这一张卡当搜索成功)。
@@ -544,7 +546,7 @@ def _attempt(adapter: EngineAdapter, request: SearchRequest, invoke, work_root: 
             mode=MODE_L1,
         )
     attempt["stats"] = outcome.stats()
-    # 说明：(结果少到不正常时，把「实际取回了哪些片段」记进诊断：
+    # user:“不被分词等异化”+(结果少到不正常时，把「实际取回了哪些片段」记进诊断：
     # 只有看得见选择器命中情况，才能分清是页面变了还是抓早了，而不是继续猜)。
     if len(outcome.results) < THIN_RESULTS:
         hits: dict[str, int] = {}
@@ -606,7 +608,7 @@ def _attempt(adapter: EngineAdapter, request: SearchRequest, invoke, work_root: 
     )
     attempt["mode"] = MODE_L2
     attempt["stats"] = outcome2.stats()
-    # 说明：(通用兜底最容易捞到词典卡/相关搜索；
+    # user:“失败状态识别 不允许静默伪装成功”+(通用兜底最容易捞到词典卡/相关搜索；
     # 条数太少或摘要普遍为空，就不算「找到了结果」，宁可报失败并换引擎)。
     solid = sum(1 for item in outcome2.results if len(item.get("snippet") or "") >= 20)
     if outcome2.results and (len(outcome2.results) < L2_MIN_RESULTS or solid * 2 < len(outcome2.results)):
@@ -705,7 +707,7 @@ def search(request: SearchRequest, *, call=None, work_root: str = "") -> dict:
     chosen: dict | None = None
     weak_attempt: dict | None = None
     engines = adapters.resolve(request.engine)
-    # 说明：
+    # user:“每次搜索都会单独开一个分屏吗？”+
     # (每次都在一个新的、可见的网页里搜：被收起的标签视口只有 4x4，引擎会按极窄宽度
     #  渲染，结果只剩头部一条——那正是「看起来被截成首词」的现场。所以不复用后台标签，
     #  搜完把上一次的搜索标签收掉，只留最新这一块)。
@@ -798,7 +800,7 @@ def search(request: SearchRequest, *, call=None, work_root: str = "") -> dict:
         elapsed_ms=int((time.perf_counter() - started) * 1000),
         fetched_at=_now_iso(),
     )
-    # 说明：
+    # user:“每次搜索都会单独开一个分屏吗？”+
     # (搜完把上一次的搜索标签收掉：界面只留最新那一块，否则每搜一次就多一块分屏，
     #  越积越多、每次开网页都更慢，最后连指令都超时)。
     _close_stale_search_tabs(
@@ -826,7 +828,7 @@ def search(request: SearchRequest, *, call=None, work_root: str = "") -> dict:
 def _owner_of(invoke, tab: str) -> str:
     """当前标签归谁：「agent」还是「human」。
 
-    说明：(用户点过这个网页之后它归人：Agent 只能读，
+    user:“不得无故覆盖用户当前标签页”+(用户点过这个网页之后它归人：Agent 只能读，
     再打开别的结果时不能直接把这个标签导航走，要另开一个)。
     """
     try:
@@ -853,7 +855,7 @@ def open_result(*, session_id: str, result_id: str = "", url: str = "", call=Non
         raise sessions.SessionError("open_result 需要 resultId 或 url")
 
     tab = session.result_tab
-    # 说明：
+    # user:“如果这个标签页我人为操作后，agent再获取时是跟着我走的吗？”+
     # (页面本身跟着用户走；但「打开另一条结果」不能顺带把用户正在看的页面导航走：
     #  归属是人时另开一个标签，原来的页面原样留着)。
     if tab and _owner_of(invoke, tab) != "agent":

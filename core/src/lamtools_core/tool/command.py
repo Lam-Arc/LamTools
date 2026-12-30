@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class _BoundedOutput:
-    # 说明：(限制捕获阶段的内存，超长单行也只保留首尾，不能等显示时才截断)。
+    # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(限制捕获阶段的内存，超长单行也只保留首尾，不能等显示时才截断)。
     def __init__(self, limit: int = DEFAULT_MAX_TEXT_LENGTH) -> None:
         self.limit = limit
         self.total = 0
@@ -98,7 +98,7 @@ from lamtools_core.runtime.execution_guard import (
 
 
 def _windows_command_creationflags() -> int:
-    # 说明：(命令工具的子进程一样不许弹窗：
+    # user:“启动后台任务时会弹命令行窗，能不能隐藏掉？”+(命令工具的子进程一样不许弹窗：
     # 统一从 win_spawn 取标志，仍然保留 CREATE_NEW_PROCESS_GROUP 以便整组终止；
     # 输出依旧走 PIPE，进度回调与超时逻辑不受影响)。
     from lamtools_core.win_spawn import creation_flags
@@ -232,7 +232,7 @@ _HOST_JOB_HANDLE: int | None = None
 def install_kill_on_close_host_job() -> int | None:
     """把当前进程放进一个 kill-on-close job。
 
-    说明：(只给每个子进程单独建 job 仍有竞态：
+    user:“强杀、僵尸进程、父子进程残留”+(只给每个子进程单独建 job 仍有竞态：
     子进程刚 create 出来、还没 Assign 到 job 时宿主被杀，它就活下来了。
     把宿主自己放进 job 之后，之后 spawn 的子孙自动继承，窗口消失)。
 
@@ -294,7 +294,7 @@ def _as_popen(process: Any) -> Any | None:
 def assign_kill_on_close_job(process: Any) -> int | None:
     """把子进程放进 kill-on-close 的 job object。
 
-    说明：(宿主被 /F 强杀时，
+    user:“特别注意强杀、僵尸进程、父子进程残留”+(宿主被 /F 强杀时，
     job 句柄随进程关闭，整个子进程树被系统回收，不依赖优雅退出)。
     """
     popen = _as_popen(process)
@@ -411,7 +411,7 @@ def run_subprocess_blocking(
     env: dict[str, str] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> CommandExecution:
-    # 说明：(普通命令与实时命令共用有界捕获，避免 communicate 无上限缓存)。
+    # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(普通命令与实时命令共用有界捕获，避免 communicate 无上限缓存)。
     return run_subprocess_streaming_blocking(
         argv, cwd=cwd, timeout=timeout, env=env, cancel_event=cancel_event,
         progress=lambda _stdout, _stderr: None,
@@ -445,7 +445,8 @@ def run_subprocess_streaming_blocking(
     cancel_event: threading.Event | None = None,
 ) -> CommandExecution:
     started_at = time.monotonic()
-    # 说明：(真正开工之前先问一次代际：已吊销的执行连进程都不许起)。
+    # user:“确保取消、超时、租约失效后，旧执行不能继续修改工作区或产生未经授权的副作用”
+    # +(真正开工之前先问一次代际：已吊销的执行连进程都不许起)。
     _ensure_spawn_allowed()
     creationflags = _windows_command_creationflags()
     process: subprocess.Popen[str] | None = None

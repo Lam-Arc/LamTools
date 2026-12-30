@@ -7,10 +7,10 @@ import ProcessMediaPreview from '../src/components/process/ProcessMediaPreview.v
 import ProcessResultPills from '../src/components/process/ProcessResultPills.vue'
 import ProcessKvPill from '../src/components/process/ProcessKvPill.vue'
 
-// 说明：
+// user:“单文件：圆角矩形缩略图，高度固定 80~120px（取 96px），宽度按原图比例自适应，最大不超过容器宽度 60%”
 // +(验收：400×300 的图在 96px 高下算出 128px 宽，并且始终带 60% 封顶。)
-// 说明：(验收：6 张只画 5 格，末格盖 +1。)
-// 说明：
+// user:“多文件……超过 5 张时末位显示 +N 遮罩”+(验收：6 张只画 5 格，末格盖 +1。)
+// user:“文件损坏或加载超时（3s）平滑降级成对应格式的文件类型徽章卡片，绝不出现破图图标”
 // +(验收：报错/超时后 DOM 里没有 <img>，只剩类型徽章卡片。)
 
 function imageFile(index: number, extra: Record<string, unknown> = {}) {
@@ -121,7 +121,7 @@ describe('ProcessMediaPreview', () => {
     expect(wrapper.find('video').exists()).toBe(true)
   })
 
-  // 说明：
+  // user:“ProcessMediaPreview 支持 pdf 类型：无缩略图时显示 PDF 徽章卡片而不是空框”
   // +(验收：PDF 没给首页缩略图时不出现空框，也不出现 <img>，而是类型徽章卡片。)
   it('PDF 无缩略图时出徽章卡片，不是空框', () => {
     const wrapper = mount(ProcessMediaPreview, {
@@ -151,7 +151,7 @@ describe('ProcessMediaPreview', () => {
     expect(wrapper.find('.process-media__fallback').exists()).toBe(false)
   })
 
-  // 说明：(给了首帧图就画图，不再挂 <video> 拉解码器)。
+  // user:“音视频 mp4/webm……首帧缩略图或波形图占位”+(给了首帧图就画图，不再挂 <video> 拉解码器)。
   it('视频给了首帧缩略图就画图并叠播放标记', () => {
     const wrapper = mount(ProcessMediaPreview, {
       props: {
@@ -266,7 +266,7 @@ describe('ProcessKvPill', () => {
     expect(wrapper.find('.process-kv').exists()).toBe(false)
   })
 
-  // 说明：
+  // user:“ProcessKvPill 的 durationMs 支持到分钟级（65s、2m05s），不要出现 125.3s 这种”
   // +(验收：跨分钟进位成 XmSSs，秒补零；一分钟以内仍是秒。)
   it('耗时跨分钟进位成分钟级，不出现 125.3s', () => {
     const badgeOf = (durationMs: number) => mount(ProcessKvPill, {
@@ -282,7 +282,7 @@ describe('ProcessKvPill', () => {
   })
 })
 
-// 说明：
+// user:“在 Gallery.vue 里为三个组件各加一组展品，遵循该文件既有的展品结构”+
 // (验收：展厅里搜到就能直接渲染生产组件，且展品本身覆盖 PRD 要求的各态。)
 describe('设计系统展厅展品', () => {
   async function openSpecimen(name: string) {

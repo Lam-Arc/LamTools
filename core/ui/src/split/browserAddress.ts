@@ -1,4 +1,4 @@
-// 说明：(前端负责把输入分类成网址还是搜索词；Rust 侧仍会再校验一遍)。
+// user:“地址栏里输入网址、搜索、localhost 都要能用”+(前端负责把输入分类成网址还是搜索词；Rust 侧仍会再校验一遍)。
 export interface SearchEngine {
   id?: SearchEngineId
   name: string
@@ -8,7 +8,7 @@ export interface SearchEngine {
 
 export type SearchEngineId = 'bing' | 'google' | 'baidu'
 
-// 说明：(统一在这里维护三个搜索引擎及持久化读写，首页与地址栏共用)
+// user:“左侧的那个图标可以切换引擎，bing，谷歌，百度”+(统一在这里维护三个搜索引擎及持久化读写，首页与地址栏共用)
 export const SEARCH_ENGINES: ReadonlyArray<Required<SearchEngine>> = [
   { id: 'bing', name: 'Bing', template: 'https://www.bing.com/search?q={query}' },
   { id: 'google', name: 'Google', template: 'https://www.google.com/search?q={query}' },
@@ -44,14 +44,9 @@ export class BrowserAddressError extends Error {
 }
 
 export type AddressResolution =
-  | { kind: 'url'; url: string }
-  | { kind: 'search'; url: string }
+  | { kind: 'url' | 'search' | 'protocol'; url: string }
 
-/** 顶层导航明确拒绝的协议：这些字符串绝不能变成 webview 的文档地址。 */
-const BLOCKED_SCHEMES = new Set([
-  'javascript', 'data', 'file', 'tauri', 'asset', 'ipc', 'about', 'blob', 'chrome', 'edge',
-  'view-source', 'vbscript', 'mailto', 'tel', 'ftp', 'ws', 'wss',
-])
+export const BLANK_PAGE = 'about:blank'
 
 /** `localhost:3000` 这种 host:port 里的冒号不是协议分隔符。 */
 function explicitScheme(raw: string): { scheme: string; rest: string } | null {
@@ -99,19 +94,18 @@ export function searchUrl(engine: SearchEngine, query: string): string {
   return webUrl(engine.template.replace('{query}', encodeURIComponent(text)))
 }
 
-/**
- * 地址栏输入 → 可交给 webview 的 http/https 地址。
- * 说明：(危险协议直接报错，不退化成搜索，避免把 `javascript:` 塞进搜索框蒙混过关)。
- */
+/** URL/搜索识别在此处理，其他明确协议交给原生浏览器按用途处理。 */
 export function resolveAddress(raw: string, engine: SearchEngine = DEFAULT_SEARCH_ENGINE): AddressResolution {
   const text = raw.trim()
   if (!text) throw new BrowserAddressError('invalid_url', '请输入网址或搜索内容')
+  if (/^about:blank(?:$|[?#])/i.test(text)) return { kind: 'url', url: BLANK_PAGE + text.slice(BLANK_PAGE.length) }
   const scheme = explicitScheme(text)
   if (scheme) {
-    const portLike = !scheme.rest.startsWith('//') && /^\d+$/.test(scheme.rest)
+    const portLike = (scheme.scheme === 'localhost' || looksLikeDomain(scheme.scheme)) && /^\d+(?:$|[/?#])/.test(scheme.rest)
     if (!portLike) {
       if (scheme.scheme === 'http' || scheme.scheme === 'https') return { kind: 'url', url: webUrl(text) }
-      throw new BrowserAddressError('blocked_scheme', `不支持在浏览器里打开 ${scheme.scheme}: 链接`)
+      // Keep the original explicit protocol: do not turn it into a search or a host command.
+      return { kind: 'protocol', url: text }
     }
   }
   if (isLocalHost(text) || looksLikeDomain(text)) {
@@ -125,14 +119,8 @@ export function resolveAddress(raw: string, engine: SearchEngine = DEFAULT_SEARC
   return { kind: 'search', url: searchUrl(engine, text) }
 }
 
-/** 供界面判断“这个输入指定不能打开”，不需要抛出异常。 */
-export function isBlockedScheme(raw: string): boolean {
-  const scheme = explicitScheme(raw.trim())
-  return Boolean(scheme && BLOCKED_SCHEMES.has(scheme.scheme))
-}
-
 /**
- * 说明：(地址栏只认字符串：只有字符串原样返回，
+ * user:“浏览器地址栏里显示出 [object Object]”+(地址栏只认字符串：只有字符串原样返回，
  * 对象、数字、null、undefined 一律回落到调用方给的上一次有效地址)。
  * 这条兜底不放在 String() 上：String(对象) 一定会得到 `[object Object]`，那正是要杜绝的显示。
  */

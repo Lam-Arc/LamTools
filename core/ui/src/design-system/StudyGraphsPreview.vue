@@ -6,7 +6,7 @@ import StudyNoteRelationGraph from '@/study/StudyNoteRelationGraph.vue'
 import type { KnowledgeItem, StudyNoteGraph } from '@/study/types'
 import '@/study/study.css'
 
-// 说明：(图谱拖动、缩放和打开仅修改展厅内存)。
+// user:“交互测试”+(图谱拖动、缩放和打开仅修改展厅内存)。
 defineProps<{ view: 'knowledge' | 'notes' }>()
 const item: KnowledgeItem = { id: 'concept', name: '示例知识点', entity: 'node', learnable: true, progressRole: 'unit', assessment: 'pass', mastery: 'medium' }
 const course: KnowledgeItem = { id: 'course', name: '示例课程', entity: 'course', learnable: false, progressRole: 'none', assessment: 'unassessed', mastery: null, total: 2, progressPassed: 1 }

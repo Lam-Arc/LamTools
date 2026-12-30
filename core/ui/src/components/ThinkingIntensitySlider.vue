@@ -35,9 +35,9 @@
             :style="fillStyle"
           />
 
-          <!-- 说明：(刻度点收进轨道，点击仍可直接跳到该等级)。 -->
-          <!-- 说明：(只在 max 档出现的轨道内下落白点)。 -->
-          <!-- 说明：
+          <!-- user:“刻度点应该在条内用白灰点表示”+(刻度点收进轨道，点击仍可直接跳到该等级)。 -->
+          <!-- user:“白条换成白点吧，越向下越透明，然后消散”+(只在 max 档出现的轨道内下落白点)。 -->
+          <!-- user:“那个max模式下的粒子特效出现时机延后，等到这个条滑块的位置已经固定下来了，再出现粒子特效”
                +(开卡飞入期间不出现粒子，落位固定后才开始掉落)。 -->
           <div v-if="isMax && showParticles" class="sunday-thinking-slider__max-dots" aria-hidden="true">
             <span v-for="dot in 6" :key="dot" class="sunday-thinking-slider__max-dot" />
@@ -124,7 +124,7 @@ const railHeight = ref(0)
 const displayPos = ref(0)
 const targetPos = ref(0)
 
-// 说明：(填充条只用当前等级的一个实色，不铺整条渐变)。
+// user:“那个变色不是整个条都是渐变的”+(填充条只用当前等级的一个实色，不铺整条渐变)。
 const activeColour = computed(() => levelColors.value[selectedIndex.value] ?? '#9aa0a8')
 const fillStyle = computed(() => ({ background: activeColour.value }))
 
@@ -198,7 +198,7 @@ function updateFromPointer(event: PointerEvent): void {
   const rail = railEl.value
   if (!rail) return
   const rect = rail.getBoundingClientRect()
-  // 说明：
+  // user:“我不建议你单独做一个悬浮条，而是直接用卡片右侧的那个思考等级把它给放倒”
   // +(同一条滑轨被整体放倒成横向悬浮条时，取值跟随指针横向位置：右端更高、左端更低)。
   const horizontal = rect.width > rect.height
   const extent = horizontal ? rect.width : rect.height
@@ -364,7 +364,7 @@ watch(
   cursor: default;
 }
 
-/* 说明：(26px 胶囊轨道，32px 圆球横向压过轨道，两端贴齐轨道端头)。 */
+/* user:“托块调大至大于竖条宽度”+(26px 胶囊轨道，32px 圆球横向压过轨道，两端贴齐轨道端头)。 */
 .sunday-thinking-slider__rail {
   position: relative;
   z-index: 1;
@@ -373,7 +373,7 @@ watch(
   min-height: 0;
   cursor: ns-resize;
   outline: none;
-  /* 说明：(刻度点铺满轨道，触摸落在它们身上时
+  /* user:“思考滑块无法拖动，只能点击切换”+(刻度点铺满轨道，触摸落在它们身上时
      touch-action 是 auto，浏览器会先当滚动处理并发出 pointercancel，拖动当场结束；
      整条轨道一起声明 none，手机才能按手指移动)。 */
   touch-action: none;
@@ -387,9 +387,10 @@ watch(
   outline: 2px solid var(--blue);
   outline-offset: 3px;
   border-radius: 999px;
+  corner-shape: round;
 }
 
-/* 说明：(轨道上下端收成完整半圆，不再是 2px 小圆角)。 */
+/* user:“思考强度上下搞成圆形的”+(轨道上下端收成完整半圆，不再是 2px 小圆角)。 */
 .sunday-thinking-slider__track {
   position: absolute;
   top: 0;
@@ -398,23 +399,25 @@ watch(
   width: 26px;
   overflow: hidden;
   border-radius: 999px;
+  corner-shape: round;
   touch-action: none;
   background: color-mix(in srgb, var(--theme-composer-text) 7%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-composer-text) 5%, transparent);
   transform: translateX(-50%);
 }
 
-/* 说明：(填充段是当前等级的一个实色，用短过渡换色)。 */
+/* user:“那个变色不是整个条都是渐变的”+(填充段是当前等级的一个实色，用短过渡换色)。 */
 .sunday-thinking-slider__fill {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   border-radius: 999px;
+  corner-shape: round;
   transition: background-color var(--dur-base) var(--ease-out);
 }
 
-/* 说明：(白点匀速下落、保持不透明，大小明显不同，只在轨道内)。 */
+/* user:“不用做消散了，但是白点大小不一，大一点”+(白点匀速下落、保持不透明，大小明显不同，只在轨道内)。 */
 .sunday-thinking-slider__max-dots {
   position: absolute;
   inset: 0;
@@ -428,6 +431,7 @@ watch(
   width: 2px;
   height: 2px;
   border-radius: 50%;
+  corner-shape: round;
   background: #fff;
   opacity: 0.68;
   animation: max-dot-fall 3s linear infinite;
@@ -491,7 +495,7 @@ watch(
   }
 }
 
-/* 说明：(轨道内均匀排布白灰节点，点击可直接选级)。 */
+/* user:“刻度点应该在条内用白灰点表示”+(轨道内均匀排布白灰节点，点击可直接选级)。 */
 .sunday-thinking-slider__ticks {
   position: absolute;
   inset: 0;
@@ -529,6 +533,7 @@ watch(
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: #fbf7f0;
   box-shadow: 0 0 0 1px color-mix(in srgb, #000 16%, transparent);
   opacity: 0.82;
@@ -543,7 +548,7 @@ watch(
   transform: scale(1.2);
 }
 
-/* 说明：(托块不跟随主题和等级换色，固定暖白球体加中灰描边)。 */
+/* user:“托块始终使用白底灰边”+(托块不跟随主题和等级换色，固定暖白球体加中灰描边)。 */
 .sunday-thinking-slider__thumb {
   position: absolute;
   top: 0;
@@ -554,6 +559,7 @@ watch(
   margin-left: -16px;
   border: 3px solid #9aa0a8;
   border-radius: 50%;
+  corner-shape: round;
   background: #fbf7f0;
   box-shadow: 0 1px 4px color-mix(in srgb, #000 26%, transparent);
   pointer-events: none;

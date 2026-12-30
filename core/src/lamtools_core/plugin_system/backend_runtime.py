@@ -1,4 +1,4 @@
-"""说明：(宿主唯一持有实例、状态、调用租约和代码代际)。"""
+"""user:“该重建就重建”+(宿主唯一持有实例、状态、调用租约和代码代际)。"""
 from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
@@ -54,7 +54,13 @@ class PluginSupervisor:
         if safe_mode() or plugin in self.transitioning or plugin in self.recoveries:
             return False
         manifest = self.host.get(str(plugin))
-        if manifest is None:
+        return manifest is not None and self.is_manifest_enabled(manifest)
+
+    def is_manifest_enabled(self, manifest):
+        # Only the filesystem discovery is reused, not authorization. These
+        # guards and resources are checked against the live supervisor now.
+        plugin = manifest.name
+        if safe_mode() or plugin in self.transitioning or plugin in self.recoveries:
             return False
         try:
             return plugin_backend_available(manifest, self.handles)
@@ -64,7 +70,7 @@ class PluginSupervisor:
     def status(self, plugin):
         manifest = self.host.get(plugin)
         handle = self.get(plugin) or self._stopped.get(plugin)
-        # 说明：(恢复失败沿用界面已有的失败/重试契约，同时明确恢复原因)。
+        # user:“该修修 如果是架构问题就重构”+(恢复失败沿用界面已有的失败/重试契约，同时明确恢复原因)。
         recovery_error = {"code": "PLUGIN_RECOVERY_REQUIRED", "message": f"恢复未完成，请重试：{self.recovery_errors.get(plugin, '')}"} if plugin in self.recoveries else None
         return {
             "state": "safe_mode" if safe_mode() else "failed" if plugin in self.recoveries else "transitioning" if plugin in self.transitioning else
@@ -79,7 +85,7 @@ class PluginSupervisor:
 
     @asynccontextmanager
     async def mutation(self, plugin):
-        # 说明：(所有变更先关闭调用入口并串行执行，待恢复事务优先于后续变更)。
+        # user:“该修修 如果是架构问题就重构”+(所有变更先关闭调用入口并串行执行，待恢复事务优先于后续变更)。
         async with self.mutation_lock:
             self.transitioning.add(plugin)
             try:
@@ -138,7 +144,7 @@ class PluginSupervisor:
             if safe_mode() or manifest is None or not manifest.enabled:
                 return False
             handle = self.get(name) or self._stopped.pop(name, None)
-            # 说明：(修复加载失败后保留上次诊断供排查)。
+            # user:“该重建就重建”+(修复加载失败后保留上次诊断供排查)。
             last_error = handle.last_error if handle is not None else None
             if handle is not None and handle.value is None:
                 self.forget(name)

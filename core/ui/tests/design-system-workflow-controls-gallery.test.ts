@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(工作流工具栏可演示运行、未保存与冲突状态)。
+// user:“直接渲染项目真实组件…参数调整、变体对比”+(工作流工具栏可演示运行、未保存与冲突状态)。
 describe('workflow controls gallery', () => {
   it('exercises real controls and configurable running/conflict states locally', async () => {
     const wrapper = mount(Gallery)

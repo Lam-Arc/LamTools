@@ -4,7 +4,7 @@ import AdvancedView from '../../src/lamtools_core/plugins/bundled/network-explor
 import NetworkSettings from '../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkSettings.vue'
 import UiSelect from '../src/components/UiSelect.vue'
 
-// 说明：(取消或失败的设置不应显示为成功，可再次尝试)。
+// user:“确保视觉、功能和交互不退化”+(取消或失败的设置不应显示为成功，可再次尝试)。
 it('keeps the old sampling interval until saving succeeds', async () => {
   const run = vi.fn().mockResolvedValueOnce({ cancelled: true }).mockResolvedValueOnce({})
   const wrapper = mount(AdvancedView, { props: { session: { state: { settings: { sample_seconds: 5 }, revision: 1 }, run } } })

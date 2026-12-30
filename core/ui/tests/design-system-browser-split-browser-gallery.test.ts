@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(浏览器导航和外部打开仅作用于展厅内存)。
+// user:“直接渲染项目真实组件…交互测试”+(浏览器导航和外部打开仅作用于展厅内存)。
 describe('split browser gallery', () => {
-  // 说明：(校验全屏宿主占满真实视口，退出后回到已打开的网页)。
+  // user:“而且无法进入全屏，不知道为什么？点一下就跳转然后刷新”+(校验全屏宿主占满真实视口，退出后回到已打开的网页)。
   it('shows the player fullscreen preview and restores the browser gallery on Escape', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })
     await server.listen()

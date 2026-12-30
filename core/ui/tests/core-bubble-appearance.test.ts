@@ -27,7 +27,7 @@ beforeEach(() => {
 })
 
 /**
- * 说明：(气泡外观卡片挂在界面分区，读写仍走 core.assistantDisplay)
+ * user:“放进 界面/主题”+(气泡外观卡片挂在界面分区，读写仍走 core.assistantDisplay)
  */
 describe('CoreBubbleAppearance', () => {
   it('renders shape, glass and both fill colors', async () => {

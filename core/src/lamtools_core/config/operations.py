@@ -12,6 +12,9 @@ working unchanged:
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+import logging
+
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -26,10 +29,13 @@ from lamtools_core.context_compaction_budget import (
 )
 
 from lamtools_core.mem.settings import MEMORY_NAMESPACE, update_memory_settings
+from lamtools_core.local_models.binding import (
+    MANAGED_PROVIDER_ID, is_local, local_key, managed_endpoint, managed_identity, managed_provider_order, managed_model_capability,
+)
 
 from .automation import ASK_AUTO_CONTINUE_NAMESPACE, merge_ask_auto_continue
 from .imagegen_store import IMAGEGEN_NAMESPACE, load_imagegen_config, save_imagegen_config
-from .model_store import ModelConfig, ModelStore, make_model_record_id, normalize_pricing
+from .model_store import ModelConfig, ModelStore, make_model_record_id, normalize_pricing, retain_managed_catalog_preference
 from .model_group_store import ModelGroupRevisionConflict, ModelGroupStore
 from .network import NETWORK_NAMESPACE, merge_network
 from .provider_store import (
@@ -38,10 +44,13 @@ from .provider_store import (
     ProviderConfig,
     ProviderStore,
     mask_api_key,
+    resolve_provider_identity,
     slugify,
     validate_api_key_text,
 )
 from .settings_store import get_setting, set_setting
+from .realtime_preferences import REALTIME_NAMESPACE, validated_constraints
+from .custom_system_prompt import CUSTOM_SYSTEM_PROMPT_NAMESPACE, custom_system_prompt_preference
 
 KEEP_AWAKE_NAMESPACE = "core.keepAwake"
 MEMORY_RESUME_NAMESPACE = "core.memoryResume"
@@ -51,6 +60,8 @@ def build_config_operation_catalog(
     *,
     work_root: str | Path | None = None,
     data_dir: str | Path | None = None,
+    set_work_display: Callable[[bool], None] | None = None,
+    publish_preference_change: Callable[[str], Awaitable[None]] | None = None,
 ) -> OperationCatalog:
     """Build an OperationCatalog of jsonc-backed config RPCs.
 
@@ -79,6 +90,9 @@ def build_config_operation_catalog(
             "base_url": provider.base_url,
             "api_key": mask_api_key(provider.api_key),
             "has_api_key": bool(provider.api_key),
+            # (让首次引导能区分本机免填和普通供应商缺密钥。)
+            **({"key_optional": True} if is_local(provider.base_url, provider.extra) else {}),
+            **({"catalog_provider_id": MANAGED_PROVIDER_ID} if managed_identity(provider.base_url, provider.extra) else {}),
             "is_default": provider.is_default,
             "extra": provider.to_extra(),
         }
@@ -118,16 +132,21 @@ def build_config_operation_catalog(
 
     async def providers_status(request: OperationRequest) -> OperationResult:
         """Return the last known connection state of every provider."""
-        from .provider_probe import load_cached_status
+        from .provider_probe import load_cached_status, matching_status
 
         cached = load_cached_status()
         records: dict[str, Any] = {}
         for provider in _providers().list_sync(work_root=root):
             record = cached["providers"].get(provider.id) if isinstance(cached.get("providers"), dict) else None
-            if not isinstance(record, dict):
-                record = {}
-            state = str(record.get("state") or ("missing_key" if not provider.api_key else "unknown"))
-            if not provider.api_key:
+            record = matching_status(provider, record)
+            state = str(record.get("state") or "unknown")
+            if managed_identity(provider.base_url, provider.extra):
+                try:
+                    managed_endpoint(provider.base_url, provider.extra)
+                    state, record = "ok", {"detail": "本地模型已启动", "model_count": 1}
+                except ValueError as exc:
+                    state, record = "unreachable", {"detail": str(exc)}
+            elif not is_local(provider.base_url, provider.extra) and not provider.api_key:
                 # A cached "ok" from before the key was removed is not a fact
                 # about the provider any more.
                 state = "missing_key"
@@ -150,11 +169,15 @@ def build_config_operation_catalog(
 
         raw_ids = request.payload.get("provider_ids")
         wanted = {str(item) for item in raw_ids} if isinstance(raw_ids, list) else None
+        store = _providers()
         providers = [
-            provider for provider in _providers().list_sync(work_root=root)
+            provider for provider in store.list_sync(work_root=root)
             if wanted is None or provider.id in wanted
         ]
-        result = await probe_providers(providers, force=bool(request.payload.get("force")))
+        result = await probe_providers(
+            providers, force=bool(request.payload.get("force")),
+            refresh_providers=lambda: store.list_sync(work_root=root),
+        )
         return OperationResult(name=request.name, payload=result)
 
     async def models_usage(request: OperationRequest) -> OperationResult:
@@ -169,18 +192,30 @@ def build_config_operation_catalog(
         model_map = {model.id: model for model in _models().list_sync(work_root=root)}
         provider_list = _providers().list_sync(work_root=root)
         provider_map = {provider.id: provider for provider in provider_list}
-        provider_by_name = {provider.name: provider for provider in provider_list}
+        provider_by_name: dict[str, ProviderConfig | None] = {}
+        for provider in provider_list:
+            name = provider.name.casefold()
+            provider_by_name[name] = None if name in provider_by_name else provider
 
-        def provider_key(bucket: dict[str, Any]) -> str:
+        def provider_key(bucket: dict[str, Any]) -> tuple[str, str]:
             if bucket.get("provider_id"):
-                return str(bucket["provider_id"])
-            by_name = provider_by_name.get(str(bucket.get("provider_name") or ""))
+                return ("id", str(bucket["provider_id"]))
+            name = str(bucket.get("provider_name") or "").casefold()
+            by_name = provider_by_name.get(name)
             if by_name is not None:
-                return by_name.id
-            return str(bucket.get("provider_name") or "unknown")
+                return ("id", by_name.id)
+            return ("name", name)
 
         def cost_of(model: ModelConfig | None, bucket: dict[str, Any]) -> float | None:
-            pricing = dict(getattr(model, "pricing", {}) or {}) if model is not None else {}
+            if model is None:
+                return None
+            key = provider_key(bucket)
+            provider = resolve_provider_identity(provider_map, model.provider_id, model.provider)
+            bound_id = model.provider_id or (provider.id if provider else "")
+            # Current prices cannot be attributed to a different historic provider.
+            if not bound_id or key != ("id", bound_id):
+                return None
+            pricing = dict(model.pricing or {})
             if not pricing or str(pricing.get("currency") or "USD").upper() != "USD":
                 return None
             in_price = float(pricing.get("input_per_1m") or 0)
@@ -196,26 +231,38 @@ def build_config_operation_catalog(
                 total += cached / 1_000_000 * float(cache_price)
             return round(total, 6)
 
-        by_model: list[dict[str, Any]] = []
-        provider_acc: dict[str, dict[str, Any]] = {}
+        model_cost: dict[str, float] = {}
+        provider_acc: dict[tuple[str, str], dict[str, Any]] = {}
         total_cost = 0.0
         unpriced_tokens = 0
-        for bucket in summary.get("by_model", []):
-            cost = cost_of(model_map.get(str(bucket.get("model_record_id") or "")), bucket)
-            entry = {**bucket, "cost": cost, "priced": cost is not None}
-            by_model.append(entry)
+        def provider_bucket(key: tuple[str, str], name: str) -> dict[str, Any]:
+            provider = provider_map.get(key[1]) if key[0] == "id" else None
+            return provider_acc.setdefault(key, {
+                "provider_id": key[1] if key[0] == "id" else "",
+                "provider_name": provider.name if provider else name,
+                "calls": 0, "input_tokens": 0, "output_tokens": 0,
+                "cached_tokens": 0, "tokens": 0, "cost": 0.0,
+                "priced_tokens": 0, "unpriced_tokens": 0,
+            })
+
+        def budget_of(provider: ProviderConfig | None) -> float | None:
+            raw = provider.to_extra().get("monthly_budget_usd") if provider else None
+            try:
+                budget = float(raw)
+                return budget if 0 < budget < float("inf") else None
+            except (TypeError, ValueError):
+                return None
+
+        for entry in summary.get("by_model_provider", []):
+            record_id = str(entry.get("model_record_id") or "")
+            cost = cost_of(model_map.get(record_id), entry)
             if cost is None:
                 unpriced_tokens += int(entry.get("tokens") or 0)
             else:
                 total_cost += cost
+                model_cost[record_id] = round(model_cost.get(record_id, 0.0) + cost, 6)
             key = provider_key(entry)
-            acc = provider_acc.setdefault(key, {
-                "provider_id": entry.get("provider_id") or "",
-                "provider_name": entry.get("provider_name") or "",
-                "calls": 0, "input_tokens": 0, "output_tokens": 0,
-                "cached_tokens": 0, "tokens": 0, "cost": 0.0, "priced_tokens": 0,
-                "unpriced_tokens": 0,
-            })
+            acc = provider_bucket(key, str(entry.get("provider_name") or ""))
             for field in ("calls", "input_tokens", "output_tokens", "cached_tokens", "tokens"):
                 acc[field] += int(entry.get(field) or 0)
             if cost is None:
@@ -224,28 +271,29 @@ def build_config_operation_catalog(
                 acc["cost"] = round(float(acc["cost"]) + cost, 6)
                 acc["priced_tokens"] += int(entry.get("tokens") or 0)
 
-        month_cost: dict[str, float] = {}
-        month_tokens: dict[str, int] = {}
+        by_model = []
+        for bucket in summary.get("by_model", []):
+            cost = model_cost.get(str(bucket.get("model_record_id") or ""))
+            by_model.append({**bucket, "cost": cost, "priced": cost is not None})
+
+        month_cost: dict[tuple[str, str], float] = {}
+        month_tokens: dict[tuple[str, str], int] = {}
         for bucket in summary.get("month_by_model", []):
             key = provider_key(bucket)
+            provider_bucket(key, str(bucket.get("provider_name") or ""))
             month_tokens[key] = month_tokens.get(key, 0) + int(bucket.get("tokens") or 0)
             cost = cost_of(model_map.get(str(bucket.get("model_record_id") or "")), bucket)
             if cost is not None:
                 month_cost[key] = round(month_cost.get(key, 0.0) + cost, 6)
 
+        # The selected range controls usage totals, not calendar-month budgets.
+        for provider in provider_list:
+            if budget_of(provider) is not None:
+                provider_bucket(("id", provider.id), provider.name)
         by_provider: list[dict[str, Any]] = []
         for key, acc in provider_acc.items():
-            provider = provider_map.get(str(acc.get("provider_id") or "")) or provider_by_name.get(str(acc.get("provider_name") or ""))
-            extra = dict(provider.to_extra()) if provider is not None else {}
-            raw_budget = extra.get("monthly_budget_usd")
-            budget: float | None = None
-            try:
-                if raw_budget not in (None, ""):
-                    parsed = float(raw_budget)
-                    budget = parsed if parsed > 0 else None
-            except (TypeError, ValueError):
-                budget = None
-            acc["budget_usd"] = budget
+            provider = provider_map.get(key[1]) if key[0] == "id" else None
+            acc["budget_usd"] = budget_of(provider)
             acc["month_cost"] = month_cost.get(key, 0.0)
             acc["month_tokens"] = month_tokens.get(key, 0)
             by_provider.append(acc)
@@ -271,7 +319,23 @@ def build_config_operation_catalog(
 
     async def provider_create(request: OperationRequest) -> OperationResult:
         params = request.payload
-        missing = [key for key in ("name", "base_url", "api_key") if not str(params.get(key) or "")]
+        # (只为明确标记的本机地址免填密钥；托管模型必须与当前进程和模型 ID 同时匹配。)
+        local = _dict_value(params, "extra")
+        required = ("name", "base_url", "api_key")
+        if local.get("local_runtime"):
+            if (params.get("api_key") or params.get("api_type") != "openai-compatible"
+                    or any(source.get("adapter_profile_id") not in ("openai-compatible", None, "")
+                           or source.get("adapter_profile_override") for source in (params, local))):
+                return _error(request, "本地模型请使用无密钥的兼容接口；有密钥的服务请通过「供应商」添加。")
+            try:
+                rows = params.get("models")
+                if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict) or not rows[0].get("model_id"):
+                    return _error(request, "请选择一个已加载的本机模型。")
+                local_key(str(params.get("base_url") or ""), local, str(rows[0]["model_id"]))
+                required = ("name", "base_url")
+            except ValueError as exc:
+                return _error(request, str(exc))
+        missing = [key for key in required if not str(params.get(key) or "")]
         if missing:
             return _error(request, "name, base_url and api_key are required")
         name = str(params.get("name") or "").strip()
@@ -280,7 +344,7 @@ def build_config_operation_catalog(
         except ApiKeyValidationError as exc:
             return _error(request, str(exc))
         provider_id = str(params.get("id") or params.get("preset_id") or "").strip() or slugify(name)
-        # 说明：(首屏保存先检查连接，同一次请求重试复用已写入的供应商和模型。)
+        # user:“该修就修”+(首屏保存先检查连接，同一次请求重试复用已写入的供应商和模型。)
         onboarding_id = params.get("onboarding_request_id")
         base_url = str(params.get("base_url") or "").strip()
         if onboarding_id is not None:
@@ -295,9 +359,20 @@ def build_config_operation_catalog(
         # Ensure a unique provider id when the slug/preset id is already taken.
         store = _providers()
         existing = store.list_sync(work_root=root)
+        identity = managed_identity(base_url, local)
+        managed_providers = sorted(
+            (p for p in existing if identity is not None
+             and managed_identity(p.base_url, p.extra) == identity),
+            key=lambda p: managed_provider_order(p.id),
+        )
+        managed_saved = next(
+            (p for p in managed_providers if not _is_project_source(p.source_path, root)), None,
+        )
+        if identity and managed_saved is None:
+            provider_id = slugify(f"sunday-local-{identity[0]}-{identity[1]}")
         taken = {p.id for p in existing}
         candidate, suffix = provider_id, 2
-        while onboarding_id is None and candidate in taken:
+        while (identity is not None or onboarding_id is None) and candidate in taken:
             candidate = f"{provider_id}-{suffix}"
             suffix += 1
         provider_extra = params.get("extra") if isinstance(params.get("extra"), dict) else {}
@@ -336,7 +411,7 @@ def build_config_operation_catalog(
             ),
             extra=dict(provider_extra),
         )
-        if onboarding_id is not None:
+        if onboarding_id is not None and identity is None:
             from .provider_probe import probe_provider
 
             saved_provider = store.get_sync(provider.id, work_root=root)
@@ -354,6 +429,10 @@ def build_config_operation_catalog(
                 provider = saved_provider
             else:
                 store.write(provider, scope="global", work_root=root)
+        elif managed_saved is not None:
+            provider = replace(managed_saved, base_url=base_url)
+            if managed_saved.base_url != base_url:
+                store.write(provider, scope="global", work_root=root)
         else:
             store.write(provider, scope="global", work_root=root)
         # Nested models[] (UI preset creations) become per-model jsonc files.
@@ -369,24 +448,40 @@ def build_config_operation_catalog(
         seed_candidate = ""
         if isinstance(models_raw, list):
             model_store = _models()
-            onboarding_models = {
-                model.model_id: model for model in model_store.list_sync(work_root=root)
-                if model.provider_id == provider.id
-            } if onboarding_id is not None else {}
+            reusable = {}
+            if identity is not None or onboarding_id is not None:
+                matching_ids = {p.id for p in managed_providers} | {provider.id}
+                for saved in sorted(model_store.list_sync(work_root=root), key=lambda m: (
+                    managed_provider_order(m.provider_id), managed_provider_order(m.id),
+                )):
+                    if saved.provider_id in matching_ids:
+                        reusable.setdefault(saved.model_id, saved)
             for raw in models_raw:
                 if not isinstance(raw, dict) or not str(raw.get("model_id") or ""):
                     continue
+                if identity is not None:
+                    raw = {**raw, "provider_id": provider.id, "provider_name": provider.name}
                 model = _model_config_from_payload(raw, fallback_provider=provider)
-                saved_model = onboarding_models.get(model.model_id)
+                saved_model = reusable.get(model.model_id)
+                confirmed = managed_model_capability(base_url, local, model.model_id) if identity is not None else None
+                if confirmed is not None:
+                    model.capability = confirmed
+                if (identity is not None and saved_model and
+                        (confirmed is not None or model.resolved_capability == "multimodal") and
+                        saved_model.resolved_capability != model.resolved_capability):
+                    original = saved_model
+                    scope = "project" if _is_project_source(original.source_path, root) else "global"
+                    saved_model = replace(original, capability=model.resolved_capability)
+                    model_store.write(saved_model, scope=scope, work_root=root, original=original)
                 model.id = saved_model.id if saved_model else _unique_model_record_id(model, model_store, root)
-                # 说明：(只给空场景播种，重试时以用户已保存的启停为准。)
+                # user:“优选一些模型启用，其他默认不启用”+(只给空场景播种，重试时以用户已保存的启停为准。)
                 if model.is_default and (saved_model or model).enabled and not seed_candidate:
                     seed_candidate = model.id
                 model.is_default = False  # never a global default anymore
                 if saved_model is None:
                     model_store.write(model, scope="global", work_root=root)
-                    if onboarding_id is not None:
-                        onboarding_models[model.model_id] = model
+                    if identity is not None or onboarding_id is not None:
+                        reusable[model.model_id] = model
                 created_models.append(saved_model or model)
         if seed_candidate:
             # First-run seed for scenes that have nothing remembered yet (the
@@ -414,6 +509,12 @@ def build_config_operation_catalog(
             return _error(request, f"provider not found: {provider_id}")
         try:
             update = _provider_update_fields(provider, params)
+            if provider.extra.get("local_runtime") or update.extra.get("local_runtime"):
+                if (not is_local(update.base_url, update.extra) or update.base_url != provider.base_url
+                        or update.extra.get("local_runtime") != provider.extra.get("local_runtime")
+                        or update.extra.get("local_ref") != provider.extra.get("local_ref")
+                        or update.api_key or update.api_type != "openai-compatible"):
+                    return _error(request, "请在「本地模型」中管理本机连接。")
         except ApiKeyValidationError as exc:
             return _error(request, str(exc))
         scope = _scope(params, root)
@@ -477,7 +578,7 @@ def build_config_operation_catalog(
         return OperationResult(name=request.name, payload={"models": models})
 
     async def background_model(request: OperationRequest) -> OperationResult:
-        # 说明：
+        # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+
         # (设置页可保存后台模型，也可清空选择以始终跟随聊天模型。)
         from .model_selection import (
             ModelResolutionError,
@@ -530,6 +631,7 @@ def build_config_operation_catalog(
             payload.setdefault("provider_id", model.provider_id)
             updated = _model_config_from_payload(payload, fallback_provider=_fallback_provider(model))
             updated.id = model.id
+            retain_managed_catalog_preference(updated, model, params.get("enabled"), root)
             selected = params.get("is_default")
             model_store.write_managed(
                 updated, scope=scope, work_root=root, original=model,
@@ -733,6 +835,20 @@ def build_config_operation_catalog(
             "has_api_key": bool(value.get("api_key")),
         }
 
+    async def custom_system_prompt_get(request: OperationRequest) -> OperationResult:
+        return OperationResult(name=request.name, payload=custom_system_prompt_preference())
+
+    async def custom_system_prompt_set(request: OperationRequest) -> OperationResult:
+        enabled, text = request.payload.get("enabled"), request.payload.get("text")
+        if not isinstance(enabled, bool) or not isinstance(text, str):
+            return _error(request, "需要布尔值 enabled 和提示词文本 text")
+        preference = {"enabled": enabled, "text": text}
+        try:
+            set_setting(CUSTOM_SYSTEM_PROMPT_NAMESPACE, preference)
+        except OSError:
+            return _error(request, "无法保存自定义系统提示词，请检查本机设置目录是否可写")
+        return OperationResult(name=request.name, payload=preference)
+
     async def settings_get(request: OperationRequest) -> OperationResult:
         namespace = str(request.payload.get("namespace") or "").strip()
         if not namespace:
@@ -784,6 +900,16 @@ def build_config_operation_catalog(
             if merged is None:
                 return _error(request, "invalid core.contextCompaction value")
             set_setting(namespace, merged)
+        elif namespace == REALTIME_NAMESPACE:
+            if not value or value.keys() - {"constraints", "subtitle_backdrop"}:
+                return _error(request, "无法识别的实时模式设置")
+            if "constraints" in value and validated_constraints(value["constraints"]) is None:
+                return _error(request, "实时模式全局约束必须是不超过 2000 字的纯文本。")
+            if "subtitle_backdrop" in value and not isinstance(value["subtitle_backdrop"], bool):
+                return _error(request, "字幕暗底设置必须是布尔值")
+            current = get_setting(namespace)
+            merged = {**(current if isinstance(current, dict) else {}), **value}
+            set_setting(namespace, merged)
         elif namespace == NETWORK_NAMESPACE:
             # Routing settings decide where model / MCP / command egress goes,
             # so the value is validated here rather than blindly merged; the
@@ -802,14 +928,18 @@ def build_config_operation_catalog(
                 return _error(request, str(exc))
             set_setting(namespace, merged)
         elif namespace == KEEP_AWAKE_NAMESPACE:
-            from lamtools_core.runtime.power import apply_keep_awake, merge_keep_awake
+            from lamtools_core.runtime.power import DISPLAY_WHILE_WORKING, apply_keep_awake, merge_keep_awake
 
             merged = merge_keep_awake(get_setting(namespace), dict(value))
             if merged is None:
-                return _error(request, "core.keepAwake.enabled 必须是布尔值")
+                return _error(request, "防熄屏和保持电脑运行选项必须是布尔值")
             set_setting(namespace, merged)
-            # Take effect immediately; the next app start re-applies it.
-            apply_keep_awake(bool(merged["enabled"]))
+            # These requests are independent: changing the display preference
+            # cannot change the previous system-sleep setting.
+            if "enabled" in value:
+                apply_keep_awake(bool(merged["enabled"]))
+            if set_work_display is not None and DISPLAY_WHILE_WORKING in value:
+                set_work_display(merged[DISPLAY_WHILE_WORKING])
         elif namespace == ASK_AUTO_CONTINUE_NAMESPACE:
             merged = merge_ask_auto_continue(get_setting(namespace), dict(value))
             if merged is None:
@@ -834,6 +964,14 @@ def build_config_operation_catalog(
             current = get_setting(namespace)
             merged = {**(current if isinstance(current, dict) else {}), **dict(value)}
             set_setting(namespace, merged)
+        if publish_preference_change is not None:
+            from lamtools_core.app.sunday_preference_api import FIELDS
+            if namespace in FIELDS and value.keys() & FIELDS[namespace].keys():
+                try:
+                    # Invalidation only: receivers read via their existing authorized RPC.
+                    await publish_preference_change(namespace)
+                except Exception:
+                    logging.getLogger(__name__).warning("Preference notification failed", exc_info=True)
         return OperationResult(name=request.name, payload={"namespace": namespace, "value": merged})
 
     async def import_environment_operation(request: OperationRequest) -> OperationResult:
@@ -1001,6 +1139,8 @@ def build_config_operation_catalog(
         "config.model_group.members.set": model_group_members_set,
         "config.model_groups.reorder": model_groups_reorder,
         "config.import_env": import_environment_operation,
+        "config.custom_system_prompt.get": custom_system_prompt_get,
+        "config.custom_system_prompt.set": custom_system_prompt_set,
         "settings.get": settings_get,
         "settings.update": settings_update,
     }.items():
@@ -1138,7 +1278,7 @@ def _model_config_from_payload(params: dict[str, Any], *, fallback_provider: Pro
         provider_name = fallback_provider.name
     thinking = params.get("thinking")
     thinking_supported = bool(thinking.get("supported", params.get("thinking_supported") or False)) if isinstance(thinking, dict) else bool(params.get("thinking_supported") or False)
-    # 说明：(0 是合法值，不能被 `or 10000` 吞掉。)
+    # user:“推理预算填 0 要真的关掉预算”+(0 是合法值，不能被 `or 10000` 吞掉。)
     raw_budget = thinking.get("budget") if isinstance(thinking, dict) else None
     if raw_budget is None:
         raw_budget = params.get("thinking_budget")
@@ -1151,7 +1291,7 @@ def _model_config_from_payload(params: dict[str, Any], *, fallback_provider: Pro
         provider_id=provider_id,
         context_window=int(params.get("context_window") or 0),
         max_output_tokens=int(params.get("max_output_tokens") or 4096),
-        # 说明：(0 是合法温度，默认值只在缺省时生效。)
+        # user:“温度填 0 要能保存”+(0 是合法温度，默认值只在缺省时生效。)
         temperature=(
             0.2 if params.get("temperature") in (None, "") else float(params.get("temperature"))
         ),
@@ -1211,7 +1351,7 @@ def _provider_update_fields(provider: ProviderConfig, params: dict[str, Any]) ->
 def _fallback_provider(model: ModelConfig) -> ProviderConfig | None:
     if not (model.provider or model.provider_id):
         return None
-    return ProviderStore().get_sync(model.provider_id or model.provider)
+    return ProviderStore().resolve_model_provider(model.provider_id, model.provider)
 
 
 def _scope(params: dict[str, Any], work_root: str | None) -> str:

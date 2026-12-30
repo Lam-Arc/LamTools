@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('read-excel-file/universal', () => ({ default: async () => [{ sheet: '第一张', data: [['甲']] }, { sheet: '第二张', data: [['乙']] }] }))
 import CoreSplitPreview from '../src/components/CoreSplitPreview.vue'
 
-// 说明：(分屏工作表标签键盘切换实际表格)。
+// user:“确保视觉、功能和交互不退化”+(分屏工作表标签键盘切换实际表格)。
 describe('spreadsheet preview tabs', () => {
   it('switches sheets with keyboard and preserves visible data', async () => {
     const wrapper = mount(CoreSplitPreview, { attachTo: document.body, props: {

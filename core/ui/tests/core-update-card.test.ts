@@ -62,7 +62,7 @@ describe('CoreUpdateCard', () => {
 
     await wrapper.get('[data-update-dismiss]').trigger('click')
 
-    // 说明：(X 只收卡片，传输继续；重新点更新图标回来接同一条进度)。
+    // user:“更新时可以后台下载”+(X 只收卡片，传输继续；重新点更新图标回来接同一条进度)。
     expect(wrapper.emitted('cancel')).toBeUndefined()
     expect(wrapper.emitted('closed')).toHaveLength(1)
   })

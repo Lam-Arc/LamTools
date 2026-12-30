@@ -3,18 +3,18 @@ import { describe, expect, it } from 'vitest'
 import { artifactSourcePath } from '../src/helpers/artifactSource'
 
 /**
- * 说明：(任何还带着路径的条目都必须解析出一个可读地址；
+ * user:“多媒体图片全部加载失败”+(任何还带着路径的条目都必须解析出一个可读地址；
  * 以前只有 attachment:// 与「有项目 id 的相对路径」两种形态能取到字节，其余全变成空串。)
  */
 describe('artifactSourcePath', () => {
-  const workRoot = 'D:\\Example'
+  const workRoot = 'E:\\LamTools'
 
   it('routes an attachment reference to the attachment download endpoint', () => {
     expect(artifactSourcePath({ uri: 'attachment://abc123' }))
       .toBe('/attachments/abc123/download')
   })
 
-  // 说明：(真实落盘路径，
+  // user:“E:/setuptest/constant/.lam/artifact/attachments/<64hex>/image.png”+(真实落盘路径，
   // 那串 64 位是内容 sha256 而不是附件 id，所以不能改写成 /attachments/<sha>/download，)
   // (否则接口只会返回 404；这类绝对路径交给文件引用通道按原路径读。)
   it('reads an attachment-store absolute path through the reference channel', () => {

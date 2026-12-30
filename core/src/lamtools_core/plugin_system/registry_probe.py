@@ -1,4 +1,4 @@
-"""说明：(固定公开npm ping地址，按调用触发并在插件停用时清理请求)。"""
+"""user:“宿主能力补齐和接口完善与文档更新”+(固定公开npm ping地址，按调用触发并在插件停用时清理请求)。"""
 from __future__ import annotations
 
 import asyncio
@@ -79,7 +79,7 @@ class PluginRegistryProbeAPI:
                     for endpoint, registry in _ENDPOINTS]
         winner = None
         try:
-            # 说明：(赢家结束后停止并等待另一条真实HTTPS请求清理)。
+            # user:“逐项核对固定上游源码及手册，建立真实请求、错误、作用域、取消/流和清理验收”+(赢家结束后停止并等待另一条真实HTTPS请求清理)。
             async with asyncio.timeout(self._timeout_ms / 1000):
                 pending = set(requests)
                 while pending:

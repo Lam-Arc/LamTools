@@ -7,7 +7,7 @@ import { openInLightbox, resetPreviewLightbox, usePreviewLightbox } from '../src
 import { filePreviewTarget } from '../src/preview/target'
 import type { LamToolsTransport } from '../src/transport'
 
-// 说明：
+// user:“提供复制/外部打开键…『引用』，直接将已标注/未标注则为原图直接加入输入框”+
 // (灯箱只负责取出这张图：未标注取原始字节，标注后请求查看器合成 PNG；
 //  「引用」把文件交给宿主提供的通道并关闭灯箱。截图/标注的像素效果由展厅交互测试负责。)
 vi.mock('../src/preview/imageClipboard', () => ({ copyImageBlob: vi.fn(async () => undefined) }))
@@ -98,7 +98,7 @@ describe('lightbox image presentation', () => {
     click('[data-preview-reference]')
     await flushPromises()
     expect(attach).toHaveBeenCalledTimes(1)
-    // 说明：
+    // user:“现在本身就是存路径，可以直接把路径上传上去，走路径那条链路”+
     // (未标注的原图只交绝对路径，输入框按路径登记，不读字节也不复制文件)。
     const items = attach.mock.calls[0][0] as unknown as { path: string; name: string }[]
     expect(items).toEqual([{ path: 'E:/p/a.png', name: 'a.png' }])

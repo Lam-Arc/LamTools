@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// 说明：(真实事故：LamToolsApp.vue 的 firstRunState 计算属性在 setup 期就会求值，
+// user:“dev 界面一直卡在加载中”+(真实事故：LamToolsApp.vue 的 firstRunState 计算属性在 setup 期就会求值，
 // 它引用了后面才 `const coreSessions = computed(...)` 声明的变量，触发 TDZ
 // 「Cannot access 'coreSessions' before initialization」→ setup 抛错 → 应用从未挂载 →
 // completeStartupSplash() 永不执行 → 启动画面永远转圈)。
@@ -101,7 +101,7 @@ describe('startup setup-scope ordering', () => {
   })
 })
 
-// 说明：(任何启动异常都要给出可读原因，而不是无限转圈)。
+// user:“启动期异常容错不足”+(任何启动异常都要给出可读原因，而不是无限转圈)。
 describe('startup failure surface', () => {
   it('explains what failed and where to look', async () => {
     const { formatStartupFailure } = await import('../src/motion/startupSplash')

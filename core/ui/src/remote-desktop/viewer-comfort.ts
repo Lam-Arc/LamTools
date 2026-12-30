@@ -1,4 +1,4 @@
-// 说明：(指针预测只影响本地显示，键盘占用只计算窗口里真正被遮住的部分)。
+// (指针预测只影响本地显示，键盘占用只计算窗口里真正被遮住的部分)。
 export function predictPointer(position: number, delta: number, elapsed: number) {
   return elapsed > 0 && elapsed <= 40 && Math.abs(delta) >= 2
     ? position + Math.max(-8, Math.min(8, delta * Math.min(1, 6 / elapsed))) : position
@@ -20,7 +20,7 @@ type Preferences = {
   adaptive: boolean
   rate?: FrameRate
 }
-// 说明：(按电脑保存显示和手势偏好，只读写明确允许的设置，权限和输入内容不参与)。
+// (按电脑保存显示和手势偏好，只读写明确允许的设置，权限和输入内容不参与)。
 const key = (peer: string) => 'sunday.remote.viewer.v1.' + peer
 export function loadViewerPreferences(peer?: string): Preferences {
   let p: Partial<Preferences> = {}
@@ -36,7 +36,7 @@ export function saveViewerPreferences(peer: string | undefined, prefs: Preferenc
   try { if (peer) localStorage.setItem(key(peer), JSON.stringify(prefs)) } catch { /* optional */ }
 }
 
-// 说明：(低帧率也可能只是静止桌面，仅用持续的延迟或丢包判断网络，恢复比降档更保守)。
+// (低帧率也可能只是静止桌面，仅用持续的延迟或丢包判断网络，恢复比降档更保守)。
 export class LinkQuality {
   private last = -Infinity
   private slow = 0

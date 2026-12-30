@@ -1,4 +1,4 @@
-// 说明：(所有面板共享轮询和后台快照，最后一个面板关闭后停止 UI 轮询)。
+// user:“实现这个插件，也正好实验我们的新插件架构”+(所有面板共享轮询和后台快照，最后一个面板关闭后停止 UI 轮询)。
 export function createNetworkStore() {
   const listeners = new Set();
   let state = null, error = '', timer, inflight = false, generation = 0;

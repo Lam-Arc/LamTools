@@ -2,6 +2,7 @@ import { effectScope, nextTick } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { createWorkbench } from '../src/workbench/createWorkbench'
 import type { CoreAppEvent, CoreAppSnapshot } from '../src/appServer/protocol'
+import type { CoreSyncChangeNotification } from '../src/appServer/client'
 import type { CoreAppServerRuntimeClient } from '../src/appServer/store'
 import type { CoreSessionListItem } from '../src/types'
 import { TransportRpcError } from '../src/transport'
@@ -870,4 +871,26 @@ describe('shared Workbench runtime', () => {
     expect(runtime.composer.actionMode.value).toBe('send')
     scope.stop()
   })
+})
+
+it('forwards global destination deletion through the live workbench client', async () => {
+  const scope = effectScope()
+  let notify: ((change:CoreSyncChangeNotification)=>void) | undefined
+  const runtime = scope.run(() => createWorkbench({
+    transport:new FakeTransport(),
+    sessions:{listSessions:async()=>[{id:'thread-1',title:'One',createdAt:''}]},
+    clientFactory:{createClient:({onConnectionState,onSyncChange})=>{
+      notify=onSyncChange
+      return new FakeClient('thread-1',[],onConnectionState)
+    }},
+  }))!
+  try {
+    await runtime.refreshSessions()
+    await runtime.selectSession('thread-1')
+    notify!({entity_type:'thread.event',operation:'upsert',thread_id:'other'})
+    expect(runtime.lastThreadDeletion?.value).toBeNull()
+    const deletion={entity_type:'thread',operation:'delete',thread_id:'other'}
+    notify!(deletion)
+    expect(runtime.lastThreadDeletion?.value).toEqual(deletion)
+  } finally { scope.stop() }
 })

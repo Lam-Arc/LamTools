@@ -1,6 +1,6 @@
 """Closing question groups without a user message.
 
-说明：(跳过和已答共用同一处关闭逻辑：
+user:“跳过等于 done 没问题吧？语义几乎一致。”+(跳过和已答共用同一处关闭逻辑：
 组标记 done，只有 closed_reason 不同；跳过不回填任何答案，也不落用户消息。)
 
 The close itself is pure: it mutates the runtime state in place and reports how
@@ -43,7 +43,7 @@ def close_pending_question_groups(
         status = str(group.get("status") or "")
 
         if status != "pending":
-            # 说明：(已关闭的组也要
+            # user:“已回答过的卡展开之后再补充回答，点确定之后会出问题”+(已关闭的组也要
             # 收下补充的答案：以前这里整组跳过，补答既不进组状态、也不发事件，
             # 卡片这一侧就什么也没记住。补答只更新题目，不重新关组。)
             if status == "done" and isinstance(provided, dict):

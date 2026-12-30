@@ -13,7 +13,7 @@ METHOD_NOT_FOUND = -32601
 # ``initialize`` handshake yet (typically a socket replaced by a reconnect that
 # never re-handshook). It must be a dedicated code so a client can tell it apart
 # from a genuine malformed request and recover by re-initializing instead of
-# treating it as fatal. 说明：(未握手的
+# treating it as fatal. user:"界面出现 Connection is not initialized"+(未握手的
 # 连接要能自愈：专用错误码让客户端重新握手并重试，而不是把帧丢进黑洞)。
 NOT_INITIALIZED = -32002
 SERVER_ERROR = -32000
@@ -111,7 +111,7 @@ __all__ = [
 ]
 
 
-# 说明：(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
+# user:“审查后端大文件并拆分”+(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
 def int_param(value: Any, *, default: int) -> int:
     try:
         return int(value)

@@ -9,10 +9,18 @@ use std::{
 use sysinfo::Networks;
 pub type Reply = Result<Value, String>;
 
-// 说明：(设置采用版本检查和原子持久化，三个入口不能互相覆盖)。
+// Internal RPC distinction: persistence failure is retryable, a rejected
+// lease or malformed report is not.
+pub(crate) fn pinned_storage_error(error: String) -> String {
+    format!("pinned_storage_unavailable: 下载状态暂时无法保存：{error}")
+}
+
+// user:“实现这个插件，也正好实验我们的新插件架构”+(设置采用版本检查和原子持久化，三个入口不能互相覆盖)。
 #[derive(Serialize, Deserialize, Default)]
 pub struct Saved {
     pub revision: u64,
+    #[serde(default, skip_serializing)]
+    pub local_enabled: Option<bool>,
     pub settings: Value,
     #[serde(default)]
     pub rules: Vec<Value>,
@@ -26,7 +34,7 @@ pub struct Saved {
     pub automations: Vec<Value>,
     #[serde(default)]
     pub events: VecDeque<Value>,
-    /// 说明：(记住导入过的订阅来源，随时切回去；URL 加密保存，列表只回 host)。
+    /// user:“怎么切换订阅”+(记住导入过的订阅来源，随时切回去；URL 加密保存，列表只回 host)。
     #[serde(default)]
     pub subscriptions: Vec<Value>,
     #[serde(default)]
@@ -43,12 +51,13 @@ pub struct Controller {
     pub last_total: (u64, u64),
     pub last_automation: Instant,
     pub proxy_expected: bool,
+    pub auto_policy: crate::routes::AutoPolicy,
 }
 impl Controller {
     pub fn new(data: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
         let path = data.join("state.json");
-        let saved = if path.exists() {
+        let mut saved: Saved = if path.exists() {
             serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
                 .map_err(|_| "插件状态损坏；保留原文件并从备份恢复")?
         } else {
@@ -57,6 +66,13 @@ impl Controller {
                 ..Default::default()
             }
         };
+        // user:“尤其是代理、加速和下载的关系”+(旧版回写会丢弃未知顶层字段。仅在磁盘借用旧版保留的 settings，避免把内部选择暴露给设置 RPC。)
+        if let Some(settings) = saved.settings.as_object_mut() {
+            let preference = settings.remove("_easynet_local_enabled");
+            if saved.local_enabled.is_none() {
+                saved.local_enabled = preference.and_then(|value| value.as_bool());
+            }
+        }
         let mut networks = Networks::new_with_refreshed_list();
         networks.refresh(true);
         let total = networks.values().fold((0, 0), |(r, t), n| {
@@ -73,12 +89,18 @@ impl Controller {
             last_total: total,
             last_automation: Instant::now(),
             proxy_expected: false,
+            auto_policy: Default::default(),
         })
     }
     pub fn persist(&self) -> Result<(), String> {
         let destination = self.data.join("state.json");
         let temporary = self.data.join("state.next.json");
-        let bytes = serde_json::to_vec_pretty(&self.saved).map_err(|e| e.to_string())?;
+        let mut durable = serde_json::to_value(&self.saved).map_err(|e| e.to_string())?;
+        if let Some(enabled) = self.saved.local_enabled {
+            let settings = durable["settings"].as_object_mut().ok_or("插件设置损坏")?;
+            settings.insert("_easynet_local_enabled".into(), json!(enabled));
+        }
+        let bytes = serde_json::to_vec_pretty(&durable).map_err(|e| e.to_string())?;
         use std::io::Write;
         let mut file = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
         file.write_all(&bytes)
@@ -115,7 +137,7 @@ impl Controller {
             .collect::<Vec<_>>())
     }
     async fn remember_subscription(&mut self, p: &Value) -> Result<(), String> {
-        // 说明：(从订阅链接导入时记住来源；手动粘贴配置则标记为本地配置)。
+        // user:“怎么切换订阅”+(从订阅链接导入时记住来源；手动粘贴配置则标记为本地配置)。
         let source = p["subscription"].as_str().map(str::trim).unwrap_or("");
         if source.is_empty() {
             self.saved.active_subscription.clear();
@@ -154,43 +176,6 @@ impl Controller {
     async fn subscription_action(&mut self, p: Value) -> Reply {
         match p["action"].as_str() {
             Some("list") => Ok(json!({"subscriptions":self.subscription_list()})),
-            Some("activate") => {
-                let id = p["id"].as_str().ok_or("缺少订阅 ID")?.to_string();
-                let row = self
-                    .saved
-                    .subscriptions
-                    .iter()
-                    .find(|row| row["id"].as_str() == Some(id.as_str()))
-                    .cloned()
-                    .ok_or("这条订阅已经不在列表里")?;
-                let url = crate::engines::unprotect(
-                    row["protected_url"].as_str().ok_or("订阅记录损坏")?,
-                )
-                .await?;
-                let was_running = self.engines.proxy.is_some();
-                if was_running {
-                    // 切换前先把系统代理还原，避免把系统指向一个即将停掉的端口。
-                    let _ = self.rollback_kind("proxy").await;
-                    let _ = self.engines.stop_proxy().await;
-                }
-                let result = self.engines.proxy_config(json!({"subscription":url})).await;
-                match result {
-                    Ok(value) => {
-                        self.saved.active_subscription = id;
-                        if was_running {
-                            let _ = self.engines.start_proxy(json!({})).await;
-                        }
-                        self.persist()?;
-                        Ok(json!({"active":self.subscription_list(),"restarted":was_running,"result":value}))
-                    }
-                    Err(error) => {
-                        if was_running {
-                            let _ = self.engines.start_proxy(json!({})).await;
-                        }
-                        Err(error)
-                    }
-                }
-            }
             Some("remove") => {
                 let id = p["id"].as_str().ok_or("缺少订阅 ID")?.to_string();
                 self.saved
@@ -202,9 +187,95 @@ impl Controller {
                 self.persist()?;
                 Ok(json!({"subscriptions":self.subscription_list()}))
             }
-            _ => Err("订阅操作只能是 list、activate 或 remove".into()),
+            _ => Err("订阅操作只能是 list 或 remove".into()),
         }
     }
+    async fn subscription_source(&self, p: Value) -> Reply {
+        let id = p["id"].as_str().ok_or("缺少订阅 ID")?;
+        let saved = self.saved.subscriptions.iter()
+            .find(|row| row["id"].as_str() == Some(id))
+            .ok_or("这条订阅已经不在列表里")?;
+        let source = crate::engines::unprotect(
+            saved["protected_url"].as_str().ok_or("订阅记录损坏")?,
+        ).await?;
+        // This method is private to the Core ↔ controller pipe, not an operation.
+        Ok(json!({"source":source}))
+    }
+
+    async fn commit_proxy_profile(&mut self, p: Value) -> Reply {
+        let source = p["subscription"].as_str().unwrap_or("");
+        if !source.is_empty() && crate::observe::http_url(source)?.scheme() != "https" {
+            return Err("订阅必须使用 HTTPS".into());
+        }
+        let active = self.engines.proxy.is_some();
+        let applied = self.data.join("proxy.config.secure");
+        let candidate = self.data.join("proxy.config.prepared");
+        let previous = match tokio::fs::read_to_string(&applied).await {
+            Ok(snapshot) => Some(snapshot),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !active => None,
+            Err(_) => return Err("当前代理配置无法安全备份".into()),
+        };
+
+        // Nothing touches the old process while fetching, parsing, copying
+        // bundled assets or encrypting the candidate. Preserve Windows
+        // ownership and existing aria2 tasks during this private engine switch.
+        tokio::fs::rename(candidate, &applied).await.map_err(|_| "无法应用代理配置")?;
+        if active {
+            self.engines.stop_proxy().await?;
+        }
+        let started = self.start_subscription(json!({})).await;
+        if started.is_err() && active {
+            let restored = if let Some(previous) = previous {
+                match self.engines.write_profile("proxy.config.secure", &previous).await {
+                    Ok(()) => self.start_subscription(json!({})).await.is_ok(),
+                    Err(_) => false,
+                }
+            } else { false };
+            if !restored {
+                self.proxy_expected = false;
+                self.accelerator.set_fallback(None);
+                let _ = self.pause_proxy_downloads().await;
+                let _ = self.rollback_endpoint(crate::routes::MIXED).await;
+            }
+            let notice = if restored {
+                "新线路启动失败，原代理已恢复。"
+            } else {
+                "新线路启动失败，原代理未能恢复，请在代理页重试。"
+            };
+            return Ok(json!({"saved":false,"running":restored,"error":notice}));
+        }
+        let old_subscriptions = self.saved.subscriptions.clone();
+        let old_active = self.saved.active_subscription.clone();
+        if self.remember_subscription(&p).await.is_err() {
+            self.saved.subscriptions = old_subscriptions;
+            self.saved.active_subscription = old_active;
+            let _ = self.engines.stop_proxy().await;
+            self.proxy_expected = false;
+            self.accelerator.set_fallback(None);
+            let rolled_back = match previous {
+                Some(previous) => self.engines.write_profile("proxy.config.secure", &previous).await.is_ok(),
+                None => tokio::fs::remove_file(&applied).await.is_ok(),
+            };
+            let restored = active && rolled_back && self.start_subscription(json!({})).await.is_ok();
+            if active && !restored {
+                let _ = self.pause_proxy_downloads().await;
+                let _ = self.rollback_endpoint(crate::routes::MIXED).await;
+            }
+            return Ok(json!({"saved":false,"running":restored,"error":"无法保存订阅记录，已撤销本次更改。"}));
+        }
+        if let Err(error) = started {
+            self.proxy_expected = false;
+            self.accelerator.set_fallback(None);
+            let notice = if error.contains("端口 17890 已被占用") {
+                "订阅已保存，但代理端口被占用。关闭占用程序后可重试启动。"
+            } else {
+                "订阅已保存，但代理内核未就绪。可以重试启动，无需重新下载。"
+            };
+            return Ok(json!({"saved":true,"running":false,"error":notice}));
+        }
+        Ok(json!({"saved":true,"running":true}))
+    }
+
     pub fn apply_download_settings(&mut self) {
         let download = &self.saved.settings["download"];
         self.engines.download = (
@@ -222,6 +293,7 @@ impl Controller {
         }
     }
     pub async fn call(&mut self, method: &str, p: Value) -> Reply {
+        self.check_proxy_exit().await;
         match method {
             "status" => self.status().await,
             "settings.update" => self.update_settings(p).await,
@@ -232,47 +304,76 @@ impl Controller {
             "diagnose" => self.diagnose(p).await,
             "rules.save" => self.save_rules(p),
             "rules.test" => crate::observe::match_rule(&self.saved.rules, p),
-            "proxy.start" => {
-                let result = self.engines.start_proxy(p).await;
-                if result.is_ok() {
-                    self.proxy_expected = true;
-                    // 说明：(线路启停同步到已运行的本机加速器)。
-                    self.accelerator.set_fallback(Some(17890));
-                }
-                result
-            }
-            "proxy.stop" => {
-                self.rollback_kind("proxy").await?;
-                self.proxy_expected = false;
-                self.accelerator.set_fallback(None);
-                self.engines.stop_proxy().await
-            }
+            "proxy.start" => self.start_subscription(p).await,
+            "proxy.stop" => self.stop_subscription().await,
             "proxy.inspect" => self.engines.proxy_inspect().await,
             "proxy.select" => self.engines.proxy_select(p).await,
             "proxy.delay" => self.engines.proxy_delay(p).await,
             "proxy.optimize" => self.engines.proxy_optimize(p).await,
             "proxy.mode" => self.engines.proxy_mode(p).await,
-            "proxy.config" => {
-                let result = self.engines.proxy_config(p.clone()).await;
-                if result.is_ok() {
-                    self.remember_subscription(&p).await?;
-                }
-                result
+            "proxy.subscription_source" => self.subscription_source(p).await,
+            "proxy.validate_profile" => {
+                self.engines.validate_profile(p["content"].as_str().ok_or("缺少配置内容")?)?;
+                Ok(json!({"valid":true}))
             }
+            "proxy.prepare_profile" => {
+                self.engines.prepare_profile(p["content"].as_str().ok_or("缺少配置内容")?).await?;
+                Ok(json!({"prepared":true}))
+            }
+            "proxy.commit_profile" => self.commit_proxy_profile(p).await,
             "proxy.subscriptions" => self.subscription_action(p).await,
-            // 说明：(本地 CONNECT 加速，代理内核只作为非命中域名的兜底)。
-            "accelerator.start" => {
-                let fallback = self.proxy_expected.then_some(17890);
-                let result = self.accelerator.start(fallback).await?;
-                self.reroute_auto_downloads(Some(self.accelerator.port)).await?;
+            // user:“本机加速层 你学习一下呗…它该抄就抄”+(本地 CONNECT 加速，代理内核只作为非命中域名的兜底)。
+            "routes.current" => Ok(self.routes()),
+            "routes.restore" => {
+                if self.saved.local_enabled.unwrap_or(true) {
+                    self.accelerator
+                        .start(self.proxy_expected.then_some(crate::routes::MIXED))
+                        .await?;
+                }
+                Ok(self.routes())
+            }
+            "accelerator.start" => self.switch_local(true).await,
+            "accelerator.stop" => self.switch_local(false).await,
+            // Native host operations, deliberately not registered as plugin page operations.
+            "asset.reserve" => {
+                let gid = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
+                // Reserve is an explicit, infrequent action; it can insert or
+                // update an existing row. Never expose an unsaved reservation.
+                let before = self.saved.downloads.clone();
+                let result = crate::pinned_tasks::reserve(&mut self.saved.downloads, &p, gid)?;
+                if let Err(error) = self.persist() {
+                    self.saved.downloads = before;
+                    return Err(pinned_storage_error(error));
+                }
                 Ok(result)
             }
-            "accelerator.stop" => {
-                // 说明：(后台同样先恢复系统代理；恢复失败不关闭监听，避免断网)。
-                self.rollback_accelerator().await?;
-                self.reroute_auto_downloads(None).await?;
-                self.accelerator.stop();
-                Ok(json!({"running":false,"port":0}))
+            "asset.claim" => {
+                let _ = self.download_snapshot().await;
+                let capacity = self.saved.settings["download"]["concurrency"].as_u64().unwrap_or(3) as usize;
+                let Some((index, before)) = crate::pinned_tasks::claim_with_undo(&mut self.saved.downloads, capacity) else {
+                    return Ok(json!({"task":null}));
+                };
+                if let Err(error) = self.persist() {
+                    self.saved.downloads[index] = before;
+                    return Err(pinned_storage_error(error));
+                }
+                // Private RPC: recipe stays out of transfer.list.
+                Ok(json!({"task":self.saved.downloads[index]}))
+            }
+            "asset.report" => {
+                // Snapshot exactly the affected row, not every download on
+                // each progress receipt.
+                let index = self.saved.downloads.iter().position(|row| row["backend"] == "pinned_http" && row["gid"] == p["gid"])
+                    .ok_or("下载任务不存在")?;
+                let before = self.saved.downloads[index].clone();
+                let result = crate::pinned_tasks::report(&mut self.saved.downloads[index..=index], &p)?;
+                if result["accepted"] == true {
+                    if let Err(error) = self.persist() {
+                        self.saved.downloads[index] = before;
+                        return Err(pinned_storage_error(error));
+                    }
+                }
+                Ok(result)
             }
             "transfer.add" => self.add_download(p).await,
             "transfer.list" => self.download_snapshot().await,
@@ -292,15 +393,14 @@ impl Controller {
         }
     }
     pub async fn status(&mut self) -> Reply {
-        self.check_proxy_exit().await;
         let proxy = self.engines.proxy_status().await;
-        // 说明：(所有面板直接消费统一下载快照，避免首页速度和数量停留在旧值)。
+        // user:“修”+(所有面板直接消费统一下载快照，避免首页速度和数量停留在旧值)。
         let downloads = self.download_snapshot().await?["tasks"].clone();
         let transactions:Vec<_>=self.saved.transactions.iter().map(|row|json!({"id":row["id"],"time":row["time"],"status":row["status"],"request":row["request"]})).collect();
         Ok(
             json!({"controller_pid":std::process::id(),"revision":self.saved.revision,"settings":self.saved.settings,
             "proxy":proxy,"engines":self.engines.available(),"traffic_source":"system_interfaces",
-            "accelerator":self.accelerator.status(),
+            "accelerator":self.accelerator.status(),"routes":self.routes(),
             "traffic":self.history.back(),"history":self.history,"rules":self.saved.rules,"reports":self.saved.reports,
             "transactions":transactions,"events":self.saved.events,"downloads":downloads,
             "download_default":self.default_download_directory(),"subscriptions":self.subscription_list(),
@@ -322,11 +422,14 @@ impl Controller {
                 return Err("无效的运行模式".into());
             }
         }
-        // 说明：(下载设置在这里校验，未知字段整批拒绝)。
+        // user:“并发数量、限速、重试策略可设置”+(下载设置在这里校验，未知字段整批拒绝)。
         if let Some(download) = value.get("download") {
             let map = download.as_object().ok_or("download 必须是对象")?;
             for key in map.keys() {
-                if !matches!(key.as_str(), "concurrency" | "max_tries" | "bytes_per_second" | "directory") {
+                if !matches!(
+                    key.as_str(),
+                    "concurrency" | "max_tries" | "bytes_per_second" | "directory"
+                ) {
                     return Err(format!("未知下载设置 {key}"));
                 }
             }
@@ -345,7 +448,7 @@ impl Controller {
                     return Err("全局限速应为非负整数".into());
                 }
             }
-            // 说明：(只接受绝对路径；空字符串表示恢复默认)。
+            // user:“知不知道怎么修改下载默认位置”+(只接受绝对路径；空字符串表示恢复默认)。
             if let Some(rows) = map.get("directory") {
                 let text = rows.as_str().ok_or("默认下载目录必须是字符串")?.trim();
                 if !text.is_empty() {
@@ -381,7 +484,10 @@ impl Controller {
                 "max-concurrent-downloads": download["concurrency"].as_u64().unwrap_or(3).to_string(),
                 "max-overall-download-limit": download["bytes_per_second"].as_u64().unwrap_or(0).to_string(),
             });
-            let _ = self.engines.aria_rpc("changeGlobalOption", vec![options]).await;
+            let _ = self
+                .engines
+                .aria_rpc("changeGlobalOption", vec![options])
+                .await;
         }
         Ok(json!({"revision":self.saved.revision,"settings":self.saved.settings}))
     }
@@ -466,8 +572,11 @@ impl Controller {
             .unwrap_or(false);
         if !alive {
             self.proxy_expected = false;
+            if let Err(error) = self.pause_proxy_downloads().await {
+                self.event("transfer", &error);
+            }
             self.accelerator.set_fallback(None);
-            if let Err(error) = self.rollback_kind("proxy").await {
+            if let Err(error) = self.rollback_endpoint(crate::routes::MIXED).await {
                 self.event("recovery", &error);
             }
             let _ = self.engines.stop_proxy().await;
@@ -505,7 +614,7 @@ mod tests {
     }
     #[tokio::test]
     async fn download_settings_are_validated_and_saved() {
-        // 说明：(合法值保存，越界与未知字段整批拒绝)。
+        // user:“并发数量、限速、重试策略可设置”+(合法值保存，越界与未知字段整批拒绝)。
         let dir = std::env::temp_dir().join(format!("download-settings-{}", uuid::Uuid::new_v4()));
         let mut controller = Controller::new(dir.clone()).unwrap();
         let revision = controller.saved.revision;
@@ -531,7 +640,7 @@ mod tests {
             )
             .await;
         assert!(unknown.is_err());
-        // 说明：(只接受绝对路径；空的表示回到插件默认目录)。
+        // user:“知不知道怎么修改下载默认位置”+(只接受绝对路径；空的表示回到插件默认目录)。
         let relative = controller
             .call(
                 "settings.update",

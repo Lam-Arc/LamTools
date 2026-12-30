@@ -7,7 +7,7 @@
 /* =========================================================================
    Shared shell layer tokens
    ========================================================================= */
-/* 说明：(层级阶梯已收进 variables.css 的令牌层做唯一来源，
+/* user:“合并去重”+(层级阶梯已收进 variables.css 的令牌层做唯一来源，
    原 Capacitor 外壳复用场景由 variables.css 一并覆盖，这里不再重复定义)。 */
 
 /* =========================================================================
@@ -18,9 +18,9 @@
   /* 会话栏与聊天区之间留 3px 间距（负 overlap 即让位）。 */
   /* 描边之间的可见背景带 1px。 */
   --left-overlap: -3px;
-  /* 说明：(左侧不再露出背景缝：主界面贴到竖栏内缘)。 */
+  /* user:“原有背景层让位，让主界面填充全屏”+(左侧不再露出背景缝：主界面贴到竖栏内缘)。 */
   --left-peek: 0px;
-  /* 说明：
+  /* user:“原有背景层让位，让主界面填充全屏”+
      (不再给背景层留可见衬边：下沿归零、主界面贴到窗口底边；主题仍可把
       --layout-bottom-inset 调回去)。 */
   --shell-bottom-inset: var(--layout-bottom-inset, 0px);
@@ -30,7 +30,7 @@
   --left-reveal: calc(var(--left-card-width) - var(--left-overlap));
   --left-visible-width: min(var(--left-card-width), var(--main-left));
   /* —— Agent 纵向融合（选中会话与内容区的连接处）—— */
-  /* 说明：
+  /* user:“当前选中的会话与右侧内容区形成连续轮廓…连接处上下用内凹圆角过渡”+
      (这几条要在这里声明，不能放进 variables.css 的 :root：主题色是内联注入到 .workspace-shell 上的，
       在 :root 里引用 --theme-main-text 会整条值失效，连接处就变透明了。
       其余都是令牌：圆角复用 --radius，指示条宽度换成 0 就是关掉“少量强调”，
@@ -39,7 +39,7 @@
   --session-fusion-indicator: color-mix(in srgb, var(--theme-main-text, var(--text)) 42%, transparent);
   --session-fusion-indicator-width: 2px;
   --session-fusion-radius: var(--radius);
-  /* 说明：
+  /* user:“它应该止于侧栏内缘（或与连接层无缝对接），不能悬在缝里”+
      (连接层只覆盖那条缝：伸入内容区的量归零，于是不会再在右侧露出一截深色方块；
       跨缝的连续感由“行填充顶到侧栏内缘 + 缝本身与两侧同色”承担)。 */
   --session-fusion-inset: 0px;
@@ -60,15 +60,15 @@
   --main-right-base: var(--right-peek);
   --main-right: calc(var(--main-right-base) + var(--sub-agent-split-extra, 0px));
   --right-reveal: calc(var(--right-drawer-width) - var(--right-overlap));
-  /* 说明：
+  /* user:“导航条应该独立，且内容为其让位，可以紧凑，但是不能重叠”+
      (给聊天用户指令导航单开一条通道：通道 = 导航条 24 + 间距 16 + 贴边 4，
        正文的左右留白至少这么宽；导航条落在通道里，标记与文字之间始终留 16px)。 */
   --outline-rail-lane: calc(var(--space-5) + var(--space-4) + var(--space-1));
   --main-x-padding: max(var(--outline-rail-lane), 5vw);
   --content-width: 780px;
-  /* 说明：(主题里的内容宽度只约束整版界面；聊天正文列与输入栏
+  /* user:“消息区自适应填满宽度”+(主题里的内容宽度只约束整版界面；聊天正文列与输入栏
      改吃这条填满上限，容器窄就铺满，宽屏才收到 1040px，不再固定 780px 留出大片空白)。 */
-  /* 说明：(内容列不再收在 1040px：
+  /* user:“整条消息的范围应该是左对齐 但是铺满全屏”+(内容列不再收在 1040px：
      消息、输入栏、设置页一起按可用宽度铺开；想收窄改这一个变量即可。) */
   --content-fill-width: 100%;
   --keyboard-inset: 0px;
@@ -88,7 +88,7 @@
   --theme-main-subtle-background: rgba(255, 255, 255, 0.028);
   --theme-main-sunken-background: rgba(0, 0, 0, 0.32);
   --theme-main-border: #818289;
-  /* 说明：
+  /* user:“胶囊边框采用与图标同色适应明暗主题1.5px，填充底色采用墨黑色/石英白”+
      “此四控件与其左侧的可拖拽空白区域，使用深灰色底”+
      (墨黑/石英白由主题按明暗算出来；深灰底两档主题都保持深灰。这里是没加载
       主题时的兜底，实际值由 helpers/theme.ts 注入)。 */
@@ -113,7 +113,7 @@
   color: var(--theme-backdrop-text);
 }
 
-/* 说明：
+/* user:“内容区和会话栏中间有一个条 把那个条给去掉”+
    (不再在两卡之间垫一条渐隐底色带：会话栏和内容区直接相邻，缝隙只留背景色。) */
 
 .workspace-shell.left-open  { --main-left: calc(var(--left-reveal) + var(--rail-width)); }
@@ -158,7 +158,9 @@
      因此必须排在其后。 */
   .workspace-shell.workspace-shell--sub-agent-split .workspace-main {
     border-top-right-radius: var(--workspace-panel-radius-inner);
+    corner-top-right-shape: var(--sunday-g2-corner, superellipse(2));
     border-bottom-right-radius: var(--workspace-panel-radius-inner);
+    corner-bottom-right-shape: var(--sunday-g2-corner, superellipse(2));
   }
 }
 
@@ -174,7 +176,7 @@
   }
 }
 
-/* 说明：
+/* user:“为什么这里保留了圆角？没有铺满？”+
    (主界面满屏后不再有“卡片浮在背景上”的外圆角：会话栏收起时也不给主区补圆角，
     否则窗口四角会露出背景层)。 */
 @media (min-width: 641px) {
@@ -221,7 +223,7 @@
 }
 .edge-right-label { display: none; }
 
-/* 说明：
+/* user:“左侧窄竖栏位置再分配…其余项做成左侧栏，与右侧栏保持样式同套系”+
    (左栏不再是贴边悬停才滑出的窄条：常驻占住 --rail-width 这一列，主界面贴到
     它的内缘；它自己铺主区底色，于是背景层也不会从左侧露出来。
      窄窗（<=640）仍沿用手机式满幅主区与抽屉页脚导航，所以这一整套只在 641px 以上生效)。 */
@@ -247,7 +249,7 @@
   }
   /* 常驻后不再需要贴边悬停唤起：那 4px 热区会把“想点内容”误判成“想开竖栏”。 */
   .workspace-shell--compact-chrome .edge-left { display: none; }
-  /* 说明：(项目侧栏的唤出入口挪到左栏右缘的一条窄热区：
+  /* user:“左侧窄竖栏位置再分配”+(项目侧栏的唤出入口挪到左栏右缘的一条窄热区：
      指针贴上去就展开，和旧版“贴左边缘展开”的手感一致，只是换了贴的那条边)。 */
   .workspace-shell--compact-chrome .workspace-rail-seam {
     position: fixed;
@@ -259,25 +261,30 @@
   }
 }
 
-/* 说明：(撤掉应用栏后，项目栏和 Browser 均从窗口左边缘起算)。 */
+/* user:“别单独占据一列空间了吧”+(撤掉应用栏后，项目栏和 Browser 均从窗口左边缘起算)。 */
 .workspace-shell.workspace-shell--no-app-rail {
   --rail-width: 0px;
 }
 
-/* 说明：(只在右上角预留局部空间；工作区主体仍贴到顶边)。 */
+/* user:“右侧预留出最小化，最大化，关闭的按钮区域”+(只在右上角预留局部空间；工作区主体仍贴到顶边)。 */
 :root:has([data-window-controls]:not(.window-controls--preview)) {
-  /* 说明：
-     (右上角这一簇有了固定宽度：拖拽空白 + 圆形抽屉键 + 三键胶囊；
-      标题带按同一段宽度让位，不再按单枚按钮宽估算)。 */
+  /* 标题带为圆形抽屉键和三个系统按钮留位。 */
   --window-corner-height: var(--window-cluster-height);
-  --window-corner-width: calc(var(--window-capsule-size) + var(--space-2) * 2);
+  --window-sidebar-control-width: 0px;
+  --window-corner-width: calc(var(--window-capsule-size) + var(--space-2) * 2 + var(--window-sidebar-control-width));
   --workspace-top-actions-inset: calc(var(--window-corner-width) + var(--space-2));
 }
 :root:has([data-native-window-controls]:not(.window-controls--preview)) {
-  --window-corner-width: var(--window-cluster-width);
+  --window-corner-width: calc(var(--window-cluster-width) + var(--window-sidebar-control-width));
+}
+:root:has(.workspace-shell--single-column [data-native-window-controls]:not(.window-controls--preview)) {
+  --window-corner-width: calc(var(--window-cluster-width) - var(--window-capsule-size) - var(--window-control-gap) + var(--window-sidebar-control-width));
+}
+:root:has([data-window-controls]:not(.window-controls--preview) [data-project-sidebar-placement='titlebar-right']) {
+  --window-sidebar-control-width: calc(var(--interaction-height-sm) + var(--window-control-gap));
 }
 
-/* 说明：(抽屉和系统窗口按钮共用尺寸、图标和交互状态)。 */
+/* user:“与最大化、最小化以及关闭并列”+(抽屉和系统窗口按钮共用尺寸、图标和交互状态)。 */
 .window-control-button {
   width: var(--window-control-size);
   height: var(--window-control-size);
@@ -287,6 +294,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, var(--text)) 72%, transparent);
   cursor: pointer;
@@ -304,12 +312,7 @@
   height: 11px;
   stroke-width: 1.6;
 }
-/* 说明：
-   (边框走 currentColor = 图标色，宽度 说明：；填充是主题算出的
-     墨黑/石英白，深浅主题各自成立。
-     说明：“边框半透”+
-     描边用 border-box 渐变绘制：左上保持图标色、右下沉一档，整圈再压到半透——
-     只在 1px 的环里画渐变，圆角不会被 border-image 打断)。 */
+/* 设备与更新共用的工具底板；不包裹窗口操作。 */
 .window-control-capsule {
   --window-capsule-surface: var(--theme-window-capsule-fill);
   display: inline-flex;
@@ -317,12 +320,14 @@
   padding: var(--window-capsule-pad);
   border: 1px solid transparent;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background:
     linear-gradient(var(--window-capsule-surface), var(--window-capsule-surface)) padding-box,
     linear-gradient(135deg, var(--window-capsule-border) 0%, var(--window-capsule-border) 48%, color-mix(in srgb, var(--window-capsule-border) 72%, #000) 100%) border-box;
 }
 .window-control-capsule .window-control-button {
   border-radius: 999px;
+  corner-shape: round;
 }
 
 .window-utility-controls .window-control-button { position: relative; }
@@ -338,6 +343,7 @@
   width: var(--space-1);
   height: var(--space-1);
   border-radius: 50%;
+  corner-shape: round;
   background: currentColor;
   pointer-events: none;
 }
@@ -346,13 +352,13 @@
     animation: app-rail-update-breathe calc(var(--dur-theme) * 3) var(--ease-out) infinite;
   }
 }
-/* 说明：
+/* user:“左侧的「标签页抽屉」使用圆形底包裹，设计与刚才的胶囊一致”+
    “大小一致化，胶囊多大圆就多大”+
    (同一套 1px 描边 + 墨黑/石英白填充；圆的直径直接取胶囊外高，
     两枚控件并排时体积相同)。 */
 [data-ws2-tab-drawer-trigger] {
   --window-capsule-surface: var(--theme-window-capsule-fill);
-  /* 说明：(描边只用簇上那一条 --window-capsule-border，
+  /* user:“边再淡一点，（统一）”+(描边只用簇上那一条 --window-capsule-border，
      和胶囊同一档；这里不再自己算 currentColor 的比例)。 */
   /* 两份背景（填充面 + 描边环）收在一个变量里：悬停/按下时整体重申，
      免得 .window-control-button:hover 的单层底色把描边环冲掉。 */
@@ -363,9 +369,10 @@
   height: var(--window-capsule-size);
   border: 1px solid transparent;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--window-capsule-paint);
 }
-/* 说明：
+/* user:“标签页抽屉那个按钮，用和胶囊那边一样的悬停显示方式就行”+
    (和胶囊里的窗口键同一档 hover：底色只抬 alpha-hover、图标拉满，描边环不变)。 */
 [data-ws2-tab-drawer-trigger]:is(:hover, :focus-visible, [aria-expanded='true']) {
   --window-capsule-surface: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), var(--theme-window-capsule-fill));
@@ -393,7 +400,7 @@
   padding-right: max(0px, calc(var(--workspace-top-actions-inset) - var(--main-x-padding)));
 }
 
-/* 说明：(标签页抽屉在主区外单独绘制，避开窗口按钮并盖住工作区浮窗)。 */
+/* user:“层级应为红>绿>黄”+(标签页抽屉在主区外单独绘制，避开窗口按钮并盖住工作区浮窗)。 */
 .workspace-chrome-overlays {
   position: absolute;
   top: var(--titlebar-offset, 0px);
@@ -423,10 +430,10 @@
 .drawer-left {
   top: var(--titlebar-offset, 0px); bottom: var(--shell-bottom-inset, 6px); left: var(--rail-width);
   width: var(--left-visible-width);
-  /* 说明：“这里的白线是什么”+
+  /* user:“去掉这里的白色边线”+“这里的白线是什么”+
      (侧栏现在贴着左栏与窗口上下沿，任何一条外描边都会在顶部/底部画出一道亮线：
       这里整圈都不要描边，分隔只留左栏右缘那条极淡竖线)。
-     说明：
+     user:“为什么这里保留了圆角？没有铺满？”+
      (左栏与内容列都是满幅面，不再留外侧圆角——圆角处会露出背景层)。 */
   border: 0;
   border-radius: 0;
@@ -461,6 +468,62 @@
   width: var(--left-card-width);
   transform: none;
 }
+/* user:“窄屏的时候UI异常，左侧栏应收起”+(临时展开沿用这张侧栏；不改变聊天卡片的插槽宽度，也不遮挡顶部开关)。 */
+.workspace-shell--left-overlay {
+  --desktop-sidebar-layer: calc(var(--z-main-surface) + 20);
+}
+.workspace-shell--left-overlay .core-root-bento-anchor {
+  z-index: calc(var(--desktop-sidebar-layer) + 2);
+}
+.desktop-sidebar-backdrop {
+  position: fixed;
+  inset: var(--split-tabbar-height, 36px) 0 0;
+  z-index: var(--desktop-sidebar-layer);
+  border: 0;
+  padding: 0;
+  background: rgba(0, 0, 0, .32);
+}
+.workspace-shell--left-overlay .drawer-left {
+  z-index: calc(var(--desktop-sidebar-layer) + 1);
+  top: var(--split-tabbar-height, 36px);
+  width: var(--sidebar-width-mid);
+  max-width: max(0px, calc(100% - var(--rail-width) - var(--space-5)));
+  background: var(--theme-main-background);
+}
+/* user:“左侧栏本身也变成全屏，半透”+(模糊只由一层底板承担，菜单、左上开关和系统窗控均在其上。) */
+.workspace-shell--single-column {
+  --desktop-sidebar-layer: calc(var(--z-popover) - 3);
+}
+.workspace-shell--single-column .desktop-sidebar-backdrop {
+  inset: 0;
+  background: color-mix(in srgb, var(--theme-main-background) 68%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.workspace-shell--single-column .drawer-left {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  padding-top: var(--split-tabbar-height, 36px);
+  background: transparent;
+  box-shadow: none;
+}
+/* 全屏抽屉关闭时与玻璃底板同帧退出，不让收窄后的内容短暂穿透。 */
+.workspace-shell--single-column .drawer-left:not(.open) {
+  visibility: hidden;
+}
+.workspace-shell--single-column .sidebar-primary {
+  position: relative;
+}
+.workspace-shell--single-column .drawer-mode {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--sidebar-inline-padding);
+  z-index: 1;
+}
+.workspace-shell--left-overlay[data-session-fusion="on"] .session-fusion {
+  display: none;
+}
 /* Closed left drawer must be inert to clicks (mirrors .drawer-right) — the
    old `pointer-events: auto` made it swallow the left ~244px of clicks
    whenever a consumer rendered the drawer without the template `inert`
@@ -472,10 +535,22 @@
   transform: translateX(-10px);
 }
 
+/* user:“也仅在左侧栏收起时播放”+(关栏时保持实体宽度，随主区左移；展开与单纯切换布局都不播放侧栏入场动画)。 */
+.workspace-shell--compact-chrome .drawer-left { transition: none; }
+.workspace-shell--compact-chrome .drawer-left:not(.open) {
+  width: var(--left-card-width);
+  transform: translateX(-102%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-shell--compact-chrome:not(.workspace-shell--single-column) .drawer-left:not(.open) {
+    transition: transform var(--dur-morph) var(--ease-inout), opacity var(--dur-morph) ease-in;
+  }
+}
+
 /* =========================================================================
    Sidebar divider — draggable seam between the sidebar and the main card
    ========================================================================= */
-/* 说明：(把手压在会话栏与聊天卡之间
+/* user:“让左侧栏和主内容区中间的边界可以被拖动”+(把手压在会话栏与聊天卡之间
    那条缝上、贴着会话栏右缘：拖动改宽度，双击回默认档；手机上抽屉是浮层，不参与)。 */
 .sidebar-resize-handle {
   position: absolute;
@@ -496,6 +571,7 @@
   width: 2px;
   transform: translateX(-50%);
   border-radius: 1px;
+  corner-shape: round;
   background: transparent;
   transition: background var(--dur-fast) var(--ease-out);
 }
@@ -535,10 +611,10 @@ body.sidebar-is-resizing .floating-composer {
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2) 0;
-  /* 说明：
+  /* user:“其余项做成左侧栏，与右侧栏保持样式同套系”+
      (左栏现在坐在主界面上，底色与图标色都改由主区色派生——和右侧栏同一套
       悬停/选中层级，只是右栏底下是背景玻璃、左栏底下是主区)。
-     说明：
+     user:“把它归进主区内容，中间进一条淡的不完全分割线（上下与边框链接）”+
      (左栏右缘只留一条极淡的竖线：从窗口上沿连到下沿，和主界面边框接上，
       不再是一整块分栏的硬边)。 */
   border-right: 1px solid color-mix(in srgb, var(--theme-main-text) 7%, transparent);
@@ -557,6 +633,7 @@ body.sidebar-is-resizing .floating-composer {
   height: 32px;
   border: 0;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   /* 与右栏同一档静默色：默认 62% 主区文字色，悬停拉满。 */
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
@@ -617,6 +694,7 @@ body.sidebar-is-resizing .floating-composer {
   padding: 6px var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 74%, transparent);
   font: inherit;
@@ -663,6 +741,7 @@ body.sidebar-is-resizing .floating-composer {
   width: 34px;
   height: 34px;
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent);
 }
 
@@ -681,6 +760,7 @@ body.sidebar-is-resizing .floating-composer {
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 50%, transparent);
   animation: app-rail-update-breathe calc(var(--dur-theme) * 3) var(--ease-out) infinite;
   pointer-events: none;
@@ -707,6 +787,7 @@ body.sidebar-is-resizing .floating-composer {
   max-height: none;
   overflow: visible;
   border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border-right: 0;
   transform: none;
   /* 出入位移动画：贴边滑入/滑出。试验项——带 blur 的容器一旦被 transform，
@@ -802,6 +883,14 @@ body.sidebar-is-resizing .floating-composer {
   padding: var(--space-2) var(--sidebar-inline-padding) var(--space-2);
 }
 
+/* user:“这里感觉歪歪的，没有对齐”+(顶栏搜索与独立模式开关使用同一条中心线，保留原按钮热区)。 */
+.workspace-shell--compact-chrome:not(.workspace-shell--left-overlay) .sidebar-primary:has(.core-sidebar-search-entry) {
+  padding-block-start: 0;
+}
+.workspace-shell--compact-chrome:not(.workspace-shell--left-overlay) .core-sidebar-mode-row:has(.core-sidebar-search-entry) {
+  min-height: var(--split-tabbar-height, 36px);
+}
+
 .core-project-primary-actions {
   width: 100%;
   display: flex;
@@ -816,7 +905,7 @@ body.sidebar-is-resizing .floating-composer {
   justify-content: space-between;
   gap: var(--space-2);
   width: 100%;
-  /* 说明：(顶部这一排也不出选区)。 */
+  /* user:“上方的所有标题文字无法被左键拖动选中”+(顶部这一排也不出选区)。 */
   user-select: none;
   /* 与下方「新建项目」拉开距离。 */
   margin-bottom: var(--space-2);
@@ -830,6 +919,7 @@ body.sidebar-is-resizing .floating-composer {
   height: 26px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-backdrop-text) 62%, transparent);
   cursor: pointer;
@@ -846,7 +936,7 @@ body.sidebar-is-resizing .floating-composer {
   outline-offset: 1px;
 }
 
-/* 说明：(整版界面撤掉标题条时，返回键与页名一起贴在左边；
+/* user:“左上角为什么没有返回键”+(整版界面撤掉标题条时，返回键与页名一起贴在左边；
    这一行本来是 space-between，多一个按钮会把页名挤到右边缘)。 */
 .core-sidebar-mode-row > .full-area-back + .core-sidebar-mode {
   flex: 1 1 auto;
@@ -862,6 +952,7 @@ body.sidebar-is-resizing .floating-composer {
   margin-left: -4px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-backdrop-text);
   font-size: var(--sidebar-font-title);
@@ -913,6 +1004,7 @@ body.sidebar-is-resizing .floating-composer {
   height: var(--sidebar-row-height);
   border: 1px solid color-mix(in srgb, var(--theme-control-text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-background);
   color: var(--theme-control-text);
 }
@@ -931,6 +1023,7 @@ body.sidebar-is-resizing .floating-composer {
   /* 无底色：只有文字与 hover 遮罩。 */
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text);
   font: inherit;
@@ -961,6 +1054,7 @@ body.sidebar-is-resizing .floating-composer {
 .pin-plain {
   width: 28px; height: 28px;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: var(--muted);
   display: grid;
@@ -1037,6 +1131,7 @@ body.sidebar-is-resizing .floating-composer {
   display: block;
   min-height: var(--space-6);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--sidebar-scrollbar-thumb);
   cursor: grab;
   transition: background var(--dur-fast) var(--ease-out);
@@ -1085,6 +1180,11 @@ body.sidebar-is-resizing .floating-composer {
   min-width: 0;
 }
 /* 手机降级页脚：无 hover 可用，仍是带文字的竖排行（在图标行下方独占一行）。 */
+.core-realtime-footer-target {
+  display: flex;
+  margin-inline-start: auto;
+}
+.core-realtime-footer-target:empty { display: none; }
 .drawer-footer-stack {
   flex: 1 1 100%;
   display: flex;
@@ -1100,6 +1200,7 @@ body.sidebar-is-resizing .floating-composer {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--sidebar-text-secondary);
   display: flex;
@@ -1147,6 +1248,7 @@ body.sidebar-is-resizing .floating-composer {
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .rail-action__button:hover,
@@ -1185,6 +1287,7 @@ body.sidebar-is-resizing .floating-composer {
   padding: var(--space-2);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--theme-main-text);
   box-shadow: var(--shadow-md);
@@ -1213,6 +1316,7 @@ body.sidebar-is-resizing .floating-composer {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   display: grid;
@@ -1252,6 +1356,7 @@ body.sidebar-is-resizing .floating-composer {
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--sidebar-text-secondary);
   font: inherit;
@@ -1263,7 +1368,8 @@ body.sidebar-is-resizing .floating-composer {
 }
 .sidebar-action::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--space-2) * -1); right: calc(var(--space-2) * -1); z-index: -1;
-  border-radius: var(--sidebar-row-radius); background: transparent; pointer-events: none;
+  border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; pointer-events: none;
   -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,.2) 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgba(0,0,0,.2) 100%);
   mask-image: linear-gradient(to right, rgba(0,0,0,.2) 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), rgba(0,0,0,.2) 100%);
 }
@@ -1315,13 +1421,13 @@ body.sidebar-is-resizing .floating-composer {
   .sidebar-resize-handle { display: none; }
   .workspace-shell { --right-drawer-width: var(--layout-right-drawer-width, 100vw); }
   .workspace-shell { --main-x-padding: 14px; }
-  /* 说明：
+  /* user:“一级入口收敛为四项，底部常驻”+
      (底部导航高度：输入栏、内容区都要为它让位，键盘弹起时输入栏仍在导航条之上)。 */
   .workspace-shell {
     --mobile-bottom-nav-height: 56px;
     --composer-bottom-offset: calc(max(var(--keyboard-inset), var(--native-keyboard-inset, 0px), var(--safe-area-bottom)) + var(--mobile-bottom-nav-height) + var(--shell-bottom-inset, 0px));
   }
-  /* 说明：(详情页隐藏导航后，这一截高度必须归零：
+  /* user:“会话内不需要下面的导航栏”+(详情页隐藏导航后，这一截高度必须归零：
      输入栏、内容区都按同一个变量让位，否则底部会留一条 56px 的空档)。 */
   .workspace-shell--mobile-chat-detail {
     --mobile-bottom-nav-height: 0px;
@@ -1371,6 +1477,7 @@ body.sidebar-is-resizing .floating-composer {
     width: auto;
     max-width: none;
     border-radius: var(--radius-lg);
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
     border-right: 2px solid var(--theme-optical-glass-border-color);
   }
   .workspace-shell {
@@ -1413,7 +1520,7 @@ body.sidebar-is-resizing .floating-composer {
   .rail-action__button { transition: none !important; }
 }
 
-/* 说明：
+/* user:“手机模式下左竖栏的内容放在侧栏的最下方一排，不要文字仅图标”+
    (一排图标，窄屏可横向滑动；名称只在 title / aria-label 里)。 */
 .drawer-footer-rail {
   display: flex;
@@ -1436,6 +1543,7 @@ body.sidebar-is-resizing .floating-composer {
   height: 34px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--sidebar-text-primary, #f2efeb) 68%, transparent);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
@@ -1460,7 +1568,7 @@ body.sidebar-is-resizing .floating-composer {
   .drawer-footer-rail__btn { transition: none; }
 }
 
-/* 说明：
+/* user:“手机端内可以将分屏用全屏的方式展示，并在左上角保留返回键”+
    (桌面保持原来的分栏几何，手机上整屏铺开并让出状态栏)。 */
 .split-slot--mobile {
   position: fixed;
@@ -1499,6 +1607,7 @@ body.sidebar-is-resizing .floating-composer {
   align-items: center;
   justify-content: center;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--theme-main-border, #d2d8e6) 70%, transparent);
   background: var(--theme-control-background, #2e3138);
   color: var(--theme-control-text, #fbf7f0);
@@ -1508,7 +1617,7 @@ body.sidebar-is-resizing .floating-composer {
 /* =========================================================================
    选中会话与内容区的连接处（Agent 纵向融合）
    ========================================================================= */
-/* 说明：
+/* user:“连接处上下用内凹圆角过渡（inverted radius，可用伪元素 + radial-gradient 或 SVG mask，纯 CSS 实现）”+
    (两侧面板本来就同底色，会露馅的只有两处：中间的缝和两边的描边。连接处就是一条和面板同底色的「舌头」：
     从会话栏右缘跨过那条缝、盖住聊天卡的左描边，再伸进内容区一点点；
     四个角用 radial-gradient 各挖掉一个四分之一圆——挖掉的地方露出各自面板的底色，
@@ -1517,7 +1626,7 @@ body.sidebar-is-resizing .floating-composer {
     关掉装饰：主题里把 --session-fusion-plate-display 设成 none（或 --session-fusion-inset 设成 0px）。 */
 .session-fusion {
   display: none;
-  /* 说明：
+  /* user:“图层 position:absolute; pointer-events:none; contain:layout paint”+
      (绝对定位 + 布局/绘制隔离：它不可能改变任何祖先或兄弟的尺寸，也不可能造出滚动条——
       外壳本身是 fixed;inset:0;overflow:hidden，这条回路因此没有“尺寸变化→再测量”的入口)。 */
   position: absolute;
@@ -1543,7 +1652,7 @@ body.sidebar-is-resizing .floating-composer {
     radial-gradient(circle at 0 100%, transparent 0 var(--session-fusion-radius), #000 calc(var(--session-fusion-radius) + 0.5px)),
     radial-gradient(circle at 100% 100%, transparent 0 var(--session-fusion-radius), #000 calc(var(--session-fusion-radius) + 0.5px));
 }
-/* 说明：(只有几何真的量到时才画；窄窗里会话栏是抽屉浮层，不画连接处)。 */
+/* user:“关掉装饰后仍可用”+(只有几何真的量到时才画；窄窗里会话栏是抽屉浮层，不画连接处)。 */
 [data-session-fusion="on"] .session-fusion {
   display: var(--session-fusion-plate-display, block);
 }
@@ -1557,7 +1666,7 @@ body.sidebar-is-resizing .floating-composer {
 /* =========================================================================
    会话栏与主区之间的缝（A：同底色连续面）
    ========================================================================= */
-/* 说明：
+/* user:“两者之间有一条从上到下的明显缝隙（红框圈出，约 4px 宽、贯穿整个高度）”+
    (两块面板本来就是同一个 --theme-main-background；缝之所以显形，是因为 3px 的间隙露出外壳背景，
     再加上两侧各 1px 描边、各两个内圆角。这里把缝填成同色、并去掉相向的描边与内圆角，
     两块面就拼成一块；选中行的高亮再由 .session-fusion 跨过接缝画一条带内凹圆角的“舌头”)。 */
@@ -1576,7 +1685,11 @@ body.sidebar-is-resizing .floating-composer {
 
 /* 桌面端、会话栏展开时才有这条缝；窄窗里侧栏是抽屉浮层，不存在“两张卡并排”。 */
 @media (min-width: 641px) {
-  .workspace-shell.left-open .session-seam { display: block; }
+  /* user:“这里应该有细分割线”+(保持原可拖动间隙，不增加亮色外框)。 */
+  .workspace-shell.left-open .session-seam {
+    display: block;
+    box-shadow: inset -1px 0 color-mix(in srgb, var(--theme-main-text) 12%, transparent);
+  }
   /* 相向的两条描边与两个内圆角一起去掉：否则填了缝也会看到两条平行线。 */
   .workspace-shell.left-open .drawer-left {
     border-right-width: 0;
@@ -1595,7 +1708,7 @@ body.sidebar-is-resizing .floating-composer {
   top: calc(var(--native-safe-area-top, 0px) + 52px);
   padding-top: 0;
 }
-/* 说明：(手机上的页是整块屏幕：会话栏当出口，
+/* user:“桌面的分屏标签页对于手机来说，等于换页”+(手机上的页是整块屏幕：会话栏当出口，
    内容从它下面铺满；抽屉与返回都在会话栏上，页里不再压第二套控件)。 */
 .mobile-page {
   position: fixed;

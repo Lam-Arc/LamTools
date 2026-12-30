@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(插件安装与失败只影响展厅示例)。
+// user:“直接渲染项目真实组件…交互测试”+(插件安装与失败只影响展厅示例)。
 describe('plugin market gallery', () => {
   it('simulates installation, failure and repository access without external effects', async () => {
     const wrapper = mount(Gallery)

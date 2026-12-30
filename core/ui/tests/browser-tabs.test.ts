@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { closeTab, createSplitState, moveTab, openTab, reorderTab, splitPane, type SplitState, type SplitTab } from '../src/workspace/types'
 
-// 说明：(浏览器标签就是分屏标签：顺序、活动标签与关闭回落都在布局模型里)。
+// user:“能开多个标签、拖动排序、关闭重开”+(浏览器标签就是分屏标签：顺序、活动标签与关闭回落都在布局模型里)。
 function browserTab(id: string, resource = `https://example.com/${id}`): SplitTab {
   return { id, kind: 'browser', resource, title: id }
 }

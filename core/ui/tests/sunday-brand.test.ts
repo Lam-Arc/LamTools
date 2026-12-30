@@ -11,7 +11,10 @@ import SundayLogo from '../src/components/SundayLogo.vue'
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8')
 
 function alphaBounds(path: string, threshold = 8): { width: number; height: number; bounds: [number, number, number, number] | null } {
-  const bytes = readFileSync(resolve(process.cwd(), path))
+  return alphaBoundsBytes(readFileSync(resolve(process.cwd(), path)), threshold)
+}
+
+function alphaBoundsBytes(bytes: Buffer, threshold = 8): { width: number; height: number; bounds: [number, number, number, number] | null } {
   expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
   const width = bytes.readUInt32BE(16)
   const height = bytes.readUInt32BE(20)
@@ -194,12 +197,31 @@ describe('Sunday ivory and graphite brand assets', () => {
     const legacyUiIco = readFileSync(resolve(process.cwd(), '../desktop/ui/public/app-icon.ico'))
     const uiIco = readFileSync(resolve(process.cwd(), 'public/app-icon.ico'))
     const entryCount = ico.readUInt16LE(4)
-    const sizes = Array.from({ length: entryCount }, (_, index) => {
-      const width = ico[6 + index * 16]
-      return width === 0 ? 256 : width
+    const frames = Array.from({ length: entryCount }, (_, index) => {
+      const offset = 6 + index * 16
+      const size = ico[offset] || 256
+      const height = ico[offset + 1] || 256
+      expect(height).toBe(size)
+      expect(ico.readUInt16LE(offset + 4)).toBe(1) // color planes
+      expect(ico.readUInt16LE(offset + 6)).toBe(32)
+      const length = ico.readUInt32LE(offset + 8)
+      const start = ico.readUInt32LE(offset + 12)
+      expect(start).toBeGreaterThanOrEqual(6 + entryCount * 16)
+      expect(start + length).toBeLessThanOrEqual(ico.length)
+      const bytes = ico.subarray(start, start + length)
+      const image = alphaBoundsBytes(bytes, 127)
+      expect(image.width).toBe(size)
+      expect(image.height).toBe(size)
+      expect(image.bounds).not.toBeNull()
+      const [left, top, right, bottom] = image.bounds!
+      expect((right - left) / size).toBeGreaterThanOrEqual(.9)
+      expect((bottom - top) / size).toBeGreaterThanOrEqual(.9)
+      return size
     })
     expect([...ico.subarray(0, 4)]).toEqual([0, 0, 1, 0])
-    expect(sizes.sort((left, right) => left - right)).toEqual([64, 80, 96, 128, 192, 256])
+    // 16/32/48px standard Shell sizes and their common DPI-scaled variants.
+    expect(frames.sort((left, right) => left - right)).toEqual([16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 192, 256])
+    expect(read('../desktop/src-tauri/build.rs')).toContain('cargo:rerun-if-changed=icons/icon.ico')
     expect(icns.subarray(0, 4).toString('ascii')).toBe('icns')
     expect(backendIco.equals(ico)).toBe(true)
     expect(legacyUiIco.equals(ico)).toBe(true)

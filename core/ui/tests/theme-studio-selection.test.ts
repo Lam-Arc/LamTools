@@ -4,7 +4,7 @@ import ThemeStudio from '../src/components/ThemeStudio.vue'
 import { STUDIO_STYLE_ID } from '../src/themeStudio/runtime.ts'
 
 /**
- * 说明：“三级间距标注”“发布前检查”“发布历史”+
+ * user:“框选、复制粘贴、独显”“三级间距标注”“发布前检查”“发布历史”+
  * (编辑器新补的五块交互：每块至少一条能证明行为真的发生的断言。)
  */
 

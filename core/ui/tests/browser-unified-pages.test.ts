@@ -11,7 +11,7 @@ const page: PluginPageEntry = {
   operations: ['easynet.status'],
 }
 
-// 说明：(内置页、插件文档和网页并排；离开后能回到原实例)。
+// user:“做全，然后都做完之后公式化审一遍UI，包括内置的easy net插件页面”+(内置页、插件文档和网页并排；离开后能回到原实例)。
 it('keeps the five destinations in the Browser main tab strip and reuses their instances', () => {
   const workspace = useWorkspace(ref('browser-page-tests'), undefined, undefined, { persist: false })
   const web = workspace.openBrowserTab('browser', 'https://example.test/', 'Example')!

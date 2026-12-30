@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fileCategory, fileTypeIconMarkup } from '../src/helpers/fileTypeIcon'
 
-// 说明：
+// user:“重新设计各附件的图标，最好一眼就能看出来这是个什么类型文件”+
 // (每个扩展名都要落到明确类别；小图标、胶囊、卡片共用同一套图形)。
 describe('file type icons', () => {
   it.each([

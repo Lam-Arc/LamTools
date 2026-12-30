@@ -4,7 +4,7 @@ import { previewKindFor, splitContentFor } from '../src/split/preview'
 import { resolvePreviewDocument, type PreviewResolveTransport } from '../src/preview/resolve'
 import { filePreviewTarget } from '../src/preview/target'
 
-// 说明：
+// user:“预览的三态解析只有一份…不允许再出现「两套按扩展名分派」”+
 // (验收重点不是某个扩展名怎么显示，而是「分屏与灯箱读的是同一张表」：
 // 表说 native 就两边都给地址，表说 local 就分屏渲染、灯箱说明去哪儿看，
 // 表说 unsupported 就两边显示同一句原因)。
@@ -92,7 +92,7 @@ describe('split and lightbox read one table', () => {
   })
 
   it('answers an Office file with the split-preview explanation in the lightbox', async () => {
-    // 说明：(同一份原因文案，两边都读它)。
+    // user:“不能看的，给的原因和动作与灯箱一致”+(同一份原因文案，两边都读它)。
     const document_ = await resolvePreviewDocument(filePreviewTarget('report.docx'), fakeTransport())
     expect(document_.mode).toBe('unsupported')
     if (document_.mode !== 'unsupported') return
@@ -101,7 +101,7 @@ describe('split and lightbox read one table', () => {
   })
 
   it('lets a host with local renderers show office files itself', async () => {
-    // 说明：(分屏自己有 Office 渲染器；声明后不该被判“看不了”)。
+    // user:“除了Office类，别的都把它修好”+(分屏自己有 Office 渲染器；声明后不该被判“看不了”)。
     const document_ = await resolvePreviewDocument(
       filePreviewTarget('report.docx', { workRoot: 'E:/p' }),
       fakeTransport(),
@@ -113,7 +113,7 @@ describe('split and lightbox read one table', () => {
   })
 
   it('routes a browser-unreadable bitmap through the backend raster channel', async () => {
-    // 说明：(TIF/TIFF 由后端转 PNG，灯箱里照常能看)。
+    // user:“除了Office类，别的都把它修好”+(TIF/TIFF 由后端转 PNG，灯箱里照常能看)。
     const document_ = await resolvePreviewDocument(filePreviewTarget('scan.tif', { workRoot: 'E:/p' }), fakeTransport())
     expect(document_.mode).toBe('native')
     if (document_.mode !== 'native') return

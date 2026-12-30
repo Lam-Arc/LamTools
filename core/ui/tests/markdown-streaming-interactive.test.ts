@@ -21,7 +21,7 @@ const CLOSED_FENCE = FENCE_LINES.join('\n')
 const OPEN_FENCE = FENCE_LINES.slice(0, 2).join('\n')
 
 /**
- * 说明：
+ * user:“交互式 UI 不要正文完全落定再显示，流式出来了闭合了就显示，多媒体加载也是同理”
  * +(流式分段的已闭合围栏当场挂载交互块，只有还没闭合的那截继续按代码块显示。)
  */
 
@@ -86,7 +86,7 @@ describe('MarkdownRenderer progressive heavy blocks while streaming', () => {
 })
 
 /**
- * 说明：(矢量图围栏一闭合就要出图，不再等整条回复收尾。)
+ * user:“SVG 现在还不是流式渲染”+(矢量图围栏一闭合就要出图，不再等整条回复收尾。)
  */
 
 describe('MarkdownRenderer progressive svg', () => {

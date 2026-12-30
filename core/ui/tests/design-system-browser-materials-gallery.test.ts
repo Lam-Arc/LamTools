@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(真实浏览器验证资料标签补全和键盘焦点)。
+// user:“确保视觉、功能和交互不退化”+(真实浏览器验证资料标签补全和键盘焦点)。
 describe('materials gallery keyboard browser', () => {
   it('completes an existing tag without opening the file in both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

@@ -23,7 +23,7 @@ export interface TransportHttpRequest {
   signal?: AbortSignal
   timeoutMs?: number
   /**
-   * 说明：(预览器用 `<img>` 先以 no-cors 缓存过同一个地址，
+   * user:“标注后无法引用”+(预览器用 `<img>` 先以 no-cors 缓存过同一个地址，
    * 之后 CORS `fetch` 同一 URL 会被浏览器判成“没有 ACAO”而直接失败；
    * 读字节必须显式绕过缓存，`no-store` 让它每次走网络)。
    */
@@ -82,7 +82,7 @@ export interface TransportMessage {
 
 export interface LamToolsTransport {
   readonly supportsSequenceReplay?: boolean
-  /** 说明：(侧屏使用独立连接，订阅和关闭都不影响主聊天)。 */
+  /** user:“辅助对话”+(侧屏使用独立连接，订阅和关闭都不影响主聊天)。 */
   fork?(): LamToolsTransport
   connect(): Promise<void>
   close(): Promise<void> | void

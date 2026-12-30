@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PluginConfigPanel from '../src/components/PluginConfigPanel.vue'
 
-// 说明：(保存期间锁定表单避免新输入被旧请求结果覆盖)。
+// user:“确保视觉、功能和交互不退化”+(保存期间锁定表单避免新输入被旧请求结果覆盖)。
 describe('plugin config save state', () => {
   it('locks all field types during save and re-enables them afterward', async () => {
     let finish!: () => void

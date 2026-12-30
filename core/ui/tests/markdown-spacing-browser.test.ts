@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { expect, it } from 'vitest'
 
-// 说明：(在实际聊天样式中测量标题、松散列表和显式换行)。
+// user:“感觉markdown间距过大，不方便我阅读了”+(在实际聊天样式中测量标题、松散列表和显式换行)。
 it('keeps chat Markdown compact before and after a reply finishes streaming', async () => {
   const markdown = [
     '### 附件预览清单', '', '点链接打开预览。  ', '右键可打开文件夹。', '',

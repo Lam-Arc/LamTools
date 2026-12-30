@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：
+  <!-- user:“除了Office类，别的都把它修好”+
        (PDF 不再塞进沙箱 iframe 指望浏览器内置查看器：那套插件在 WebView 里既可能不渲染，
         也拿不到错误。这里用 pdfjs 画到画布上，翻页、缩放、失败都能自己说清)。 -->
   <div class="preview-pdf" data-preview-pdf>
@@ -29,12 +29,12 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 灯箱里的 PDF 查看器。
  *
- * 说明：(PDF 是「本机能看」的一类，不能因为浏览器内置查看器
+ * user:“除了Office类，别的都把它修好”+(PDF 是「本机能看」的一类，不能因为浏览器内置查看器
  * 在沙箱/WebView 里不渲染就放弃；改成 pdfjs 画布渲染，和分屏里的 PDF 同一份依赖)。
  */
 import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
@@ -68,7 +68,7 @@ interface PdfLoadingTaskLike {
 }
 
 const canvasEl = ref<HTMLCanvasElement | null>(null)
-// 说明：(pdfjs 6 的文档对象带私有字段，
+// user:“Cannot read private member #pagesNumber”+(pdfjs 6 的文档对象带私有字段，
 // 一旦被 Vue 的深层响应式代理包住，方法里的 this 就取不到私有字段；必须 shallowRef)。
 const document_ = shallowRef<PdfDocumentLike | null>(null)
 let loadingTask: PdfLoadingTaskLike | null = null
@@ -159,7 +159,7 @@ async function load(): Promise<void> {
     const bytes = loadRange ? null : await props.loadBytes?.()
     if (run !== generation) return
     if (!loadRange && !bytes) throw new Error('这份 PDF 没有可读取的通道')
-    // 说明：(pdfjs 6 用了 Uint8Array 的新内置方法，
+    // user:“PDF 预览报 a.toHex is not a function”+(pdfjs 6 用了 Uint8Array 的新内置方法，
     // 安卓 WebView 的 Chromium 版本还没有它们；这里补一层等价实现，缺什么补什么)。
     ensureByteHelpers()
     const pdfjs = await import('pdfjs-dist')
@@ -167,7 +167,7 @@ async function load(): Promise<void> {
     const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
     if (run !== generation) return
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-    // 说明：(用按范围传输读取大 PDF，翻页只取需要的字节)。
+    // user:“完善文件预览功能”+(用按范围传输读取大 PDF，翻页只取需要的字节)。
     const input = loadRange ? (() => {
       if (props.byteLength <= 0) throw new Error('PDF 文件为空')
       const controller = new AbortController()
@@ -307,6 +307,7 @@ defineExpose({ reload })
 .preview-pdf__canvas {
   display: block;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #fff;
   box-shadow: var(--shadow-sm);
 }
@@ -321,6 +322,19 @@ defineExpose({ reload })
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 12px;
   pointer-events: none;
+}
+
+.preview-pdf__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-pdf-spin 900ms linear infinite;
+}
+
+@keyframes preview-pdf-spin {
+  to { transform: rotate(360deg); }
 }
 
 .preview-pdf__error {
@@ -342,6 +356,7 @@ defineExpose({ reload })
   height: 26px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -360,6 +375,7 @@ defineExpose({ reload })
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.1);
   backdrop-filter: blur(14px) saturate(1.1);
@@ -374,6 +390,7 @@ defineExpose({ reload })
   padding: 0 var(--space-2);
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
   font: inherit;
@@ -408,4 +425,7 @@ defineExpose({ reload })
   background: color-mix(in srgb, var(--theme-main-text) 16%, transparent);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .preview-pdf__spinner { animation-duration: 0ms; }
+}
 </style>

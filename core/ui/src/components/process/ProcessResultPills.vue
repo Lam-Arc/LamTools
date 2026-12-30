@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// 说明：
+// user:“胶囊式（Pill）列表：横向流式排列多个结果胶囊（Favicon + 截断标题），点击跳转原文”+
 // (联网搜索/知识库命中不再堆成整块卡片，一行胶囊就能扫完标题，点一下离开应用看原文。)
-// 说明：
+// user:“点击用 helpers/openUrl.ts，不要裸调 window.open”+
 // (外链统一走 openExternalUrl，桌面端由 Rust 打开系统浏览器，webview 自身不导航。)
-// 说明：(取不到站标就画标题首字母，胶囊不会塌成空白方块。)
+// user:“favicon 加载失败降级成首字母圆点”+(取不到站标就画标题首字母，胶囊不会塌成空白方块。)
 import { ref } from 'vue'
 import { openExternalUrl } from '@/helpers/openUrl'
 import { t } from '@/i18n/index.ts'
@@ -93,6 +93,7 @@ async function open(result: ProcessPillResult): Promise<void> {
   padding: 0 10px 0 4px;
   border: 1px solid var(--ms-proc-border-color, var(--line, currentColor));
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(
     in srgb,
     var(--ms-proc-fill-color, var(--theme-main-text, currentColor)) calc(var(--ms-proc-fill-alpha, 0) * 100%),
@@ -125,6 +126,7 @@ async function open(result: ProcessPillResult): Promise<void> {
   height: 16px;
   overflow: hidden;
   border-radius: var(--ms-proc-radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .process-pills__favicon img {

@@ -2,7 +2,7 @@
 import { reactive, ref } from 'vue'
 import ProxyView from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue'
 
-// 说明：(订阅、节点和测速均为本地示例，不读取或发送真实订阅)。
+// user:“交互测试”+(订阅、节点和测速均为本地示例，不读取或发送真实订阅)。
 const cancelSave = ref(false)
 const session = reactive({
   busy: '', notice: '', error: '', accelerated: false,
@@ -33,11 +33,11 @@ const session = reactive({
 <template>
   <div class="network-proxy-preview">
     <label><input v-model="cancelSave" type="checkbox" class="sunday-checkbox" />模拟取消保存</label>
-    <div class="nx-app network-proxy-preview__surface"><ProxyView :session="session" /></div>
+    <div class="nx-app nx2 network-proxy-preview__surface"><ProxyView :session="session" /></div>
   </div>
 </template>
 
 <style scoped>
 .network-proxy-preview { display: grid; gap: var(--space-3); width: 100%; }
-.network-proxy-preview__surface { display: block; width: 100%; min-height: 0; height: auto; padding: var(--space-3); }
+.nx-app.nx2.network-proxy-preview__surface { display: block; width: 100%; min-height: 0; height: auto; padding: var(--space-3); }
 </style>

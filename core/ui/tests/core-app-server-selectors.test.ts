@@ -1008,7 +1008,7 @@ describe('cancelled turn explanation collapse', () => {
 
 describe('paged outer-less turn chronology', () => {
   it('keeps older turns without outer headers ahead of newer turns rather than appending below the latest message', () => {
-    // 说明：
+    // user:“查一下 constant 内会话为什么出现了：部分消息在最新消息的下方”
     // +(缺少外层开场行的历史回合出现在更早的 seq 时，不得被吞进兜底循环甩到最新消息下方)
     const snapshot = hydrateSnapshot({
       thread_id: 'thread-paged-order',

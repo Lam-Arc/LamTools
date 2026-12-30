@@ -7,7 +7,7 @@ import type { SplitTab } from '@/workspace/types'
 import type { LamToolsTransport } from '@/transport'
 import '@/styles/split-workspace.css'
 
-// 说明：(文件内容、失败及打开动作均在展厅本地模拟)。
+// user:“交互测试”+(文件内容、失败及打开动作均在展厅本地模拟)。
 const tab = reactive<SplitTab>({ id: 'gallery-file-preview', kind: 'preview', resource: '示例.md', title: '示例.md' })
 const fail = ref(false)
 const opened = ref(false)

@@ -9,7 +9,7 @@ from lamtools_core.runtime import normalize_run_id
 from .core_db import CoreAppEvent, CoreHistoryEntry
 from .event_store import AppEventInput
 
-# 说明：(引导是否已被内核消费必须是持久事件事实；历史消息会在暂停时被压缩视图整体回写，不能再拿它当消费凭据)。
+# user:“将回合暂停并输入引导信息并发送的时候，有可能会将大量已经成功发送并被处理过的用户信息再次发送”+(引导是否已被内核消费必须是持久事件事实；历史消息会在暂停时被压缩视图整体回写，不能再拿它当消费凭据)。
 GUIDANCE_CONSUMED_METHOD = "guidance/consumed"
 GUIDANCE_HANDOFF_IDS = "guidance_handoff_ids"
 
@@ -63,7 +63,7 @@ async def pending_steering(
     event_store: Any | None = None,
     write_coordinator: Any | None = None,
 ) -> list[dict[str, Any]]:
-    # 说明：(先在事件表按引导编号排除已消费和已转交的记录；只有仍待确认的编号才检查旧历史)。
+    # user:“全修”+(先在事件表按引导编号排除已消费和已转交的记录；只有仍待确认的编号才检查旧历史)。
     receipt = aliased(CoreAppEvent)
     consumed = select(receipt.event_id).where(
         receipt.thread_id == CoreAppEvent.thread_id,

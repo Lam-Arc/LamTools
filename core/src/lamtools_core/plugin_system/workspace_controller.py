@@ -1,4 +1,4 @@
-"""说明：(当前工作区重命名复用原项目CAS和插件作用域)。"""
+"""user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(当前工作区重命名复用原项目CAS和插件作用域)。"""
 import asyncio
 import copy
 import math
@@ -29,7 +29,7 @@ class PluginWorkspaceController:
 
     def _check_operation(self, name, binding):
         self._check()
-        # 说明：(只使用原注册身份，替换或撤回不得发布旧结果)。
+        # user:“复用原宿主权威”+(只使用原注册身份，替换或撤回不得发布旧结果)。
         if binding is None or self._catalog.binding_token(name) is not binding or not self._catalog.has(name):
             raise WorkspaceControllerError("workspace/host-changed", "Original workspace operation changed")
 
@@ -53,7 +53,7 @@ class PluginWorkspaceController:
                 raise WorkspaceControllerError("workspace/invalid-path", "Workspace directory is unavailable")
             existing = await self._registry.resolve_by_path(str(candidate))
             self._check()
-            # 说明：(准入等待后重新验证目录仍存在，不主动重建缺失路径)。
+            # user:“逐项核对固定上游源码及手册”+(准入等待后重新验证目录仍存在，不主动重建缺失路径)。
             if not candidate.is_dir():
                 raise WorkspaceControllerError("workspace/invalid-path", "Workspace directory is unavailable")
             if existing is not None:
@@ -62,7 +62,7 @@ class PluginWorkspaceController:
                 raise WorkspaceControllerError("workspace/unavailable", "Original project creation is unavailable")
             binding = self._catalog.binding_token("project.create")
             async def write():
-                # 说明：(派发前确认仍是原项目操作，使用原事务创建与判定)。
+                # user:“复用原宿主权威”+(派发前确认仍是原项目操作，使用原事务创建与判定)。
                 self._check()
                 if binding is None or self._catalog.binding_token("project.create") is not binding or not self._catalog.has("project.create"):
                     raise WorkspaceControllerError("workspace/host-changed", "Original project creation changed")
@@ -99,7 +99,7 @@ class PluginWorkspaceController:
         first, previous = True, None
         while True:
             self._check()
-            # 说明：(按消费节奏读取原当前项目，变化时发布完整快照)。
+            # user:“第二阶段结束后 就继续开展第三阶段”+(按消费节奏读取原当前项目，变化时发布完整快照)。
             project = await self._registry.resolve_by_path(str(self._root))
             self._check()
             if first or project != previous:
@@ -130,7 +130,7 @@ class PluginWorkspaceController:
             binding = self._catalog.binding_token("project.sessions.create")
             read_binding = self._catalog.binding_token("project.sessions.get")
             try:
-                # 说明：(在原项目事务内创建会话，派发后取消等待结算)。
+                # user:“复用原宿主权威”+(在原项目事务内创建会话，派发后取消等待结算)。
                 async def write():
                     self._check_operation("project.sessions.create", binding)
                     self._check_operation("project.sessions.get", read_binding)
@@ -147,7 +147,7 @@ class PluginWorkspaceController:
                         or await self._registry.get(project_id) is None):
                     raise ValueError("Session binding changed")
                 self._check_operation("project.sessions.create", binding)
-                # 说明：(复核真实会话仍归属当前项目且可见，撤回或后续变化不发布旧快照)。
+                # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(复核真实会话仍归属当前项目且可见，撤回或后续变化不发布旧快照)。
                 self._check_operation("project.sessions.get", read_binding)
                 lookup = await self._catalog.execute("project.sessions.get", {"project_id": project_id, "session_id": session["id"]},
                     metadata={"source": "plugin-sdk", "plugin": self._scope.owner})
@@ -180,7 +180,7 @@ class PluginWorkspaceController:
                 raise WorkspaceControllerError("workspace/unavailable", "Original project operation is unavailable")
             binding = self._catalog.binding_token("project.update")
             try:
-                # 说明：(已派发项目CAS写入在重复取消时结算，不另造持久权威)。
+                # user:“复用原宿主权威”+(已派发项目CAS写入在重复取消时结算，不另造持久权威)。
                 async def write():
                     self._check_operation("project.update", binding)
                     return await self._catalog.execute("project.update", {"project_id": project_id, "name": name, "expected_revision": expected_revision},
@@ -194,7 +194,7 @@ class PluginWorkspaceController:
             if result.status != "ok":
                 error = result.payload.get("error", "") if type(result.payload) is dict else ""
                 code = "workspace/conflict" if str(error).startswith("REVISION_CONFLICT:") else "workspace/rejected"
-                # 说明：(除原CAS冲突外，未分类的派发后错误不能假定没有提交)。
+                # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(除原CAS冲突外，未分类的派发后错误不能假定没有提交)。
                 raise WorkspaceControllerError(code, "Original project write was rejected", may_have_changed=code != "workspace/conflict")
             try:
                 self._check()
@@ -202,7 +202,7 @@ class PluginWorkspaceController:
                 if (type(project) is not dict or project.get("id") != project_id
                         or Path(project.get("work_root", "")).resolve() != self._root):
                     raise ValueError("Unexpected project result")
-                # 说明：(提交后复核原项目记录，避免发布已删除或被后续写入覆盖的旧结果)。
+                # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(提交后复核原项目记录，避免发布已删除或被后续写入覆盖的旧结果)。
                 current = await self._registry.get(project_id)
                 self._check_operation("project.update", binding)
                 if current is None or current != project:
@@ -273,7 +273,7 @@ class PluginWorkspaceController:
                     code = "workspace/rejected"
                 raise WorkspaceControllerError(code, "Original session order operation was rejected")
 
-            # 说明：(写后重读原项目会话顺序，并拒绝发布过时结果)。
+            # user:“真实请求、错误、作用域、取消/流和清理”+(写后重读原项目会话顺序，并拒绝发布过时结果)。
             from .session_controller import _cancel_owned_read
 
             async def read_current():
@@ -354,7 +354,7 @@ class PluginWorkspaceController:
                 if "Session not found" in str(error):
                     raise WorkspaceControllerError("session/not-found", "Session is unavailable in this project")
                 raise WorkspaceControllerError("workspace/rejected", "Original session pin operation was rejected")
-            # 说明：(提交后重读原Core置顶集合，不能发布已失效项目或过时列表)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(提交后重读原Core置顶集合，不能发布已失效项目或过时列表)。
             from .session_controller import _cancel_owned_read
 
             async def read_current():

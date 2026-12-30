@@ -48,7 +48,7 @@
       >
         <ArrowLeft :size="15" :stroke-width="1.8" aria-hidden="true" />
       </button>
-      <!-- 说明：
+      <!-- user:“页眉显示子代理名/模型/思考等级/时间，且这个页眉同时作为下拉框，可切换到别的子代理”+
            (名字在上、模型/思考等级/耗时在下；整块都是切换入口，展开后列出本会话已有的子代理)。 -->
       <div class="sub-agent-pane-switch" :class="{ 'is-open': switchOpen }">
         <button
@@ -173,13 +173,13 @@
 </template>
 
 <script setup lang="ts">
+import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { reconcileCoreSubAgentRun, type CoreSubAgentRef } from '@/agents/subAgentProjection.ts'
 import { ArrowDown, ArrowLeft, ChevronDown } from 'lucide-vue-next'
-import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import type { CoreSubAgentDurableRecord, CoreSubAgentRun } from '@/types.ts'
 import type { LamToolsTransport } from '@/transport/index.ts'
 import type { CoreDecisionOption } from '@/appServer/pendingDecisions.ts'
@@ -236,11 +236,11 @@ const emit = defineEmits<{
   /** 子代理自己的提问/审批卡被作答：交给宿主用同一条决策通道回传（按 requestId
    *  回到发问的那个子代理），面板本身不直接调 RPC。 */
   'decision-select': [payload: { partId: string; option: CoreDecisionOption; response: string }]
-  /** 说明：(交给宿主在同一个分屏里切标签/补标签)。 */
+  /** user:“页眉同时作为下拉框，可切换到别的子代理”+(交给宿主在同一个分屏里切标签/补标签)。 */
   'open-sub-agent': [ref: CoreSubAgentRef]
 }>()
 
-// 说明：
+// user:“子代理的页算标签吗？我觉得应该算…页眉显示子代理名/模型/思考等级/时间，且这个页眉同时作为下拉框”+
 // (页眉第一行是名字，第二行是模型/思考等级/耗时；点开列出本会话已有的子代理，选中后由宿主导航)。
 const switchOpen = ref(false)
 const switchRuns = ref<CoreSubAgentRun[]>([])
@@ -578,6 +578,7 @@ onBeforeUnmount(() => {
   left: -6px;
   width: 10px;
   border-radius: var(--workspace-panel-radius-inner) 0 0 var(--workspace-panel-radius-inner);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: col-resize;
   touch-action: none;
   z-index: 1;
@@ -608,6 +609,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--theme-main-border);
   border-radius: var(--workspace-panel-radius-inner) var(--workspace-panel-radius-outer)
     var(--workspace-panel-radius-outer) var(--workspace-panel-radius-inner);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--text);
   overflow: hidden;
@@ -639,6 +641,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 62%, transparent);
   cursor: pointer;
@@ -678,6 +681,7 @@ onBeforeUnmount(() => {
   outline: 2px solid color-mix(in srgb, var(--blue) 75%, transparent);
   outline-offset: 3px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .sub-agent-pane-switch-line {
   display: flex;
@@ -726,6 +730,7 @@ onBeforeUnmount(() => {
   padding: var(--space-1);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   box-shadow: var(--shadow-md);
 }
@@ -737,6 +742,7 @@ onBeforeUnmount(() => {
   padding: var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   text-align: left;
@@ -790,6 +796,7 @@ onBeforeUnmount(() => {
   gap: var(--space-1);
   padding: 1px var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
   font-size: 11px;
   white-space: nowrap;
@@ -798,6 +805,14 @@ onBeforeUnmount(() => {
 .sub-agent-pane-status--waiting { color: color-mix(in srgb, var(--orange) 70%, var(--text)); }
 .sub-agent-pane-status--failed { color: color-mix(in srgb, var(--red) 70%, var(--text)); }
 .sub-agent-pane-status--done { color: color-mix(in srgb, var(--text) 70%, transparent); }
+.sub-agent-pane-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sub-agent-pane-status-icon { animation: sub-agent-pane-spin 1.4s linear infinite; }
+@keyframes sub-agent-pane-spin { to { transform: rotate(360deg); } }
 
 .sub-agent-pane-scroll {
   width: auto;
@@ -821,6 +836,7 @@ onBeforeUnmount(() => {
   padding: var(--space-1) 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 58%, transparent);
   font-size: 12px;
@@ -861,6 +877,7 @@ onBeforeUnmount(() => {
   padding: 0;
   overflow: hidden;
   border-radius: 50%;
+  corner-shape: round;
   color: var(--text);
   cursor: pointer;
 }
@@ -889,11 +906,12 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .sub-agent-pane { animation: none; }
+  .sub-agent-pane-status-icon { animation: none; }
   .sub-agent-pane-jump-enter-active,
   .sub-agent-pane-jump-leave-active { transition: none; }
   .sub-agent-pane-back { transition: none; }
 }
-/* 说明：(子代理仅负责内容，尺寸与关闭由通用分屏宿主负责)。 */
+/* user:“分屏”+(子代理仅负责内容，尺寸与关闭由通用分屏宿主负责)。 */
 .sub-agent-pane.sub-agent-pane--embedded { position: relative; inset: auto; width: 100%; height: 100%; border: 0; border-radius: 0; animation: none; z-index: auto; }
 .sub-agent-pane--embedded .sub-agent-pane-head { padding-top: var(--space-3); }
 </style>

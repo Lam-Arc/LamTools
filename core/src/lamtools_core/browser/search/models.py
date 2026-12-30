@@ -1,6 +1,6 @@
 """搜索请求与响应的形状（PRD §7 的统一协议）。
 
-说明：
+user:“搜索成功、无结果、被拦截和解析失败必须属于不同状态”+
 (状态是枚举常量，不是一个布尔值；调用方据此决定重试、换引擎还是请用户处理验证码)。
 """
 
@@ -108,7 +108,7 @@ class SearchResponse:
     results: list[dict] = field(default_factory=list)
     next_page: dict = field(default_factory=dict)
     extraction_mode: str = ""
-    # 说明：(引擎自己给的摘要/引用块：单独一项，不占 rank)。
+    # user:“加”+(引擎自己给的摘要/引用块：单独一项，不占 rank)。
     answer: dict | None = None
     diagnostics: list[dict] = field(default_factory=list)
     session: str = ""

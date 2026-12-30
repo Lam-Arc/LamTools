@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import CoreSkillsEditor from '@/components/CoreSkillsEditor.vue'
 import CoreHooksEditor from '@/components/CoreHooksEditor.vue'
 
-// 说明：(技能和钩子的读取及操作只使用展厅内存，未实现的写入明确失败)。
+// user:“交互测试”+(技能和钩子的读取及操作只使用展厅内存，未实现的写入明确失败)。
 defineProps<{ view: 'skills' | 'hooks' }>()
 const action = ref('')
 const skill = { name: 'sample-skill', description: '示例技能', location: '', source: 'user', enabled: true, deletable: true, group: '' }

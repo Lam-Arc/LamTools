@@ -1,10 +1,10 @@
 <template>
   <div class="preview-surface" :class="{ 'preview-surface--inert': !interactive }">
-    <!-- 说明：(灯箱与将来的浏览器工作区共用这一块显示面；
+    <!-- user:“预览器统一成一个浏览器表面”+(灯箱与将来的浏览器工作区共用这一块显示面；
          组件自己不知道被放在哪，只按三态把内容画出来。注释必须留在根元素内部——
          Vue 3 把根级注释也算一个根节点，根上的状态类会因此落到片段上而失效)。 -->
 
-    <!-- 说明：
+    <!-- user:“灯箱应该配套缩放UI…默认大小自适应，左键可拖动”+
          (图片不再塞进 iframe 交给浏览器自带的图片文档：那里没有我们能控的缩放、拖动和标注。
           换成原生查看器，其他类型仍走 iframe，一条三态判定不变)。 -->
     <PreviewImageViewer
@@ -19,7 +19,7 @@
       @annotations-change="$emit('annotations-change', $event)"
     />
 
-    <!-- 说明：
+    <!-- user:“视频无法加载和播放，查修”+
          (音视频也不能走 iframe：`sandbox=""` 里的媒体文档既不出播放器、也没有加载反馈。
           改成原生播放器，其余类型仍是同一块 iframe 表面)。 -->
     <PreviewMediaPlayer
@@ -31,7 +31,7 @@
       :load-timeout-ms="loadTimeoutMs"
     />
 
-    <!-- 说明：
+    <!-- user:“除了Office类，别的都把它修好”+
          (PDF 交给 pdfjs 自己画：浏览器内置查看器在沙箱 iframe / WebView 里不可靠，
           也拿不到加载失败的原因)。 -->
     <PreviewPdfViewer
@@ -42,7 +42,7 @@
       :load-timeout-ms="loadTimeoutMs"
     />
 
-    <!-- 说明：(文本/JSON/CSV 自己解码显示，不再靠 iframe)。 -->
+    <!-- user:“除了Office类，别的都把它修好”+(文本/JSON/CSV 自己解码显示，不再靠 iframe)。 -->
     <PreviewTextViewer
       v-else-if="textDocument"
       ref="textViewer"
@@ -98,14 +98,14 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
- * 说明：
+ * user:“浏览器表面组件：native → iframe :src，rendered → iframe :srcdoc”+
  * (音视频、PDF、纯文本与转换出来的 HTML 都交给浏览器自己显示，不再为每种类型各写一套查看器；
  * 转换出来的 HTML 一律去脚本、去外链，用 sandbox 兜底。)
  *
- * 说明：
+ * user:“灯箱应该配套缩放UI，支持Ctrl滚轮…默认大小自适应，左键可拖动”+
  * (图片是唯一的例外：交给浏览器图片文档就再也控不了缩放、拖动与标注，
  *  所以图片走 `PreviewImageViewer`，其余类型仍是同一块 iframe 表面。)
  */
@@ -196,7 +196,7 @@ const textDocument = computed(() => {
 
 
 /**
- * 说明：
+ * user:“iframe 一律 sandbox 且只给必要权限”+
  * (图片/文本/音视频不需要脚本；PDF 的浏览器内置查看器需要脚本，但永远不给
  * allow-same-origin——帧拿到的是独立源，碰不到应用自身。)
  */
@@ -289,6 +289,19 @@ defineExpose({ reload, imageViewer, mediaPlayer, pdfViewer, textViewer })
   pointer-events: none;
 }
 
+.preview-surface__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-surface-spin 900ms linear infinite;
+}
+
+@keyframes preview-surface-spin {
+  to { transform: rotate(360deg); }
+}
+
 .preview-surface__error,
 .preview-surface__reason {
   margin: 0;
@@ -318,7 +331,7 @@ defineExpose({ reload, imageViewer, mediaPlayer, pdfViewer, textViewer })
 
 .preview-surface__empty {
   align-items: center;
-  color: color-mix(in srgb, var(--theme-main-text) 72%, transparent);
+  color: color-mix(in srgb, var(--theme-main-text) 52%, transparent);
   font-size: 12px;
 }
 
@@ -337,6 +350,7 @@ defineExpose({ reload, imageViewer, mediaPlayer, pdfViewer, textViewer })
   height: 28px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -359,4 +373,7 @@ defineExpose({ reload, imageViewer, mediaPlayer, pdfViewer, textViewer })
   filter: brightness(.94);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .preview-surface__spinner { animation-duration: 0ms; }
+}
 </style>

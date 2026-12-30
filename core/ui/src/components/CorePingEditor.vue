@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import SundayStatus from '@/components/SundayStatus.vue'
-// 说明：(Ping 设置复用共享复选框并保持原有即时操作与保存时机)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(Ping 设置复用共享复选框并保持原有即时操作与保存时机)。
 /**
  * 主界面「Ping」设置页 / 工作台。
  *
- * 说明：
+ * user:“Sunday 设置菜单中两个同级独立项：‘桌宠’‘Ping’”+
  * “Ping 是三级同心扇环可视化编辑器，可安全预览/模拟截图标注”+
  * (本页只读写 Ping 领域；预览和选择都在页面内沙盒完成，不注册全局热键、
  *  不发送真实 Agent 消息、不创建整屏覆盖窗口。真正发送仍由生产 Ping 环 +
@@ -30,7 +30,7 @@ import {
 } from '@/pet/ping/editorTree.ts'
 import { buildRingEditorGeometry } from '@/pet/ping/editorGeometry.ts'
 import type { PingConfig, PingSectorConfig, PingSectorKind } from '@/pet/config.ts'
-import { DEFAULT_PING_PROMPTS } from '@/pet/config.ts'
+import { activePingHotkey, DEFAULT_PING_PROMPTS } from '@/pet/config.ts'
 import { hasPetConfigAccess } from '@/pet/configFile.ts'
 import PingCaptureSandbox from '@/components/PingCaptureSandbox.vue'
 import UiSelect from '@/components/UiSelect.vue'
@@ -54,7 +54,7 @@ const PREVIEW_PRESETS = [
   { id: 'square', label: '方形 · 1200×1200', width: 1200, height: 1200 },
   { id: '4-3', label: '4:3 · 1440×1080', width: 1440, height: 1080 },
 ]
-// 说明：(屏幕与缩放预览使用共享下拉，仍只改变本地模拟)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(屏幕与缩放预览使用共享下拉，仍只改变本地模拟)。
 const previewSizeOptions = PREVIEW_PRESETS.map(preset => ({ value: preset.id, label: preset.label }))
 const previewScaleOptions = [100, 125, 150, 200].map(value => ({ value: String(value), label: `${value}%` }))
 const previewPresetId = ref('16-9')
@@ -243,7 +243,7 @@ async function setEnabled(value: boolean): Promise<void> {
     const { invoke } = await import('@tauri-apps/api/core')
     // 立即生效：关闭时先注销热键，开启时先显示穿透窗口；完整热键由
     // Ping 页面收到 config-changed 后按最新配置重新注册。
-    await invoke('pet_hotkey_set', { accelerator: value ? config.hotkey : null })
+    await invoke('pet_hotkey_set', { accelerator: activePingHotkey(config) })
     if (value) await invoke('pet_ping_overlay_show')
     else await invoke('pet_ping_overlay_hide')
   } catch {
@@ -396,7 +396,7 @@ function onDrop(targetId: string, event: DragEvent): void {
   selectedId.value = moving
 }
 
-// 说明：(重复选中当前选项不触发保存或重置)。
+// user:“确保视觉、功能和交互不退化”+(重复选中当前选项不触发保存或重置)。
 function setKind(value: PingSectorKind): void {
   if (!selected.value || selected.value.kind === value) return
   if (childCount.value > 0 && value !== 'subring') {
@@ -425,7 +425,7 @@ function simulateArc(id: string): void {
   const sector = config.sectors.find(item => item.id === id)
   if (!sector) return
   selectedId.value = id
-  // 说明：
+  // user:“模拟绝不发送真实 Agent 消息、审批或抢占桌面”+
   // (这里只展示实际会走的分支，不调用截图/网络/窗口。)
   sandboxResult.value = `沙盒预览：${sector.label} → ${pingActionLabel(sector)}${sector.prompt ? `；提示词「${sector.prompt}」` : ''}（未发送，未截图）`
 }
@@ -631,7 +631,7 @@ onBeforeUnmount(() => {
           <span>颜色</span>
           <input type="color" :value="selected.color" @input="updateSelected({ color: ($event.target as HTMLInputElement).value })">
         </label>
-        <!-- 说明：(行为选择使用共享下拉，保留原有配置更新)。 -->
+        <!-- user:“通过参数、变体和组合保留必要差异”+(行为选择使用共享下拉，保留原有配置更新)。 -->
         <div class="ping-row">
           <span>行为</span>
           <UiSelect :model-value="selected.kind" :options="KINDS" aria-label="行为" data-ping-kind :menu-min-width="180" @update:model-value="setKind($event as PingSectorKind)" />
@@ -704,7 +704,7 @@ onBeforeUnmount(() => {
 
       <article class="setting-card">
         <div class="subhead"><span class="muted subhead-title">目标会话（独立于桌宠）</span></div>
-        <!-- 说明：(选择项目仍加载对应会话，空列表保留提示与禁用状态)。 -->
+        <!-- user:“确保视觉、功能和交互不退化”+(选择项目仍加载对应会话，空列表保留提示与禁用状态)。 -->
         <div class="ping-row">
           <span>项目</span>
           <UiSelect :model-value="targetProjectId" :options="projectOptions" placeholder="暂无项目" aria-label="项目" data-ping-project :disabled="loadingTargets" :menu-min-width="180" @update:model-value="$event !== targetProjectId && loadTargetSessions($event)" />
@@ -770,6 +770,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--danger, #c0392b) 40%, transparent);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--danger, #c0392b);
   font-size: 12px;
 }
@@ -786,6 +787,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--panel, var(--surface, transparent));
 }
 .ping-menu { display: flex; flex-direction: column; }
@@ -813,6 +815,7 @@ onBeforeUnmount(() => {
   padding: 5px 8px;
   border: 1px solid transparent;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -843,6 +846,7 @@ onBeforeUnmount(() => {
   padding: 3px 7px;
   border: 1px solid transparent;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--danger, #c0392b);
   font: inherit;
@@ -895,6 +899,7 @@ onBeforeUnmount(() => {
   padding: 7px 9px;
   border: 1px dashed var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
@@ -925,6 +930,7 @@ onBeforeUnmount(() => {
   padding: 4px 7px;
   border: 1px solid var(--border);
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;

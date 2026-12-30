@@ -667,7 +667,7 @@ describe('CoreSubAgentPane member-wait settling', () => {
   })
 })
 
-// 说明：
+// user:“页眉同时作为下拉框，可切换到别的子代理”+
 // (页眉就是切换入口；列表在本会话已有的子代理里选，选中后只报一个 ref，标签怎么开由宿主决定)。
 describe('CoreSubAgentView header switcher', () => {
   it('lists the session sub-agents and emits the chosen one', async () => {

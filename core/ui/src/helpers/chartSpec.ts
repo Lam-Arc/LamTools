@@ -1,7 +1,7 @@
 /**
- * 说明：(图表是结构化数据，先在这里把载荷规范化并校验；
+ * user:“图表落地，柱状，折线，饼图都支持”+(图表是结构化数据，先在这里把载荷规范化并校验；
  * 渲染器只负责画，不负责猜。)
- * 说明：(四种形态都在同一份
+ * user:“是否支持渐变面积图，多维雷达图，曲线图，折、曲、柱混搭图”+(四种形态都在同一份
  * schema 里表达：area/smooth 是折线的修饰，series[].type 负责混搭，radar 是独立类型。)
  *
  * The model writes a ```chart fence containing this JSON. Everything that can be

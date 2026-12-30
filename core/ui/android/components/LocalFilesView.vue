@@ -1,93 +1,95 @@
 <template>
   <div class="library-local-files" data-ui-id="library.local-files" @keydown.esc="onEscape">
-    <!-- 说明：(用选中页签标明位置，内容区直接呈现搜索工具和必要状态)。 -->
-    <!-- 引擎状态是产品状态，不是技术日志：故障时明确说、可重试，浏览与资产照常可用。 -->
-    <div v-if="status && status.state !== 'ready'" class="lf-banner" role="status">
+    <!-- user:“既然上方选了本机文件，为什么下面还要有一个大标题呢？”+(用选中页签标明位置，内容区直接呈现搜索工具和必要状态)。 -->
+    <!-- user:“避免让用户觉得不稳定”+(只有实际断线需要重试；搜索范围直接跟着结果走。) -->
+    <div v-if="status?.state === 'connection_failed'" class="lf-banner" role="status">
       <SundayStatusMark kind="error" :size="18" />
-      <div class="lf-banner-copy">
-        <strong>{{ status.message }}</strong>
-        <span v-if="status.hint">{{ status.hint }}</span>
-      </div>
-      <button
-        v-if="status.state === 'missing_cli' && status.can_install"
-        type="button"
-        class="lf-btn"
-        :disabled="engineBusy"
-        @click="installEngine"
-      >{{ engineBusy ? '下载中…' : '下载查询工具' }}</button>
-      <!-- 说明：(从本机文件启用安装包附带的索引引擎)。 -->
-      <button v-if="status.state === 'not_running' && status.can_start" type="button" class="lf-btn" :disabled="engineBusy" @click="startEngine">
-        {{ status.bundled_setup ? t('启用全盘搜索') : t('启动 Everything') }}
-      </button>
-      <button v-if="status.state === 'not_installed'" type="button" class="lf-btn" @click="openExternalUrl('https://www.voidtools.com/downloads/')">{{ t('下载 Everything') }}</button>
-      <button type="button" class="lf-btn lf-btn-quiet" :disabled="engineBusy" @click="loadStatus(true)">重试</button>
+      <div class="lf-banner-copy"><strong>{{ status.message }}</strong></div>
+      <button type="button" class="lf-btn lf-btn-quiet" @click="loadStatus(true)">重试</button>
     </div>
 
-    <div class="lf-top">
-      <label class="lf-search sunday-action-group">
-        <span class="lf-search-icon" aria-hidden="true">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-            <circle cx="8.5" cy="8.5" r="5.5" />
-            <path d="m13 13 3.5 3.5" stroke-linecap="round" />
-          </svg>
-        </span>
-        <input
-          v-model="query"
-          type="search"
-          placeholder="搜索本机文件"
-          aria-label="搜索本机文件"
-          @input="onQueryInput"
-          @keydown.enter="runSearch(true)"
-        >
-        <button v-if="query" type="button" class="lf-clear" aria-label="清除搜索" @click="clearQuery">×</button>
-      </label>
-
-      <div class="lf-scope sunday-action-group" role="group" aria-label="搜索范围">
-        <button
-          type="button"
-          class="lf-scope-btn"
-          :class="{ active: !scopeCurrent }" :aria-pressed="!scopeCurrent"
-          @click="setScope(false)"
-        >全电脑</button>
-        <button
-          type="button"
-          class="lf-scope-btn"
-          :class="{ active: scopeCurrent }" :aria-pressed="scopeCurrent"
-          :disabled="!browsePath"
-          :title="browsePath ? `只在 ${browsePath} 内搜索` : '先进入一个文件夹'"
-          @click="setScope(true)"
-        >当前目录</button>
-      </div>
-
-      <div class="lf-view-switch sunday-action-group" role="group" aria-label="展示方式">
-        <button type="button" :class="{ active: view === 'list' }" title="紧凑列表" aria-label="列表" :aria-pressed="view === 'list'" @click="setView('list')"><List :size="15" aria-hidden="true" /></button>
-        <button type="button" :class="{ active: view === 'details' }" title="详细信息" aria-label="详细信息" :aria-pressed="view === 'details'" @click="setView('details')"><Table2 :size="15" aria-hidden="true" /></button>
-        <button type="button" :class="{ active: view === 'grid' }" title="网格" aria-label="网格" :aria-pressed="view === 'grid'" @click="setView('grid')"><LayoutGrid :size="15" aria-hidden="true" /></button>
-        <button type="button" :class="{ active: view === 'waterfall' }" title="瀑布流" aria-label="瀑布流" :aria-pressed="view === 'waterfall'" @click="setView('waterfall')"><Columns3 :size="15" aria-hidden="true" /></button>
-      </div>
-    </div>
-
-    <div class="lf-filter-row">
-      <div class="lf-chips sunday-action-group" role="group" aria-label="文件类型">
-        <button
-          v-for="item in KINDS"
-          :key="item.value"
-          type="button"
-          class="lf-chip"
-          :class="{ active: kind === item.value }" :aria-pressed="kind === item.value"
-          @click="setKind(item.value)"
-        >{{ item.label }}</button>
-      </div>
-      <div class="lf-filter-spacer" />
-      <!-- 说明：(常用工具用图标，保留悬停提示和无障碍名称)。 -->
-      <button type="button" class="lf-icon-btn" :title="t('筛选')" :aria-label="t('筛选')" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen"><SlidersHorizontal aria-hidden="true" /></button>
-      <!-- 说明：(排序和筛选复用应用内菜单)。 -->
-      <UiSelect :model-value="sort" :options="sortOptions" class="lf-sort" :aria-label="t('排序')" :menu-min-width="120"
-        @update:model-value="sort = $event; runSearch(true)" />
-    </div>
-    <!-- 说明：(一次查询同时按路径和资产属性收窄范围)。 -->
-    <form v-if="filtersOpen" class="lf-advanced" data-library-apply-filters @submit.prevent="applyFilters">
-      <label class="lf-field"><span>{{ t('目录或磁盘') }}</span><input v-model="filters.scope" data-library-filter-scope type="text" placeholder="E:\\" /></label>
+    <!-- The host header has exactly three surfaces: navigation, search or selection actions, and file tools. -->
+    <Teleport :to="toolsTarget || 'body'" :disabled="!toolsTarget">
+      <div ref="tools" class="lf-tools" @keydown.esc.stop.prevent="onEscape">
+        <div class="lf-dock">
+          <div v-if="selected.length" class="lf-batchbar sunday-action-group" role="group" aria-label="选中文件操作">
+            <span class="lf-selection" aria-live="polite">{{ selected.length }} 项</span>
+            <button type="button" title="收藏" aria-label="收藏" :disabled="batchFavoriteBusy" @click="batchFavorite"><Star /><span>{{ batchFavoriteBusy ? '正在收藏' : '收藏' }}</span></button>
+            <button type="button" title="标签" aria-label="标签" @click="openDialog('tagBatch')"><Tag /><span>标签</span></button>
+            <button type="button" title="加入集合" aria-label="加入集合" @click="openCollectionPicker"><FolderPlus /><span>加入集合</span></button>
+            <button type="button" title="复制" aria-label="复制" @click="copySelection('copy')"><Copy /><span>复制</span></button>
+            <button type="button" title="剪切" aria-label="剪切" @click="copySelection('cut')"><Scissors /><span>剪切</span></button>
+            <button v-if="selected.length === 1" type="button" title="重命名" aria-label="重命名" @click="openDialog('rename')">
+              <PencilLine /><span>重命名</span>
+            </button>
+            <button type="button" class="lf-trash" title="删除" aria-label="删除" @click="openDialog('trash')"><Trash2 /><span>删除</span></button>
+            <button type="button" title="取消选择" aria-label="取消选择" @click="exitSelection"><X /><span>取消</span></button>
+          </div>
+          <label v-else class="lf-search sunday-action-group">
+            <Search :size="19" aria-hidden="true" />
+            <input v-model="query" type="search" :placeholder="scopeCurrent && browsePath ? '搜索当前目录' : '搜索本机文件'"
+              title="输入即搜，支持 size:&gt;1gb、dm:7days" aria-label="搜索本机文件"
+              @input="onQueryInput" @keydown.enter="runSearch(true)">
+            <button v-if="query" type="button" class="lf-clear" aria-label="清除搜索" @click="clearQuery"><X :size="17" /></button>
+          </label>
+        </div>
+        <div class="lf-capsule sunday-action-group" role="group" aria-label="文件操作">
+          <button type="button" :aria-label="multi ? '退出多选' : '多选'" :title="multi ? '退出多选' : '多选'"
+            :aria-pressed="multi" :class="{ active: multi }" :disabled="!multi && !items.length" @click="toggleMulti">
+            <ListChecks :size="17" aria-hidden="true" />
+            <span>多选</span>
+          </button>
+          <button type="button" aria-label="筛选" title="筛选" :aria-expanded="panel === 'filter'"
+            :class="{ active: panel === 'filter' || filtering }" @click="togglePanel('filter')">
+            <SlidersHorizontal :size="17" aria-hidden="true" /><span>筛选</span>
+          </button>
+        </div>
+        <section v-if="panel === 'filter'" class="lf-panel lf-filter-panel" role="group" aria-label="文件筛选">
+          <div class="lf-panel-line">
+            <h3>文件类型</h3>
+            <button type="button" class="lf-reset" :disabled="!filtering" @click="resetFilters">重置</button>
+          </div>
+          <div class="lf-chips sunday-action-group" role="group" aria-label="文件类型">
+            <button
+              v-for="item in KINDS"
+              :key="item.value"
+              type="button"
+              class="lf-chip"
+              :class="{ active: kind === item.value }" :aria-pressed="kind === item.value"
+              @click="setKind(item.value)"
+            >{{ item.label }}</button>
+          </div>
+          <div class="lf-panel-line"><h3>搜索范围</h3>
+            <div class="lf-scope sunday-action-group" role="group" aria-label="搜索范围">
+              <button
+                type="button"
+                class="lf-scope-btn"
+                :class="{ active: !scopeCurrent }" :aria-pressed="!scopeCurrent"
+                @click="setScope(false)"
+              >{{ searchSource === 'local' ? '本机位置' : '全电脑' }}</button>
+              <button
+                type="button"
+                class="lf-scope-btn"
+                :class="{ active: scopeCurrent }" :aria-pressed="scopeCurrent"
+                :disabled="!browsePath"
+                :title="browsePath ? `只在 ${browsePath} 内搜索` : '先进入一个文件夹'"
+                @click="setScope(true)"
+              >当前目录</button>
+            </div>
+          </div>
+          <div class="lf-panel-line"><h3>展示方式</h3>
+            <div class="lf-view-switch sunday-action-group" role="group" aria-label="展示方式">
+              <button type="button" :class="{ active: view === 'list' }" :aria-pressed="view === 'list'" title="紧凑列表" @click="setView('list')">列表</button>
+              <button type="button" :class="{ active: view === 'grid' }" :aria-pressed="view === 'grid'" title="网格" @click="setView('grid')">网格</button>
+              <button type="button" :class="{ active: view === 'waterfall' }" :aria-pressed="view === 'waterfall'" title="瀑布流" @click="setView('waterfall')">瀑布</button>
+            </div>
+          </div>
+          <div class="lf-panel-line"><h3>排序</h3>
+            <UiSelect :model-value="allAssetsView ? allAssetsSort : sort" :options="sortOptions" class="lf-sort" :aria-label="t('排序')" :menu-min-width="140" @update:model-value="setSort" />
+          </div>
+    <!-- user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(一次查询同时按路径和资产属性收窄范围)。 -->
+    <form class="lf-advanced" data-library-apply-filters @submit.prevent="applyFilters(); closePanel()">
+      <label v-if="!allAssetsView" class="lf-field"><span>{{ t('目录或磁盘') }}</span><input v-model="filters.scope" data-library-filter-scope type="text" placeholder="E:\\" /></label>
       <label class="lf-field"><span>{{ t('标签') }}</span><input v-model="filters.tags" data-library-filter-tags type="text" :placeholder="t('逗号分隔')" /></label>
       <div class="lf-field"><span>{{ t('最低评分') }}</span>
         <UiSelect :model-value="String(filters.rating)" :options="ratingOptions" :aria-label="t('最低评分')" :menu-min-width="96"
@@ -97,90 +99,82 @@
       <button type="submit" class="lf-btn">{{ t('应用') }}</button>
       <button type="button" class="lf-btn lf-btn-quiet" @click="clearFilters">{{ t('清除筛选') }}</button>
     </form>
+        </section>
+      </div>
+    </Teleport>
 
     <div class="lf-shell" :class="{ 'has-preview': previewOpen }">
       <aside class="lf-rail" :class="{ open: railOpen }" aria-label="位置与资产">
         <section class="lf-rail-section">
           <h3>位置</h3>
-          <div class="lf-rail-options sunday-action-group">
-            <button v-if="projectRoot" type="button" class="lf-rail-item"
-              :class="{ active: atProjectRoot }" :aria-current="atProjectRoot ? 'location' : undefined"
-              :title="projectRoot" @click="openLocation(projectRoot)">
-              <FolderOpen :size="14" class="lf-rail-icon" aria-hidden="true" />
-              <span class="lf-rail-label">{{ t('当前项目') }}</span>
-            </button>
-            <button
-              v-for="root in locationRoots"
-              :key="root.path"
-              type="button"
-              class="lf-rail-item"
-              :class="{ active: mode === 'browse' && browsePath === root.path }"
-              :aria-current="(mode === 'browse' && browsePath === root.path) ? 'location' : undefined"
-              :title="root.path"
-              @click="openLocation(root.path)"
-            >
-              <span class="lf-rail-icon" aria-hidden="true">{{ root.kind === 'drive' ? '▣' : '▸' }}</span>
-              <span class="lf-rail-label">{{ root.name }}</span>
-            </button>
-          </div>
+          <button v-if="projectRoot" type="button" class="lf-rail-item"
+            :class="{ active: atProjectRoot }" :aria-current="atProjectRoot ? 'location' : undefined"
+            :title="projectRoot" @click="openLocation(projectRoot)">
+            <FolderOpen :size="14" class="lf-rail-icon" aria-hidden="true" />
+            <span class="lf-rail-label">{{ t('当前项目') }}</span>
+          </button>
+          <button
+            v-for="root in locationRoots"
+            :key="root.path"
+            type="button"
+            class="lf-rail-item"
+            :class="{ active: mode === 'browse' && browsePath === root.path }"
+            :title="root.path"
+            @click="openLocation(root.path)"
+          >
+            <span class="lf-rail-icon" aria-hidden="true">{{ root.kind === 'drive' ? '▣' : '▸' }}</span>
+            <span class="lf-rail-label">{{ root.name }}</span>
+          </button>
         </section>
 
         <section class="lf-rail-section">
           <h3>我的资产</h3>
-          <div class="lf-rail-options sunday-action-group">
-            <button
-              type="button"
-              class="lf-rail-item"
-              :class="{ active: mode === 'assets' && assetFilter === 'all' }"
-              :aria-current="(mode === 'assets' && assetFilter === 'all') ? 'location' : undefined"
-              @click="openAssetFilter('all')"
-            ><span class="lf-rail-icon" aria-hidden="true">◇</span><span class="lf-rail-label">全部资产</span></button>
-            <button
-              type="button"
-              class="lf-rail-item"
-              :class="{ active: mode === 'assets' && assetFilter === 'favorite' }"
-              :aria-current="(mode === 'assets' && assetFilter === 'favorite') ? 'location' : undefined"
-              @click="openAssetFilter('favorite')"
-            ><span class="lf-rail-icon" aria-hidden="true">★</span><span class="lf-rail-label">收藏</span></button>
-            <button
-              type="button"
-              class="lf-rail-item"
-              :class="{ active: mode === 'assets' && assetFilter === 'five' }"
-              :aria-current="(mode === 'assets' && assetFilter === 'five') ? 'location' : undefined"
-              @click="openAssetFilter('five')"
-            ><span class="lf-rail-icon" aria-hidden="true">✦</span><span class="lf-rail-label">四星以上</span></button>
-          </div>
+          <button
+            type="button"
+            class="lf-rail-item"
+            :class="{ active: mode === 'assets' && assetFilter === 'all' }"
+            @click="openAssetFilter('all')"
+          ><span class="lf-rail-icon" aria-hidden="true">◇</span><span class="lf-rail-label">全部资产</span></button>
+          <button
+            type="button"
+            class="lf-rail-item"
+            :class="{ active: mode === 'assets' && assetFilter === 'favorite' }"
+            @click="openAssetFilter('favorite')"
+          ><span class="lf-rail-icon" aria-hidden="true">★</span><span class="lf-rail-label">收藏</span></button>
+          <button
+            type="button"
+            class="lf-rail-item"
+            :class="{ active: mode === 'assets' && assetFilter === 'five' }"
+            @click="openAssetFilter('five')"
+          ><span class="lf-rail-icon" aria-hidden="true">✦</span><span class="lf-rail-label">四星以上</span></button>
         </section>
 
         <section class="lf-rail-section">
           <h3 class="lf-rail-heading">
             集合
-            <button type="button" class="lf-icon-btn sunday-action" :title="t('新建集合')" :aria-label="t('新建集合')" @click="openDialog('newCollection')"><Plus aria-hidden="true" /></button>
+            <button type="button" class="lf-icon-btn" :title="t('新建集合')" :aria-label="t('新建集合')" @click="openDialog('newCollection')"><Plus aria-hidden="true" /></button>
           </h3>
-          <div class="lf-rail-options sunday-action-group">
-            <button
-              v-for="collection in collections"
-              :key="collection.collection_id"
-              type="button"
-              class="lf-rail-item"
-              :class="{ active: mode === 'collection' && activeCollection?.collection_id === collection.collection_id }"
-              :aria-current="(mode === 'collection' && activeCollection?.collection_id === collection.collection_id) ? 'location' : undefined"
-              :title="collection.kind === 'smart' ? '智能集合：条件自动匹配' : '普通集合'"
-              @click="openCollection(collection)"
-            >
-              <span class="lf-rail-icon" aria-hidden="true">{{ collection.kind === 'smart' ? '⚡' : '▤' }}</span>
-              <span class="lf-rail-label">{{ collection.name }}</span>
-              <span class="lf-rail-count">{{ collection.count }}</span>
-            </button>
-          </div>
+          <button
+            v-for="collection in collections"
+            :key="collection.collection_id"
+            type="button"
+            class="lf-rail-item"
+            :class="{ active: activeCollection?.collection_id === collection.collection_id }"
+            :title="collection.kind === 'smart' ? '智能集合：条件自动匹配' : '普通集合'"
+            @click="openCollection(collection)"
+          >
+            <span class="lf-rail-icon" aria-hidden="true">{{ collection.kind === 'smart' ? '⚡' : '▤' }}</span>
+            <span class="lf-rail-label">{{ collection.name }}</span>
+            <span class="lf-rail-count">{{ collection.count }}</span>
+          </button>
         </section>
       </aside>
 
       <section class="lf-main">
-        <!-- 说明：(全部磁盘只从地址栏进入，当前路径可就地编辑)。 -->
+        <!-- user:“入口去重、小零碎文字或控件图标化”+(全部磁盘只从地址栏进入，当前路径可就地编辑)。 -->
         <div class="lf-browse-bar">
-          <button type="button" class="lf-icon-btn lf-rail-toggle sunday-action" :title="t('位置、资产与集合')" :aria-label="t('位置')" :aria-expanded="railOpen" @click="railOpen = !railOpen"><PanelLeft aria-hidden="true" /></button>
-          <div class="lf-nav sunday-action-group">
+          <button type="button" class="lf-icon-btn lf-rail-toggle" :title="t('位置、资产与集合')" :aria-label="t('位置')" :aria-expanded="railOpen" @click="railOpen = !railOpen"><PanelLeft aria-hidden="true" /></button>
+          <div class="lf-nav">
             <button type="button" class="lf-icon-btn" title="后退" aria-label="后退" :disabled="!canBack" @click="goBack">
               <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12.5 5 7 10l5.5 5" stroke-linecap="round" stroke-linejoin="round" /></svg>
             </button>
@@ -217,8 +211,13 @@
           <span class="lf-result-summary">
             <template v-if="mode === 'browse'">{{ items.length }} 个项目</template>
             <template v-else-if="total !== null">{{ total.toLocaleString() }} 个结果</template>
+            <!-- user:“为什么不一样？”+(结果旁显示生效的文件类型，并可直接切回全部类型)。 -->
+            <button v-if="mode === 'search' && kindFiltered" type="button" class="lf-chip"
+              :title="t('显示全部类型')" :aria-label="t('显示全部类型')" @click="setKind('all')">
+              {{ activeKindLabel }} <X :size="12" aria-hidden="true" />
+            </button>
           </span>
-          <div class="lf-actions sunday-action-group">
+          <div class="lf-actions">
             <UiSelect v-if="browsePath" class="lf-duplicate-select" :aria-label="t('查找重复文件')" :disabled="loading"
               :model-value="mode === 'duplicates' ? duplicateMethod : ''" :options="duplicateOptions" :menu-min-width="140"
               @update:model-value="selectDuplicates" />
@@ -226,7 +225,8 @@
             <button type="button" class="lf-icon-btn" :title="t('新建文件夹')" :aria-label="t('新建文件夹')" @click="openDialog('mkdir')"><FolderPlus aria-hidden="true" /></button>
             <button v-if="clipboard.paths.length && mode === 'browse'" data-library-paste type="button"
               class="lf-icon-btn" :title="t('粘贴') + ' (' + clipboard.paths.length + ')'" :aria-label="t('粘贴')" :disabled="!browsePath || Boolean(pasteProgress)" @click="pasteIntoBrowse"><ClipboardPaste aria-hidden="true" /></button>
-            <button v-if="!error" type="button" class="lf-icon-btn" :title="t('刷新')" :aria-label="t('刷新')" :disabled="loading" @click="refreshCurrent"><RefreshCw aria-hidden="true" /></button>
+            <button v-if="pendingSearchId" type="button" class="lf-btn lf-btn-quiet" @click="stopSearch">停止搜索</button>
+            <button v-else-if="!error" type="button" class="lf-icon-btn" :title="t('刷新')" :aria-label="t('刷新')" :disabled="loading" @click="refreshCurrent"><RefreshCw aria-hidden="true" /></button>
             <button type="button" class="lf-icon-btn" :title="t('保存为集合')" :aria-label="t('保存为集合')" :disabled="!query && !kindFiltered && !advancedFiltered" @click="saveSmartCollection"><BookmarkPlus aria-hidden="true" /></button>
           </div>
         </div>
@@ -238,23 +238,13 @@
             :disabled="pasteProgress.cancelled" @click="pasteProgress.cancelled = true">{{ t('停止剩余项') }}</button>
         </div>
 
-        <!-- 选中后才出现的一条动作；不选中时不占版面、不挤压结果。 -->
-        <div v-if="selected.length" class="lf-batchbar sunday-action-group" aria-label="批量操作">
-          <span class="lf-selection">{{ selected.length }} 已选</span>
-          <button type="button" class="lf-icon-btn" :title="t('收藏')" :aria-label="t('收藏')" @click="batchFavorite"><Star aria-hidden="true" /></button>
-          <button type="button" class="lf-icon-btn" :title="t('标签')" :aria-label="t('标签')" @click="openDialog('tagBatch')"><Tag aria-hidden="true" /></button>
-          <button type="button" class="lf-icon-btn" :title="t('加入集合')" :aria-label="t('加入集合')" @click="openCollectionPicker"><FolderInput aria-hidden="true" /></button>
-          <button type="button" class="lf-icon-btn" :title="t('复制')" :aria-label="t('复制')" @click="copySelection('copy')"><Copy aria-hidden="true" /></button>
-          <button type="button" class="lf-icon-btn" :title="t('剪切')" :aria-label="t('剪切')" @click="copySelection('cut')"><Scissors aria-hidden="true" /></button>
-          <button v-if="selected.length === 1" type="button" class="lf-icon-btn" :title="t('重命名')" :aria-label="t('重命名')" @click="openDialog('rename')"><Pencil aria-hidden="true" /></button>
-          <button type="button" class="lf-icon-btn" :title="t('删除')" :aria-label="t('删除')" @click="openDialog('trash')"><Trash2 aria-hidden="true" /></button>
-          <button type="button" class="lf-icon-btn" :title="t('取消选择')" :aria-label="t('取消选择')" @click="selected = []"><X aria-hidden="true" /></button>
-        </div>
-
-        <div v-if="error" class="lf-error" role="alert">
+        <div v-if="searchNotice && !error && status?.state !== 'connection_failed'" role="status"
+          class="lf-search-notice" :title="indexReason">{{ searchNotice }}</div>
+        <div v-if="error && status?.state !== 'connection_failed'" class="lf-error" role="alert">
           <SundayStatusMark kind="error" :size="18" />
           <span>{{ error }}</span>
           <button type="button" class="lf-btn lf-btn-quiet" @click="refreshCurrent">重试</button>
+          <ErrorFeedback area="Files" :error="error" />
         </div>
 
         <div v-if="view === 'details' && items.length" class="lf-details-header" aria-hidden="true">
@@ -265,10 +255,11 @@
           <div v-if="loading && !items.length" class="lf-loading" role="status">
             <SundayStatusMark kind="loading" :size="18" />正在搜索…
           </div>
-          <div v-else-if="!items.length" class="lf-empty">
+          <div v-else-if="!items.length && !error && !searchStopped && status?.state !== 'connection_failed'" class="lf-empty">
             <SundayStatusMark kind="empty" />
             <p v-if="mode === 'duplicates'">{{ t('没有找到符合条件的重复文件') }}</p>
             <p v-else-if="mode === 'browse'">这个文件夹是空的。</p>
+            <p v-else-if="searchNotice && total === null && query">已查位置中没有匹配项。</p>
             <p v-else-if="query">没有找到匹配的文件。</p>
             <p v-else>输入关键词开始搜索，或从左侧进入一个磁盘。</p>
           </div>
@@ -288,17 +279,20 @@
                 missing: item.missing,
               }"
               :data-path="item.path"
+              :aria-pressed="selected.includes(item.path)"
               role="button"
               tabindex="0"
               @click="onItemClick(item, $event)"
-              @dblclick="activateItem(item)"
-              @keydown.enter="openPreview(item)"
+              @dblclick="!multi && activateItem(item)"
+              @keydown.enter="multi ? toggleSelect(item) : openPreview(item)"
               @keydown.space.prevent="toggleSelect(item)"
             >
+              <span v-if="!item.missing && (multi || selected.includes(item.path))" class="lf-check" aria-hidden="true" />
               <div class="lf-thumb" :data-kind="item.kind">
                 <img
                   v-if="!item.missing && thumbs.get(item.path)"
                   :src="thumbs.get(item.path)"
+                  :class="{ 'lf-native-icon': hasNativeFileIcon(item.path) }"
                   :alt="item.name"
                   loading="lazy"
                 >
@@ -331,7 +325,9 @@
 
       <aside v-if="previewOpen" class="lf-preview" aria-label="文件预览">
         <header class="lf-preview-head">
-          <ScanEye class="lf-preview-icon" :size="20" aria-hidden="true" />
+          <img v-if="!preview?.missing && hasNativeFileIcon(activePath) && thumbs.has(activePath)" class="lf-preview-icon lf-native-icon"
+            :src="thumbs.get(activePath)" alt="" width="20" height="20">
+          <ScanEye v-else class="lf-preview-icon" :size="20" aria-hidden="true" />
           <div class="lf-preview-title" :title="preview?.path || activePath">
             <h3>{{ preview?.name || baseName(activePath) }}</h3>
             <span>{{ preview ? `${formatSize(preview.size)} · ${formatDate(preview.modified_at)}` : '' }}</span>
@@ -351,10 +347,10 @@
         </header>
 
         <div class="lf-preview-body">
-          <div v-if="previewLoading" class="lf-loading" role="status"><SundayStatusMark kind="loading" :size="18" />读取中…</div>
+          <div v-if="previewLoading" class="lf-loading"><SundayStatusMark kind="loading" :size="18" />读取中…</div>
           <div v-else-if="preview?.error" class="lf-empty"><SundayStatus kind="error" stacked>{{ preview.error }}</SundayStatus></div>
           <template v-else-if="preview">
-            <!-- 说明：(原图通过桌面允许的跨源请求加载，失败时尝试已支持的缩略图转换)。 -->
+            <!-- user:“有些无法正常预览”+(原图通过桌面允许的跨源请求加载，失败时尝试已支持的缩略图转换)。 -->
             <div v-if="imageFallback === 'recovering'" class="lf-loading" role="status"><SundayStatusMark kind="loading" :size="18" />{{ t('正在读取图片') }}</div>
             <div v-else-if="imageFallback === 'failed'" class="lf-format-card" role="alert">
               <SundayStatusMark kind="error" :size="36" />
@@ -366,7 +362,7 @@
                 <button type="button" class="lf-icon-btn" :title="t('缩小')" :aria-label="t('缩小')" @click="zoom = Math.max(0.25, zoom - 0.25)"><Minus aria-hidden="true" /></button>
                 <span>{{ Math.round(zoom * 100) }}%</span>
                 <button type="button" class="lf-icon-btn" :title="t('放大')" :aria-label="t('放大')" @click="zoom = Math.min(4, zoom + 0.25)"><Plus aria-hidden="true" /></button>
-                <!-- 说明：(图片图标恢复适屏，向外箭头进入全屏)。 -->
+                <!-- user:“下方适应屏幕和全屏图标一样了”+(图片图标恢复适屏，向外箭头进入全屏)。 -->
                 <button type="button" class="lf-icon-btn" :title="t('适应屏幕')" :aria-label="t('适屏')" @click="zoom = 1"><Image aria-hidden="true" /></button>
                 <button type="button" class="lf-icon-btn" :title="t('全屏')" :aria-label="t('全屏')" @click="fullscreen = true"><Expand aria-hidden="true" /></button>
               </div>
@@ -377,7 +373,7 @@
             </div>
             <PreviewPdfViewer v-else-if="previewRoute?.kind === 'native' && previewRoute.family === 'pdf'"
               :key="preview.path" class="lf-pdf-viewer" :title="preview.name" :byte-length="preview.size" :open-ranges="openPdfRanges" />
-            <!-- 说明：(Office 点开直接预览，编辑原件从预览标题旁进入)。 -->
+            <!-- user:“易用/美观/简洁”+(Office 点开直接预览，编辑原件从预览标题旁进入)。 -->
             <div v-else-if="officeLoading" class="lf-loading" role="status"><SundayStatusMark kind="loading" :size="18" />{{ t('正在生成预览…') }}</div>
             <PreviewPdfViewer v-else-if="officePdf" :key="officePdf.id" class="lf-pdf-viewer" data-library-office-pdf
               :title="preview.name" :byte-length="officePdf.size" :open-ranges="openOfficeRanges" />
@@ -426,7 +422,7 @@
               <button type="button" class="lf-btn" @click="openLocation(preview.path)">进入文件夹</button>
             </div>
             <div v-else class="lf-format-card">
-              <SundayStatusMark kind="error" :size="36" />
+              <FileQuestion :size="30" aria-hidden="true" />
               <p>{{ previewRoute?.kind === 'unsupported' ? previewRoute.reason : t('无法生成预览') }}</p>
             </div>
           </template>
@@ -513,11 +509,18 @@
     </div>
 
     <footer class="lf-statusbar">
-      <span class="lf-engine" :data-state="status?.state || 'unknown'">
+      <span v-if="!searchNotice && !error && status?.state !== 'connection_failed'" class="lf-engine"
+        :data-state="searchSource === 'everything' || status?.engine === 'native' && status.state === 'ready' ? 'ready' : 'local'" :title="indexReason">
         <span class="lf-engine-dot" aria-hidden="true" />
         {{ engineLabel }}
       </span>
-      <span v-if="status?.indexed_items" class="lf-engine-detail">
+      <template v-if="(status?.state === 'not_running' || (status?.engine === 'native' && status.state === 'partial')) && status.can_start && searchSource !== 'everything'">
+        <span v-if="status.bundled_setup && status.state === 'not_running'">全盘搜索尚未启用</span>
+        <button type="button" class="lf-btn lf-btn-quiet" :disabled="engineBusy" @click="startEngine">
+          {{ status.engine === 'native' && status.state === 'partial' ? t('重试') : status.bundled_setup ? t('启用全盘搜索') : t('启动 Everything') }}
+        </button>
+      </template>
+      <span v-if="status?.indexed_items && searchSource !== 'local' && !error" class="lf-engine-detail">
         · 索引 {{ Number(status.indexed_items).toLocaleString() }} 项
       </span>
       <span class="lf-status-spacer" />
@@ -592,24 +595,24 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 本机文件：全盘搜索 + 目录浏览 + 预览 + 资产编辑。
  *
- * 搜索走 Everything（后端 libraryfs.*），浏览走文件系统；两条链路共用
+ * 搜索优先用 Everything，故障时转用有范围提示的内置搜索（后端 libraryfs.*），浏览走文件系统；两条链路共用
  * 同一个文件身份与资产账本。这里不复制文件、不重建索引，也不把搜索结果
  * 预先写进资产库。
  */
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import UiSelect from '@/components/UiSelect.vue'
 import FluentFileIcon from '@/icons/FluentFileIcon.vue'
-import {
-  BookmarkPlus, ClipboardPaste, Columns3, Copy, Expand, ExternalLink, FilePenLine,
-  FilePlus2, FolderInput, FolderOpen, FolderPlus,
-  Image, LayoutGrid, List, MapPin, Maximize2, Minus, Monitor, NotebookPen,
-  PanelLeft, Pencil, Plus, RefreshCw, ScanEye, Scissors, SlidersHorizontal, Star, Table2, Tag,
-  Trash2, X,
+import { ListChecks, PencilLine, Search, BookmarkPlus, ClipboardPaste, Copy, Expand, ExternalLink, FilePenLine,
+  FilePlus2, FileQuestion, FolderOpen, FolderPlus,
+  Image, MapPin, Maximize2, Minus, Monitor, NotebookPen,
+  PanelLeft, Plus, RefreshCw, ScanEye, Scissors, SlidersHorizontal, Star, Tag,
+  Trash2, X
 } from 'lucide-vue-next'
 import type { LamToolsTransport } from '@/transport/index.ts'
 import { t } from '@/i18n'
@@ -617,7 +620,6 @@ import { backendOriginUrl } from '@/plugins/assets'
 import { createPreviewRangeReader, createPreviewTransport, type PreviewRangeReader } from '@/preview/transport'
 import { copyText } from '@/helpers/clipboard'
 import { fileLocationCrumbs, fileLocationKey, parentFileLocation } from '@/helpers/fileLocation'
-import { openExternalUrl } from '@/helpers/openUrl'
 import PreviewMediaPlayer from '@/preview/PreviewMediaPlayer.vue'
 import { openInLightbox, previewLightboxAvailable } from '@/preview/usePreviewLightbox'
 import { filePreviewTarget } from '@/preview/target'
@@ -706,6 +708,7 @@ interface CollectionEntry {
 }
 
 const props = defineProps<{
+  toolsTarget?: HTMLElement | null
   requestRpc: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
   transport?: LamToolsTransport
   requestedFile?: string
@@ -726,22 +729,31 @@ const KINDS = [
 
 const status = ref<Record<string, any> | null>(null)
 const engineBusy = ref(false)
+const searchNotice = ref('')
+const searchSource = ref('')
+const searchIndexError = ref('')
+const pendingSearchId = ref('')
+const searchStopped = ref(false)
 const roots = ref<RootEntry[]>([])
 const collections = ref<CollectionEntry[]>([])
 const items = ref<FileItem[]>([])
-const total = ref<number | null>(0)
+const total = ref<number | null>(null)
 const pageHasMore = ref(false)
+let nextSearchCursor: string | null = null
 const loading = ref(false)
 const error = ref('')
 const message = ref('')
 const query = ref('')
 const kind = ref('all')
 const sort = ref('relevance')
+type AllAssetsSort = 'recent' | 'name' | 'date_modified' | 'size'
+const allAssetsSort = ref<AllAssetsSort>('recent')
+let allAssetsSpec: Record<string, unknown> | null = null
 const sortOptions = computed(() => [
-  { value: 'relevance', label: t('相关度') },
+  allAssetsView.value ? { value: 'recent', label: t('最近管理') } : { value: 'relevance', label: t('相关度') },
   { value: 'name', label: t('名称') },
   { value: 'date_modified', label: t('修改时间') },
-  { value: 'date_created', label: t('创建时间') },
+  ...(allAssetsView.value ? [] : [{ value: 'date_created', label: t('创建时间') }]),
   { value: 'size', label: t('大小') },
 ])
 const ratingOptions = computed(() => [
@@ -757,6 +769,7 @@ const duplicateOptions = computed(() => [
 const view = ref<ViewMode>('list')
 const mode = ref<Mode>('search')
 const assetFilter = ref<AssetFilter>('all')
+const allAssetsView = computed(() => mode.value === 'assets' && assetFilter.value === 'all')
 const browsePath = ref('')
 const browseParent = ref('')
 const pathInput = ref('')
@@ -765,7 +778,6 @@ const pathField = ref<HTMLInputElement | null>(null)
 const pathTrigger = ref<HTMLButtonElement | null>(null)
 const railOpen = ref(false)
 const scopeCurrent = ref(false)
-const filtersOpen = ref(false)
 const filters = reactive({ scope: '', tags: '', rating: 0, favorite: false })
 const advancedFiltered = computed(() => Boolean(filters.scope.trim() || filters.tags.trim() || filters.rating || filters.favorite))
 const duplicateMethod = ref('')
@@ -773,6 +785,7 @@ const directoryViews = new Map<string, ViewMode>()
 const activeCollection = ref<CollectionEntry | null>(null)
 
 const selected = ref<string[]>([])
+const batchFavoriteBusy = ref(false)
 const lastSelectedIndex = ref(-1)
 const activePath = ref('')
 const preview = ref<PreviewPayload | null>(null)
@@ -785,6 +798,7 @@ const officePdf = ref<{ id: string; size: number } | null>(null)
 const officeLoading = ref(false)
 const officeError = ref('')
 let officeTimer: ReturnType<typeof setTimeout> | undefined
+let officeConversionRequest: number | null = null
 const maxFormattedBytes = 64 * 1024 * 1024
 const officeOpen = ref(false)
 const officeClose = ref<HTMLButtonElement | null>(null)
@@ -801,7 +815,7 @@ const zoom = ref(1)
 const fullscreen = ref(false)
 const fullImage = ref('')
 const imageFallback = ref<'none' | 'recovering' | 'ready' | 'failed'>('none')
-// 说明：(让播放器直接以 Range 读取原件，拖动进度无需先装入整个文件)。
+// user:“文件预览/编辑什么的你一起完善一下……保障性能”+(让播放器直接以 Range 读取原件，拖动进度无需先装入整个文件)。
 const mediaUrl = computed(() => preview.value
   ? createPreviewTransport({ origin: backendOriginUrl() }).url(`/library/raw?path=${encodeURIComponent(preview.value.path)}`)
   : '')
@@ -847,6 +861,8 @@ let thumbQueue: string[] = []
 let thumbPending = new Set<string>()
 let searchToken = 0
 let disposed = false
+let catalogStatusTimer: number | undefined
+let statusRequest = 0
 const history = ref<string[]>([''])
 const historyIndex = ref(0)
 
@@ -854,18 +870,26 @@ const canBack = computed(() => historyIndex.value > 0)
 const canForward = computed(() => historyIndex.value < history.value.length - 1)
 const hasMore = computed(() => pageHasMore.value)
 const kindFiltered = computed(() => kind.value !== 'all')
+const activeKindLabel = computed(() => KINDS.find(item => item.value === kind.value)?.label ?? '')
 const engineLabel = computed(() => {
-  const state = status.value?.state
-  if (state === 'ready') return 'Everything 索引可用'
-  if (state === 'not_running') return 'Everything 未运行'
-  if (state === 'missing_cli') return '缺少 Everything 查询工具'
-  if (state === 'not_installed') return '未安装 Everything'
-  if (state === 'incompatible') return 'Everything 版本不兼容'
-  return state ? '搜索暂不可用' : '正在检测搜索索引'
+  if (status.value?.engine === 'native') return status.value.message || '本机索引'
+  if (searchSource.value === 'everything' || status.value?.state === 'ready') return 'Everything 索引可用'
+  return '内置搜索'
+})
+const indexReason = computed(() => {
+  if (status.value?.engine === 'native') return status.value.message || ''
+  if (searchSource.value === 'everything') return ''
+  const reason = searchIndexError.value || status.value?.state
+  if (reason === 'timeout') return 'Everything 索引响应超时'
+  if (reason === 'missing_cli') return 'Everything 查询工具不可用'
+  if (reason === 'not_running') return 'Everything 未运行'
+  if (reason === 'not_installed') return '未安装 Everything'
+  if (reason === 'incompatible') return 'Everything 版本不兼容'
+  return reason && reason !== 'ready' ? '索引加速暂不可用' : ''
 })
 
 const crumbs = computed(() => fileLocationCrumbs(browsePath.value))
-// 说明：(项目根目录与普通位置共用浏览及历史功能)。
+// user:“左栏可以有一个快捷入口直接导航到项目目录”+(项目根目录与普通位置共用浏览及历史功能)。
 const projectKey = computed(() => fileLocationKey(props.projectRoot || ''))
 const atProjectRoot = computed(() => mode.value === 'browse' && !!projectKey.value && fileLocationKey(browsePath.value) === projectKey.value)
 const locationRoots = computed(() => projectKey.value
@@ -921,11 +945,33 @@ function formatDate(value: string): string {
 }
 
 async function loadStatus(refresh = false): Promise<void> {
+  const reconnecting = status.value?.state === 'connection_failed'
+  if (catalogStatusTimer !== undefined) window.clearTimeout(catalogStatusTimer)
+  catalogStatusTimer = undefined
+  const request = ++statusRequest
+  const wasIndexing = status.value?.engine === 'native' && status.value.state === 'indexing'
   try {
-    status.value = await rpc('libraryfs.status', { refresh })
-    if (refresh && status.value?.available && mode.value === 'search') void runSearch(true)
-  } catch (err) {
-    status.value = { state: 'error', message: `无法读取搜索状态：${String(err)}` }
+    const next = await rpc('libraryfs.status', { refresh })
+    if (disposed || request !== statusRequest) return
+    status.value = next
+    const settled = wasIndexing && next.engine === 'native' && next.state !== 'indexing'
+    if (settled) message.value = ''
+    if (reconnecting) {
+      void loadRoots()
+      void loadCollections()
+      if (refresh) refreshCurrent()
+    } else if ((refresh || (settled && !loading.value && !previewOpen.value && !selected.value.length && !searchStopped.value)) && next.available && mode.value === 'search') {
+      void runSearch(true)
+    }
+  } catch {
+    if (disposed || request !== statusRequest) return
+    // user:“LamTools direct transport connection failed”+(断线时提供一个重试入口，并避免把断线表示为零结果)。
+    status.value = { state: 'connection_failed', message: t('暂时无法连接 Sunday 本机服务') }
+    total.value = null
+  } finally {
+    if (!disposed && request === statusRequest && status.value?.engine === 'native' && status.value.state === 'indexing') {
+      catalogStatusTimer = window.setTimeout(() => void loadStatus(), 1500)
+    }
   }
 }
 
@@ -933,32 +979,11 @@ async function startEngine(): Promise<void> {
   engineBusy.value = true
   try {
     const result = await rpc('libraryfs.start_engine')
-    if (result.error || !result.started) throw new Error(String(result.error || t('无法启动 Everything')))
-    message.value = t('已请求启动 Everything，可在索引就绪后重试')
+    if (result.error || !result.started) throw new Error(String(result.error || t('无法启动搜索索引')))
+    message.value = status.value?.engine === 'native' ? '本机索引正在后台建立' : t('已请求启动 Everything，可在索引就绪后重试')
     await loadStatus(true)
   } catch (err) {
     message.value = String(err)
-  } finally {
-    engineBusy.value = false
-  }
-}
-
-async function installEngine(): Promise<void> {
-  engineBusy.value = true
-  message.value = '正在下载 Everything 查询工具…'
-  try {
-    const data = await rpc('libraryfs.setup')
-    const installation = (data.installation || {}) as Record<string, any>
-    await loadStatus(true)
-    if (installation.already_present) {
-      message.value = '查询工具已经存在，已重新检测'
-    } else {
-      message.value = `查询工具已安装到 ${installation.path || '应用数据目录'}`
-    }
-    if (status.value?.available) await runSearch(true)
-    else if (status.value?.state === 'not_running') message.value += '；启动 Everything 后点重试'
-  } catch (err) {
-    message.value = `下载失败：${String(err)}`
   } finally {
     engineBusy.value = false
   }
@@ -982,19 +1007,50 @@ async function loadCollections(): Promise<void> {
   }
 }
 
+// user:“让它更稳定一些”+(编辑查询、离开页面、停止搜索都要中断旧扫描，不让旧结果抢回页面。)
+function beginNavigation(): number {
+  if (searchTimer) window.clearTimeout(searchTimer)
+  const id = pendingSearchId.value
+  pendingSearchId.value = ''
+  if (id) void rpc('libraryfs.search.cancel', { search_id: id }).catch(() => {})
+  searchNotice.value = ''
+  searchStopped.value = false
+  searchSource.value = ''
+  searchIndexError.value = ''
+  return ++searchToken
+}
+
+function stopSearch(): void {
+  beginNavigation()
+  loading.value = false
+  pageHasMore.value = false
+  selected.value = []
+  lastSelectedIndex.value = -1
+  searchStopped.value = true
+  searchNotice.value = '已停止搜索'
+}
+
 function onQueryInput(): void {
-  if (mode.value !== 'search') {
+  const token = beginNavigation()
+  pageHasMore.value = false
+  loading.value = true
+  if (!allAssetsView.value && mode.value !== 'search') {
     mode.value = 'search'
     activeCollection.value = null
     assetFilter.value = 'all'
   }
-  if (searchTimer) window.clearTimeout(searchTimer)
-  searchTimer = window.setTimeout(() => void runSearch(true), 260)
+  searchTimer = window.setTimeout(() => {
+    if (!disposed && token === searchToken) void runSearch(true)
+  }, 260)
 }
 
 function clearQuery(): void {
   query.value = ''
   scopeCurrent.value = false
+  if (allAssetsView.value) {
+    void runSearch(true)
+    return
+  }
   mode.value = browsePath.value && !advancedFiltered.value ? 'browse' : 'search'
   activeCollection.value = null
   assetFilter.value = 'all'
@@ -1012,9 +1068,22 @@ function setScope(current: boolean): void {
 
 function setKind(value: string): void {
   kind.value = value
+  if (allAssetsView.value) {
+    void runSearch(true)
+    return
+  }
   mode.value = 'search'
   activeCollection.value = null
   assetFilter.value = 'all'
+  void runSearch(true)
+}
+
+function setSort(value: string): void {
+  if (allAssetsView.value) {
+    allAssetsSort.value = value === 'name' || value === 'date_modified' || value === 'size' ? value : 'recent'
+  } else {
+    sort.value = value
+  }
   void runSearch(true)
 }
 
@@ -1044,6 +1113,10 @@ function currentSpec(): Record<string, unknown> {
 }
 
 function applyFilters(): void {
+  if (allAssetsView.value) {
+    void runSearch(true)
+    return
+  }
   mode.value = 'search'
   activeCollection.value = null
   assetFilter.value = 'all'
@@ -1056,68 +1129,134 @@ function clearFilters(): void {
   applyFilters()
 }
 
-async function runSearch(reset = true, append = false): Promise<void> {
+// Free-text search and smart collections consume the same ordered result protocol.
+async function collectResultWindow(
+  token: number, append: boolean, limit: number,
+  load: (params: Record<string, unknown>) => Promise<Record<string, any>>,
+  replaceSelection: () => void,
+): Promise<'complete' | 'superseded' | 'expired'> {
+  let cursor = append ? nextSearchCursor : null
+  let offset = append ? items.value.length : 0
+  let remaining = limit
+  let firstChunk = true
+  if (!append) {
+    nextSearchCursor = null
+    items.value = []
+    total.value = null
+    pageHasMore.value = false
+  }
+  while (remaining > 0) {
+    const id = globalThis.crypto?.randomUUID?.() || ('files-' + Date.now() + '-' + Math.random().toString(36).slice(2))
+    pendingSearchId.value = id
+    let data: Record<string, any>
+    try {
+      data = await load({
+        offset, limit: remaining, resumable: true, search_id: id, ...(cursor ? { cursor } : {}),
+      })
+    } finally {
+      if (pendingSearchId.value === id) pendingSearchId.value = ''
+    }
+    if (disposed || token !== searchToken) return 'superseded'
+    if (data.error) {
+      // A Core restart or edited collection invalidates its continuation.
+      if ((cursor || append) && data.error.code === 'invalid_search_cursor') return 'expired'
+      throw new Error(String(data.error.message || data.error))
+    }
+    searchNotice.value = data.search_notice || ''
+    searchSource.value = data.source || ''
+    searchIndexError.value = data.index_error || ''
+    const next = (data.items || []) as FileItem[]
+    items.value = append || !firstChunk ? [...items.value, ...next] : next
+    updatePageInfo(data, next.length)
+    if (!append && firstChunk) replaceSelection()
+    firstChunk = false
+    const following = typeof data.cursor === 'string' && data.cursor ? data.cursor : null
+    nextSearchCursor = following
+    if (!data.scan_pending || !following || following === cursor) break
+    cursor = following
+    offset += next.length
+    remaining -= next.length
+  }
+  return 'complete'
+}
+
+async function runSearch(reset = true, append = false, allowCursorRestart = true): Promise<void> {
   if (mode.value === 'browse' && !query.value.trim() && !append) {
     await loadBrowse(browsePath.value, false)
     return
   }
-  const token = ++searchToken
+  const token = beginNavigation()
   loading.value = true
   error.value = ''
   try {
-    const offset = append ? items.value.length : 0
-    const data = await rpc('libraryfs.search', {
-      ...currentSpec(),
-      offset,
-      limit: 60,
-      only_assets: mode.value === 'assets',
-    })
+    const spec = currentSpec()
+    const onlyAssets = mode.value === 'assets'
+    const allAssets = allAssetsView.value
+    if (allAssets && (!append || !allAssetsSpec)) {
+      if (searchTimer) window.clearTimeout(searchTimer)
+      const { scope: _scope, ...filters } = spec
+      // Keep the applied query fixed for all of its pages, not the state of a still-open filter form.
+      allAssetsSpec = { ...filters, sort: allAssetsSort.value, descending: allAssetsSort.value === 'date_modified' }
+    }
+    const appliedAssetsSpec = allAssetsSpec
+    const result = await collectResultWindow(token, append, 60,
+      async params => {
+        if (!allAssets) return rpc('libraryfs.search', { ...spec, ...params, only_assets: onlyAssets })
+        const data = await rpc('libraryfs.asset.list', {
+          ...appliedAssetsSpec, ...params, ordered_asset_page: true, refresh: true,
+        })
+        return { ...data, items: (data.assets || []).map(assetAsItem) }
+      },
+      () => {
+        selected.value = []
+        lastSelectedIndex.value = -1
+        resetResultsScroll()
+      },
+    )
     if (disposed || token !== searchToken) return
-    const failure = data.error as Record<string, unknown> | undefined
-    if (failure) {
-      error.value = String(failure.message || failure)
-      if (!append) items.value = []
-      total.value = 0
-      pageHasMore.value = false
-      return
+    if (result === 'expired') {
+      if (allowCursorRestart) {
+        await runSearch(true, false, false)
+        return
+      }
+      nextSearchCursor = null
+      throw new Error('继续搜索失败，请刷新后重试。')
     }
-    const next = (data.items || []) as FileItem[]
-    items.value = append ? [...items.value, ...next] : next
-    updatePageInfo(data, next.length)
-    if (!append) {
-      selected.value = []
-      lastSelectedIndex.value = -1
-      resetResultsScroll()
-    }
+    if (status.value?.state === 'connection_failed') void loadStatus()
+    if (!append && previewOpen.value && !items.value.some(item => item.path === activePath.value)) closePreview()
   } catch (err) {
     if (token !== searchToken) return
     error.value = `搜索失败：${String(err)}`
-    if (!append) items.value = []
+    if (!append && !nextSearchCursor) {
+      items.value = []
+      total.value = null
+      pageHasMore.value = false
+    }
   } finally {
     if (token === searchToken) loading.value = false
   }
 }
 
-async function loadBrowse(path: string, pushHistory = true, append = false): Promise<void> {
-  const token = ++searchToken
+async function loadBrowse(path: string, pushHistory = true, append = false): Promise<number> {
+  const token = beginNavigation()
   loading.value = true
   error.value = ''
   mode.value = 'browse'
   activeCollection.value = null
   try {
     const data = await rpc('libraryfs.browse', { path, sort: sort.value, limit: 200, offset: append ? items.value.length : 0 })
-    if (disposed || token !== searchToken) return
+    if (disposed || token !== searchToken) return token
     if (data.error) {
       error.value = String(data.error)
       items.value = []
       pageHasMore.value = false
-      return
+      return token
     }
     browsePath.value = String(data.path || path || '')
     if (!append) view.value = directoryViews.get(browsePath.value) ?? view.value
     browseParent.value = String(data.parent || '')
     pathInput.value = browsePath.value
-    // 说明：(返回「本机」时显示真实的磁盘入口，前进和后退保留同一条目录历史)。
+    // user:“修，如有类似问题都修”+(返回「本机」时显示真实的磁盘入口，前进和后退保留同一条目录历史)。
     const entries: FileItem[] = path ? data.entries || [] : ((data.roots || roots.value) as RootEntry[])
       .filter(entry => entry.kind === 'drive')
       .map(entry => ({ path: entry.path, name: entry.name, directory: '', extension: '', size: 0,
@@ -1139,6 +1278,7 @@ async function loadBrowse(path: string, pushHistory = true, append = false): Pro
   } finally {
     if (token === searchToken) loading.value = false
   }
+  return token
 }
 
 function openLocation(path: string): void {
@@ -1194,10 +1334,10 @@ function refreshCurrent(): void {
   else void runSearch(true)
 }
 
-// 说明：(重复文件检查接入同一结果区，支持预览和按组批量选择)。
+// user:“那你就去完成”+(重复文件检查接入同一结果区，支持预览和按组批量选择)。
 async function selectDuplicates(method: string): Promise<void> {
   if (!method) { await loadBrowse(browsePath.value, false); return }
-  const token = ++searchToken
+  const token = beginNavigation()
   duplicateMethod.value = method
   mode.value = 'duplicates'
   view.value = 'list'
@@ -1242,7 +1382,9 @@ function openAssetFilter(filter: AssetFilter): void {
 }
 
 async function loadAssetFilter(filter: AssetFilter, append = false): Promise<void> {
-  const token = ++searchToken
+  // The full Assets view uses its applied query for both the first page and continuation.
+  if (filter === 'all') return runSearch(true, append)
+  const token = beginNavigation()
   loading.value = true
   error.value = ''
   try {
@@ -1300,32 +1442,32 @@ function kindFromExtension(extension: unknown, isDir: boolean): string {
   return 'document'
 }
 
-async function openCollection(collection: CollectionEntry, append = false): Promise<void> {
-  const token = ++searchToken
+async function openCollection(collection: CollectionEntry, append = false, allowCursorRestart = true): Promise<void> {
+  const token = beginNavigation()
   activeCollection.value = collection
   mode.value = 'collection'
   loading.value = true
   error.value = ''
   try {
-    const data = await rpc('libraryfs.collection.items', {
-      collection_id: collection.collection_id,
-      limit: 300,
-      offset: append ? items.value.length : 0,
-    })
+    const result = await collectResultWindow(token, append, 300,
+      params => rpc('libraryfs.collection.items', { ...params, collection_id: collection.collection_id }),
+      () => { selected.value = []; resetResultsScroll() },
+    )
     if (disposed || token !== searchToken) return
-    if (data.error) throw new Error(String(data.error.message || data.error))
-    const next = (data.items || []) as FileItem[]
-    items.value = append ? [...items.value, ...next] : next
-    updatePageInfo(data, next.length)
-    if (!append) {
-      selected.value = []
-      resetResultsScroll()
+    if (result === 'expired') {
+      if (allowCursorRestart) await openCollection(collection, false, false)
+      else {
+        nextSearchCursor = null
+        throw new Error('继续搜索失败，请刷新后重试。')
+      }
     }
   } catch (err) {
     if (token === searchToken) {
       error.value = `读取集合失败：${String(err)}`
-      if (!append) items.value = []
-      pageHasMore.value = false
+      if (!nextSearchCursor) {
+        if (!append) items.value = []
+        pageHasMore.value = false
+      }
     }
   } finally {
     if (token === searchToken) loading.value = false
@@ -1338,13 +1480,14 @@ function updatePageInfo(data: Record<string, any>, loaded: number): void {
 }
 
 async function onItemClick(item: FileItem, event: MouseEvent): Promise<void> {
-  // 说明：(离线记录只供查看和重新关联，不能把旧路径当成原文件操作)。
+  // user:“检查一遍是否均实现到位，并找出最大的问题修复”+(离线记录只供查看和重新关联，不能把旧路径当成原文件操作)。
   if (item.missing) {
     selected.value = []
     await openPreview(item)
     return
   }
-  if (event.ctrlKey || event.metaKey) {
+  if (multi.value || event.ctrlKey || event.metaKey) {
+    if (previewOpen.value) closePreview()
     toggleSelect(item)
     return
   }
@@ -1418,7 +1561,7 @@ async function openPreview(item: FileItem): Promise<void> {
       showMissingAsset(item)
       return
     }
-    // 说明：(同一张格式表决定打开方式，复杂文件只由选中的查看器读取)。
+    // user:“完善文件预览功能”+(同一张格式表决定打开方式，复杂文件只由选中的查看器读取)。
     const route = resolvePreviewRoute(item.path)
     const ext = fileExtension(item.path)
     const view = item.is_dir ? 'metadata'
@@ -1430,6 +1573,14 @@ async function openPreview(item: FileItem): Promise<void> {
     if (disposed || request !== previewRequest || activePath.value !== item.path) return
     if (item.asset?.asset_id && data.asset?.asset_id !== item.asset.asset_id) {
       showMissingAsset(item)
+      return
+    }
+    if (data.error) {
+      preview.value = { ...data, path: data.path || item.path, name: data.name || item.name,
+        kind: data.kind || item.kind, extension: data.extension ?? item.extension,
+        mime: data.mime ?? '', size: data.size ?? item.size, modified_at: data.modified_at ?? item.modified_at,
+        is_dir: data.is_dir ?? item.is_dir, missing: data.missing ?? (!data.path || data.kind === 'missing') }
+      siblings.value = []
       return
     }
     preview.value = data
@@ -1495,9 +1646,18 @@ function stepSibling(direction: number): void {
   fullscreen.value = true
 }
 
+const nativeIconExtensions = new Set(['exe', 'dll', 'cpl', 'scr', 'ico', 'lnk', 'url'])
+const missingNativeIcons = new Set<string>()
+
+function hasNativeFileIcon(path: string): boolean {
+  return nativeIconExtensions.has(fileExtension(path))
+}
+
+// user:“如果那个文件有自己的图标，就直接用它自己的图标，比如说这个 MAA.EXE”+(可见结果按需加载透明图标，缺失时保留原图标)。
 function scheduleThumbs(list: FileItem[]): void {
   for (const item of list) {
-    if (!item.path || item.missing || item.is_dir || item.kind !== 'image' || thumbs.has(item.path) || thumbPending.has(item.path)) continue
+    if (!item.path || item.missing || item.is_dir || (item.kind !== 'image' && !hasNativeFileIcon(item.path))
+      || thumbs.has(item.path) || thumbPending.has(item.path) || missingNativeIcons.has(item.path)) continue
     if (thumbPending.size >= 144) break
     thumbPending.add(item.path)
     thumbQueue.push(item.path)
@@ -1519,6 +1679,12 @@ async function flushThumbs(): Promise<void> {
           if (oldest) thumbs.delete(oldest)
         }
         thumbs.set(String(entry.path), `data:${entry.mime || 'image/jpeg'};base64,${entry.data}`)
+      } else if (hasNativeFileIcon(String(entry.path))) {
+        if (missingNativeIcons.size >= 240) {
+          const oldest = missingNativeIcons.values().next().value
+          if (oldest) missingNativeIcons.delete(oldest)
+        }
+        missingNativeIcons.add(String(entry.path))
       }
     }
   } catch {
@@ -1536,7 +1702,7 @@ function onResultsScroll(): void {
   viewportHeight.value = element.clientHeight || 600
   if (loading.value || !hasMore.value) return
   if (element.scrollTop + element.clientHeight >= element.scrollHeight - 240) {
-    // 说明：(各视图续读当前查询，集合和资产不会跳回全盘搜索)。
+    // user:“那你就去完成”+(各视图续读当前查询，集合和资产不会跳回全盘搜索)。
     if (mode.value === 'browse') void loadBrowse(browsePath.value, false, true)
     else if (mode.value === 'collection' && activeCollection.value) void openCollection(activeCollection.value, true)
     else if (mode.value === 'assets') void loadAssetFilter(assetFilter.value, true)
@@ -1544,18 +1710,73 @@ function onResultsScroll(): void {
   }
 }
 
-function onEscape(): void {
-  if (officeOpen.value) { closeOfficePreview(); return }
-  if (fullscreen.value) { fullscreen.value = false; return }
-  if (dialog.value) { closeDialog(); return }
-  if (collectionPickerOpen.value) { collectionPickerOpen.value = false; return }
-  if (previewOpen.value) closePreview()
+type Panel = 'filter'
+const tools = ref<HTMLElement | null>(null)
+const panel = ref<Panel | null>(null)
+const multi = ref(false)
+const filtering = computed(() => advancedFiltered.value || kindFiltered.value || sort.value !== 'relevance' || scopeCurrent.value)
+function closePanel(restoreFocus = false): void {
+  if (restoreFocus && panel.value) tools.value?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus()
+  panel.value = null
 }
+function togglePanel(next: Panel): void {
+  railOpen.value = false
+  panel.value = panel.value === next ? null : next
+}
+function dismissOutside(event: Event): void {
+  const target = event.target as Element
+  if (target.closest?.('[data-full-area-back], .ui-select-menu')) return
+  const owner = tools
+  if (panel.value && !owner.value?.contains(target)) closePanel()
+  if (railOpen.value && !(event.target as Element)?.closest?.('.lf-rail, .lf-rail-toggle')) railOpen.value = false
+}
+function resetFilters(): void {
+  sort.value = 'relevance'
+  scopeCurrent.value = false
+  kind.value = 'all'
+  clearFilters()
+}
+function exitSelection(): void {
+  multi.value = false
+  selected.value = []
+  lastSelectedIndex.value = -1
+  closePreview()
+}
+function toggleMulti(): void {
+  closePanel()
+  if (multi.value) exitSelection()
+  else {
+    if (previewOpen.value) closePreview()
+    multi.value = true
+  }
+}
+
+// Close the topmost local layer first. Never forward the same Back twice.
+function handleBack(): boolean {
+  if (officeOpen.value) closeOfficePreview()
+  else if (fullscreen.value) fullscreen.value = false
+  else if (dialog.value) closeDialog()
+  else if (collectionPickerOpen.value) collectionPickerOpen.value = false
+  else if (panel.value) closePanel(true)
+  else if (railOpen.value) railOpen.value = false
+  else if (previewOpen.value || selected.value.length || multi.value) exitSelection()
+  else if (mode.value === 'assets' || mode.value === 'collection') openLocation('')
+  else if (query.value) clearQuery()
+  else if (kindFiltered.value) { kind.value = 'all'; clearQuery() }
+  else if (browsePath.value && canBack.value) goBack()
+  else if (browsePath.value) goUp()
+  else return false
+  return true
+}
+defineExpose({ handleBack })
+
+function onEscape(): void { handleBack() }
 
 async function updateAssetOnItem(path: string, patch: Record<string, unknown>): Promise<void> {
   const data = await rpc('libraryfs.asset.update', { path, ...patch })
   const asset = data.asset as Record<string, any> | undefined
-  if (!asset) return
+  if (!asset || typeof asset.asset_id !== 'string' || !asset.asset_id) throw new Error('未收到资产保存结果，请重试')
+  if (typeof patch.favorite === 'boolean' && asset.favorite !== patch.favorite) throw new Error('未确认收藏状态，请重试')
   const summary: AssetSummary = {
     asset_id: String(asset.asset_id || ''),
     display_name: String(asset.display_name || ''),
@@ -1651,15 +1872,34 @@ async function copyNoteLink(): Promise<void> {
   }
 }
 async function batchFavorite(): Promise<void> {
-  if (!selected.value.length) return
+  if (!selected.value.length || batchFavoriteBusy.value) return
+  const snapshot = [...selected.value]
+  const confirmed = new Set<string>()
+  let failure = ''
+  batchFavoriteBusy.value = true
   try {
-    for (const path of selected.value.slice(0, 200)) {
-      await updateAssetOnItem(path, { favorite: true })
+    // Keep each batch bounded; remaining choices stay available for the next click.
+    for (const path of snapshot.slice(0, 200)) {
+      if (disposed) break
+      try {
+        await updateAssetOnItem(path, { favorite: true })
+        confirmed.add(path)
+      } catch (err) {
+        // The receipt may be lost even after saving. Don't attempt the rest
+        // through a possibly disconnected Core; leave that idempotent choice selected.
+        failure = String(err)
+        break
+      }
     }
-    message.value = `已收藏 ${selected.value.length} 项`
-    await loadCollections()
-  } catch (err) {
-    message.value = `批量收藏失败：${String(err)}`
+    if (disposed) return
+    selected.value = selected.value.filter(path => !confirmed.has(path))
+    const unprocessed = snapshot.length - confirmed.size - (failure ? 1 : 0)
+    message.value = [`已收藏 ${confirmed.size} 项`, failure ? '1 项未确认' : '', unprocessed ? `${unprocessed} 项未处理` : ''].filter(Boolean).join('；')
+      + (failure ? `。${failure}` : '')
+    if (snapshot.some(path => !confirmed.has(path) && selected.value.includes(path))) message.value += '。可继续收藏剩余选中项'
+    if (confirmed.size) await loadCollections()
+  } finally {
+    batchFavoriteBusy.value = false
   }
 }
 
@@ -1682,7 +1922,7 @@ function copySelection(op: 'copy' | 'cut'): void {
 
 async function pasteIntoBrowse(): Promise<void> {
   if (!clipboard.paths.length || !browsePath.value || pasteProgress.value) return
-  // 说明：(进入目标目录后仍能粘贴，按项报告进度并只重试未完成项)。
+  // user:“吃掉……文件资源管理器它们的能力”+(进入目标目录后仍能粘贴，按项报告进度并只重试未完成项)。
   const target = browsePath.value
   const paths = [...clipboard.paths]
   const op = clipboard.op === 'cut' ? 'move' : 'copy'
@@ -1744,7 +1984,7 @@ async function confirmDialog(): Promise<void> {
   const action = dialog.value
   if (!action) return
   if (action === 'tagBatch') {
-    await batchTag()
+    try { await batchTag() } catch (err) { message.value = `保存失败：${String(err)}` }
     return
   }
   if (action === 'trash' || action === 'delete') {
@@ -1882,14 +2122,25 @@ function openPdfRanges(): PreviewRangeReader {
 }
 
 async function loadOfficePreview(path: string, request: number): Promise<void> {
+  if (disposed || request !== previewRequest || officeConversionRequest === request) return
+  officeConversionRequest = request
   try {
     const data = await rpc<{ id?: string; size?: number; error?: string }>('libraryfs.office.preview', { path })
     if (disposed || request !== previewRequest) return
-    if (data.id && data.size) officePdf.value = { id: data.id, size: data.size }
-    else officeError.value = data.error || ''
+    if (data.id && data.size) {
+      officePdf.value = { id: data.id, size: data.size }
+      officeError.value = ''
+    } else {
+      officePdf.value = null
+      officeError.value = data.error || ''
+    }
   } catch (error) {
-    if (!disposed && request === previewRequest) officeError.value = error instanceof Error ? error.message : String(error)
+    if (!disposed && request === previewRequest) {
+      officePdf.value = null
+      officeError.value = error instanceof Error ? error.message : String(error)
+    }
   } finally {
+    if (officeConversionRequest === request) officeConversionRequest = null
     if (!disposed && request === previewRequest) officeLoading.value = false
   }
 }
@@ -1920,22 +2171,24 @@ watch(() => selected.value.length, (length) => {
 })
 
 async function openRequestedFile(path: string): Promise<void> {
+  const navigation = searchToken
+  const previewIntent = previewRequest
+  const isCurrent = (token: number) => !disposed && token === searchToken && previewIntent === previewRequest
   try {
     const data = await rpc('libraryfs.stat', { path })
-    if (disposed) return
+    if (!isCurrent(navigation)) return
     if (data.error || !data.item?.path) throw new Error(String(data.error || '文件不存在'))
     const item = data.item as FileItem
-    if (item.is_dir) await loadBrowse(item.path)
-    else {
-      await loadBrowse(item.directory)
-      await openPreview(item)
-    }
+    const token = await loadBrowse(item.is_dir ? item.path : item.directory)
+    // A retired directory response must not start a new preview and replace a later choice.
+    if (!item.is_dir && isCurrent(token)) await openPreview(item)
   } catch (err) {
-    if (!disposed) error.value = String(err)
+    if (isCurrent(navigation)) error.value = String(err)
   }
 }
 
 onMounted(() => {
+  document.addEventListener('pointerdown', dismissOutside)
   window.addEventListener('focus', refreshOfficeOnFocus)
   void loadStatus()
   void loadRoots()
@@ -1945,8 +2198,11 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', dismissOutside)
   window.removeEventListener('focus', refreshOfficeOnFocus)
   disposed = true
+  if (catalogStatusTimer !== undefined) window.clearTimeout(catalogStatusTimer)
+  beginNavigation()
   clearTimeout(officeTimer)
   if (searchTimer) window.clearTimeout(searchTimer)
   if (thumbTimer) window.clearTimeout(thumbTimer)
@@ -1964,15 +2220,24 @@ onBeforeUnmount(() => {
   container-type: inline-size;
 }
 
+.lf-search-notice {
+  font-size: 12px;
+  padding-inline: 6px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--theme-main-text, var(--text)) 72%, transparent);
+}
+.lf-statusbar { flex-wrap: wrap; }
 .lf-banner {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius, 10px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, var(--text)) 5%, transparent);
   font-size: 12px;
 }
+.lf-banner-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orange, #d99a2b); flex: 0 0 auto; }
 .lf-banner-copy { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; min-width: 0; }
 .lf-banner-copy strong { font-weight: 600; }
 .lf-banner-copy span { color: color-mix(in srgb, var(--theme-main-text, var(--text)) 60%, transparent); }
@@ -1986,6 +2251,7 @@ onBeforeUnmount(() => {
   min-width: 220px;
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
   border: 1px solid var(--theme-main-border);
 }
@@ -2002,10 +2268,10 @@ onBeforeUnmount(() => {
 }
 .lf-search input:focus { outline: none; }
 .lf-search input::placeholder { color: color-mix(in srgb, var(--theme-main-text) 65%, transparent); }
-.lf-clear { width: 22px; height: 22px; border-radius: 50%; font-size: 15px; line-height: 1; opacity: .6; }
+.lf-clear { width: 22px; height: 22px; border-radius: 50%; corner-shape: round; font-size: 15px; line-height: 1; opacity: .6; }
 .lf-clear:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); opacity: 1; }
 
-.lf-scope, .lf-view-switch { display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 5%, transparent); }
+.lf-scope, .lf-view-switch { display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 5%, transparent); }
 .lf-scope-btn, .lf-view-switch button {
   padding: 4px 10px;
   border: 0;
@@ -2015,13 +2281,15 @@ onBeforeUnmount(() => {
   color: color-mix(in srgb, var(--theme-main-text, var(--text)) 70%, transparent);
   white-space: nowrap;
 }
+.lf-scope-btn { corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.lf-view-switch button { corner-shape: round; }
 .lf-view-switch button { display: grid; place-items: center; min-width: var(--interaction-height-sm); min-height: var(--interaction-height-sm); padding: 0; }
 .lf-scope-btn:disabled { opacity: .4; cursor: default; }
 
 .lf-filter-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.lf-advanced { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); background: var(--theme-main-soft-background); border-radius: var(--radius-sm); }
+.lf-advanced { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); background: var(--theme-main-soft-background); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-chips { display: flex; gap: 4px; flex-wrap: wrap; }
-.lf-chip { padding: 3px 9px; border: 0; border-radius: 999px; font-size: 12px; line-height: 1.5; white-space: nowrap; background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 66%, transparent); }
+.lf-chip { padding: 3px 9px; border: 0; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 12px; line-height: 1.5; white-space: nowrap; background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 66%, transparent); }
 .lf-chip:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 6%, transparent); }
 .lf-filter-spacer { flex: 1 1 auto; }
 .lf-sort { width: 106px; }
@@ -2040,6 +2308,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 5px 7px;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 0;
   background: transparent;
   font-size: 12px;
@@ -2056,21 +2325,22 @@ onBeforeUnmount(() => {
 .lf-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: var(--space-2); }
 .lf-browse-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .lf-nav { display: flex; gap: 2px; flex: 0 0 auto; }
-.lf-icon-btn { min-width: 26px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; font-size: 14px; line-height: 1; color: inherit; opacity: .7; background: transparent; }
+.lf-icon-btn { min-width: 26px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 14px; line-height: 1; color: inherit; opacity: .7; background: transparent; }
 .lf-icon-btn svg { width: 14px; height: 14px; display: block; }
 .lf-icon-btn:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); opacity: 1; }
 .lf-icon-btn:disabled { opacity: .25; cursor: default; }
 .lf-disk-root[aria-current='location'] { opacity: 1; }
 .lf-crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: auto hidden; flex: 1 1 auto; }
-.lf-crumb { font-size: 12px; padding: 2px 4px; border: 0; border-radius: 5px; background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 58%, transparent); white-space: nowrap; }
+.lf-crumb { font-size: 12px; padding: 2px 4px; border: 0; border-radius: 5px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 58%, transparent); white-space: nowrap; }
 button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) var(--alpha-hover), transparent); }
 .lf-crumb.current { color: var(--theme-main-text, var(--text)); }
 .lf-crumb-sep { font-size: 11px; opacity: .3; }
-.lf-path-input { flex: 1 1 0; min-width: 0; font-size: 12px; padding: 4px 7px; border-radius: var(--radius-sm); }
+.lf-path-input { flex: 1 1 0; min-width: 0; font-size: 12px; padding: 4px 7px; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 
 .lf-toolbar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-height: 24px; }
 .lf-rail-toggle { display: none; }
 .lf-result-summary { font-size: 11px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 55%, transparent); font-variant-numeric: tabular-nums; }
+.lf-result-summary .lf-chip { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-start: var(--space-2); }
 .lf-selection { font-size: 11px; color: var(--theme-main-text); white-space: nowrap; }
 .lf-actions { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
 .lf-batchbar {
@@ -2080,15 +2350,16 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   flex-wrap: wrap;
   padding: 3px 6px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--library-neutral-ink) var(--alpha-hover), transparent);
 }
-.lf-btn { padding: 4px 9px; border: 0; border-radius: 7px; font-size: 12px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); }
+.lf-btn { padding: 4px 9px; border: 0; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 12px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); }
 .lf-btn:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 13%, transparent); }
 .lf-btn:disabled { opacity: .35; cursor: default; }
 .lf-btn-quiet { background: transparent; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 68%, transparent); }
 .lf-btn-danger { background: color-mix(in srgb, var(--red, #d9534f) 16%, transparent); color: var(--red, #d9534f); }
 
-.lf-error { display: flex; align-items: center; gap: var(--space-2); padding: 6px 8px; border-radius: 7px; font-size: 12px; background: color-mix(in srgb, var(--red, #d9534f) 9%, transparent); color: var(--red, #d9534f); }
+.lf-error { display: flex; align-items: center; gap: var(--space-2); padding: 6px 8px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 12px; background: color-mix(in srgb, var(--red, #d9534f) 9%, transparent); color: var(--red, #d9534f); }
 
 .lf-results { flex: 1 1 auto; overflow: auto; min-height: 0; padding-right: 2px; }
 .lf-results-virtual .lf-item { box-sizing: border-box; height: var(--lf-row-height); padding-block: 4px; }
@@ -2096,15 +2367,17 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-results-details .lf-item-meta { display: grid; grid-template-columns: 6rem 6rem; gap: var(--space-2); }
 .lf-results-details :is(.lf-size, .lf-date) { text-align: left; }
 .lf-results-details .lf-item-marks { width: 8rem; overflow: hidden; }
-.lf-loading, .lf-empty { padding: var(--space-4); text-align: center; font-size: 12px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 72%, transparent); }
+.lf-loading, .lf-empty { padding: var(--space-4); text-align: center; font-size: 12px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 48%, transparent); }
 .lf-loading { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .lf-loading-inline { padding: var(--space-3); }
+.lf-spinner { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 22%, transparent); border-top-color: var(--theme-main-text, var(--text)); animation: lf-spin .7s linear infinite; }
+@keyframes lf-spin { to { transform: rotate(360deg); } }
 
-.lf-item { display: flex; align-items: center; gap: var(--space-2); padding: 5px 7px; border-radius: 7px; cursor: default; min-width: 0; }
+.lf-item { display: flex; align-items: center; gap: var(--space-2); padding: 5px 7px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); cursor: default; min-width: 0; }
 .lf-item:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 5%, transparent); }
 .lf-item.missing { opacity: .55; }
 
-/* 说明：(列表内的连续选中行共用外框，分组标题与未选行隔开外框)。 */
+/* user:“选中项相连时，边也连起来，中间换成细分割线0.5px”+(列表内的连续选中行共用外框，分组标题与未选行隔开外框)。 */
 .lf-results:is(.lf-results-list, .lf-results-details) > :is(.lf-item.selected + .lf-item.selected, .lf-item.selected:has(+ .lf-item.selected)) {
   position: relative;
   overflow: clip;
@@ -2127,6 +2400,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   inset-inline: 0;
   inset-block: var(--lf-frame-start, 0px) var(--lf-frame-end, 0px);
   border-radius: inherit;
+  corner-shape: inherit;
   box-shadow: inset 0 0 0 var(--library-selection-width) var(--library-selection-edge);
 }
 .lf-results:is(.lf-results-list, .lf-results-details) > .lf-item.selected + .lf-item.selected::after {
@@ -2139,7 +2413,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   background: var(--library-selection-edge);
 }
 
-.lf-thumb { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 6px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.lf-thumb { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 6px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .lf-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .lf-thumb svg { color: color-mix(in srgb, var(--theme-main-text) 72%, transparent); }
 .lf-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
@@ -2149,7 +2423,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-size { min-width: 52px; text-align: right; }
 .lf-date { min-width: 70px; text-align: right; }
 .lf-item-marks { display: flex; gap: 3px; align-items: center; flex: 0 0 auto; }
-.lf-mark { font-size: 10px; padding: 1px 5px; border-radius: 999px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); color: color-mix(in srgb, var(--theme-main-text, var(--text)) 62%, transparent); }
+.lf-mark { font-size: 10px; padding: 1px 5px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); color: color-mix(in srgb, var(--theme-main-text, var(--text)) 62%, transparent); }
 .lf-mark.favorite { color: var(--orange, #d99a2b); background: color-mix(in srgb, var(--orange, #d99a2b) 12%, transparent); }
 .lf-mark.rating { color: var(--orange, #d99a2b); }
 .lf-mark.offline { color: var(--red, #d9534f); }
@@ -2165,11 +2439,12 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-results-waterfall .lf-item { break-inside: avoid; flex-direction: column; align-items: stretch; padding: 4px; margin-bottom: var(--space-2); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); }
 .lf-results-waterfall .lf-thumb { width: 100%; height: auto; min-height: 90px; max-height: 320px; }
 .lf-results-waterfall .lf-thumb img { height: auto; max-height: 320px; object-fit: cover; }
+.lf-thumb img.lf-native-icon { width: 70%; height: 70%; max-width: 48px; max-height: 48px; object-fit: contain; }
 .lf-results-waterfall .lf-thumb-ext { min-height: 108px; }
 .lf-results-waterfall .lf-item-dir, .lf-results-waterfall .lf-item-meta { display: none; }
 .lf-results-waterfall .lf-item-name { font-size: 11px; padding: 2px 2px 0; }
 
-.lf-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-3); border: 1px solid var(--theme-main-border); border-radius: var(--radius); background: var(--theme-main-soft-background); }
+.lf-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-3); border: 1px solid var(--theme-main-border); border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-soft-background); }
 .lf-preview-head { display: flex; align-items: flex-start; gap: var(--space-2); padding-bottom: var(--space-2); }
 .lf-preview-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .lf-preview-title h3 { margin: 0; font-size: 1.0625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2185,7 +2460,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-format-card { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-5); text-align: center; }
 .lf-format-card p { margin: 0; }
 .lf-format-card :is(svg, small) { color: color-mix(in srgb, var(--theme-main-text) 65%, transparent); }
-.lf-structured-preview { overflow: auto; border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm); }
+.lf-structured-preview { overflow: auto; border: 1px solid var(--theme-main-border); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-structured-preview table { border-collapse: collapse; font-size: .82rem; }
 .lf-structured-preview :is(th, td) { padding: var(--space-2); max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--theme-main-border); text-align: left; }
 .lf-structured-preview th { position: sticky; left: 0; color: color-mix(in srgb, var(--theme-main-text) 62%, transparent); background: var(--theme-main-solid); font-variant-numeric: tabular-nums; }
@@ -2196,17 +2471,17 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-structured-preview li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
 .lf-structured-preview li :is(svg, small) { flex: 0 0 auto; color: color-mix(in srgb, var(--theme-main-text) 65%, transparent); }
 .lf-office-overlay { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; background: color-mix(in srgb, var(--theme-backdrop-text) 20%, transparent); }
-.lf-office-dialog { width: min(92vw, 76rem); height: min(90vh, 60rem); min-height: 0; display: flex; flex-direction: column; padding: var(--space-2); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); border: 1px solid var(--theme-main-border); background: var(--theme-main-background); color: var(--theme-main-text); }
+.lf-office-dialog { width: min(92vw, 76rem); height: min(90vh, 60rem); min-height: 0; display: flex; flex-direction: column; padding: var(--space-2); border-radius: var(--radius-lg); corner-shape: var(--sunday-g2-corner, superellipse(2)); box-shadow: var(--shadow-lg); border: 1px solid var(--theme-main-border); background: var(--theme-main-background); color: var(--theme-main-text); }
 .lf-office-close { align-self: flex-end; margin-bottom: var(--space-1); }
 .lf-office-dialog :deep(.split-preview) { flex: 1 1 0; min-height: 0; }
 .lf-office-pdf { flex: 1 1 0; min-height: 0; }
 .lf-image-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 160px; overflow: hidden; }
 .lf-image-stage img { max-width: 100%; max-height: 100%; transition: transform var(--dur-fast, .18s) var(--ease-out, ease-out); transform-origin: center; }
-.lf-image-tools { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; padding: 3px 6px; border-radius: 999px; background: color-mix(in srgb, var(--theme-main-background, var(--bg)) 80%, transparent); font-size: 10px; backdrop-filter: blur(8px); }
+.lf-image-tools { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; padding: 3px 6px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-background, var(--bg)) 80%, transparent); font-size: 10px; backdrop-filter: blur(8px); }
 .lf-media video, .lf-media audio { width: 100%; max-height: 320px; }
 .lf-media.lf-audio { padding: var(--space-3) 0; }
-.lf-pdf { width: 100%; height: 360px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); }
-.lf-text { margin: 0; padding: var(--space-2); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; border-radius: 8px; background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); font-family: var(--font-mono, ui-monospace, monospace); }
+.lf-pdf { width: 100%; height: 360px; border: 0; border-radius: 8px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); }
+.lf-text { margin: 0; padding: var(--space-2); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; border-radius: 8px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-main-text, var(--text)) 4%, transparent); font-family: var(--font-mono, ui-monospace, monospace); }
 .lf-folder-info { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); font-size: 12px; }
 
 .lf-asset { display: flex; flex-direction: column; gap: 6px; padding-top: var(--space-2); border-top: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 8%, transparent); }
@@ -2217,11 +2492,11 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-star:first-child { font-size: 17px; margin-right: 4px; }
 .lf-asset-hint { font-size: 10.5px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 45%, transparent); margin-left: auto; }
 .lf-field { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 50%, transparent); }
-.lf-field input, .lf-field textarea { font-size: 11.5px; padding: 4px 6px; border-radius: 6px; }
+.lf-field input, .lf-field textarea { font-size: 11.5px; padding: 4px 6px; border-radius: 6px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.lf-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; padding: 2px 6px; border-radius: 999px; background: var(--library-selection-fill); }
+.lf-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; padding: 2px 6px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--library-selection-fill); }
 .lf-tag button { font-size: 12px; line-height: 1; opacity: .6; }
-.lf-tag-input { flex: 1 1 100px; min-width: 90px; font-size: 11px; padding: 3px 6px; border-radius: 999px; }
+.lf-tag-input { flex: 1 1 100px; min-width: 90px; font-size: 11px; padding: 3px 6px; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-relink { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--orange, #d99a2b); }
 .lf-relink-row { display: flex; gap: 4px; }
 .lf-relink-row input { flex: 1 1 auto; font-size: 11px; padding: 3px 6px; }
@@ -2232,13 +2507,13 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 
 .lf-statusbar { display: flex; align-items: center; gap: var(--space-2); padding-top: 2px; font-size: 10.5px; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 45%, transparent); min-height: 18px; }
 .lf-engine { display: inline-flex; align-items: center; gap: 4px; }
-.lf-engine-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green, #4caf50); }
+.lf-engine-dot { width: 6px; height: 6px; border-radius: 50%; corner-shape: round; background: var(--green, #4caf50); }
 .lf-engine[data-state='not_running'] .lf-engine-dot, .lf-engine[data-state='missing_cli'] .lf-engine-dot, .lf-engine[data-state='not_installed'] .lf-engine-dot, .lf-engine[data-state='incompatible'] .lf-engine-dot, .lf-engine[data-state='error'] .lf-engine-dot { background: var(--orange, #d99a2b); }
 .lf-status-spacer { flex: 1 1 auto; }
 .lf-message { color: color-mix(in srgb, var(--theme-main-text, var(--text)) 62%, transparent); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lf-clipboard { font-variant-numeric: tabular-nums; }
 
-/* 说明：(全屏预览按窗口顶栏的实际高度让位，关闭按钮留在预览内)。 */
+/* user:“x不可见”+(全屏预览按窗口顶栏的实际高度让位，关闭按钮留在预览内)。 */
 .lf-fullscreen {
   position: fixed;
   inset: max(var(--titlebar-offset, 0px), var(--window-corner-height, 0px)) 0 var(--shell-bottom-inset, 0px);
@@ -2260,6 +2535,7 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   padding: 0;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-solid);
   color: var(--theme-main-text);
 }
@@ -2272,17 +2548,17 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
 .lf-fullscreen-nav.next { right: 12px; }
 
 .lf-popover, .lf-dialog-backdrop { position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 28%); }
-.lf-popover-card, .lf-dialog { width: min(360px, 88vw); max-height: 70vh; overflow: auto; padding: var(--space-3); border-radius: 12px; background: var(--theme-main-background, var(--bg)); border: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 12%, transparent); box-shadow: 0 18px 50px rgb(0 0 0 / 22%); display: flex; flex-direction: column; gap: 4px; }
+.lf-popover-card, .lf-dialog { width: min(360px, 88vw); max-height: 70vh; overflow: auto; padding: var(--space-3); border-radius: 12px; corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-background, var(--bg)); border: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 12%, transparent); box-shadow: 0 18px 50px rgb(0 0 0 / 22%); display: flex; flex-direction: column; gap: 4px; }
 .lf-popover-card h3, .lf-dialog h3 { margin: 0 0 var(--space-2); font-size: 13px; }
-.lf-popover-item { display: flex; justify-content: space-between; gap: var(--space-2); padding: 6px 8px; border-radius: 7px; font-size: 12px; text-align: left; }
+.lf-popover-item { display: flex; justify-content: space-between; gap: var(--space-2); padding: 6px 8px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); font-size: 12px; text-align: left; }
 .lf-popover-item:hover { background: color-mix(in srgb, var(--theme-main-text, var(--text)) 7%, transparent); }
 .lf-popover-item span { opacity: .45; font-size: 10px; }
 .lf-dialog-copy { margin: 0 0 var(--space-2); font-size: 12px; line-height: 1.5; color: color-mix(in srgb, var(--theme-main-text, var(--text)) 64%, transparent); }
 .lf-dialog-copy.lf-danger { color: var(--red, #d9534f); }
-.lf-dialog-input { font-size: 12px; padding: 6px 8px; border-radius: 7px; }
+.lf-dialog-input { font-size: 12px; padding: 6px 8px; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .lf-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 
-/* 说明：(按实际面板宽度组织导航、结果和预览，窄分屏里不叠成上下两块)。 */
+/* user:“把整个界面模糊化，去看观感”+(按实际面板宽度组织导航、结果和预览，窄分屏里不叠成上下两块)。 */
 @container (max-width: 1050px) {
   .lf-item-meta { display: none; }
 }
@@ -2291,12 +2567,13 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   .lf-rail-toggle { display: inline-flex; align-items: center; gap: var(--space-1); }
   .lf-preview {
     position: absolute; inset: 0 0 0 auto; width: min(380px, 100%); box-sizing: border-box;
-    z-index: 2; background: var(--theme-main-solid); box-shadow: var(--shadow-lg);
+    z-index: 2; background: var(--theme-main-solid, var(--theme-main-background, var(--bg, #111))); box-shadow: var(--shadow-lg);
   }
   .lf-rail {
     display: none; position: absolute; inset: var(--interaction-height) auto 0 0;
     width: min(220px, 100%); z-index: 3; padding: var(--space-3); box-sizing: border-box;
-    border-radius: var(--radius); background: var(--theme-main-solid);
+    border-radius: var(--radius);
+    corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-solid);
     border: 1px solid var(--theme-main-border); box-shadow: var(--shadow-lg);
   }
   .lf-rail.open { display: flex; }
@@ -2307,4 +2584,132 @@ button.lf-crumb:hover { background: color-mix(in srgb, var(--theme-main-text, va
   .lf-view-switch button { padding: 4px 7px; }
   .lf-results-waterfall { columns: 2 140px; }
 }
+/* Main and split views share a single file toolbar. */
+.lf-tools {
+  position: relative;
+  color: var(--theme-main-text);
+  --text: var(--theme-main-text);
+}
+.lf-capsule, .lf-search, .lf-batchbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  padding: 3px;
+}
+.lf-capsule > button, .lf-batchbar > button, .lf-path > button, .lf-clear {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12px;
+  color: inherit;
+  white-space: nowrap;
+}
+.lf-capsule > button, .lf-batchbar > button, .lf-path > button { corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.lf-clear { corner-shape: round; }
+.lf-tools button:disabled { opacity: .4; cursor: default; }
+.lf-capsule > button:enabled:not(.active):hover, .lf-dock button:hover, .lf-more button:enabled:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.lf-capsule > button.active:enabled { background: var(--theme-main-text); color: var(--theme-raised-face, var(--theme-main-solid)); }
+.lf-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 48;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  width: min(380px, 100vw - 36px);
+  max-width: 100%;
+  max-height: min(70vh, 440px);
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--theme-main-text) 18%, transparent);
+  border-radius: 18px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: var(--theme-main-solid);
+}
+.lf-panel h3 { margin: 0; font-size: 12px; font-weight: 500; }
+.lf-panel-line, .lf-path { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.lf-reset { background: transparent; color: inherit; font-size: 12px; }
+.lf-more { width: min(238px, 100vw - 36px); gap: 2px; padding: 10px; }
+.lf-more > button { text-align: left; border-radius: 7px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: 8px; font-size: 13px; color: inherit; background: transparent; }
+.lf-path { border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); padding-inline-start: 12px; margin-bottom: 5px; }
+.lf-path-input { min-width: 0; width: 100%; color: inherit; font-size: 12px; border: 0; background: transparent; }
+
+.lf-batchbar > .lf-trash { color: var(--red); }
+.lf-search { border: 1px solid transparent; cursor: text; }
+.lf-search input { flex: 1; min-width: 0; font-size: 13px; padding: 0; border: 0; background: transparent; }
+.lf-search input:focus { outline: none; }
+.lf-search input::-webkit-search-cancel-button { display: none; }
+.lf-clear { width: 32px; padding: 0; }
+.lf-panel .lf-chips { gap: 2px; padding: 2px; border-radius: 14px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.lf-panel .lf-chip { padding: 4px 8px; }
+.lf-panel .lf-sort { --settings-control-text: var(--theme-main-text); --settings-control-solid: var(--theme-main-solid); }
+.lf-panel .lf-scope-btn:disabled { opacity: .45; }
+.lf-panel .lf-view-switch, .lf-panel .lf-scope, .lf-panel .lf-chips { flex: none; min-width: 0; }
+/* Header slot #2 never moves or grows when search gives way to actions.
+   In a narrow split, keep every action reachable by scrolling or tabbing. */
+.lf-tools { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.lf-tools .lf-dock { flex: 1; min-width: 0; }
+.lf-dock > * { min-height: 40px; height: 40px; }
+.lf-dock .lf-search { padding: 0 12px; gap: 8px; }
+.lf-dock .lf-batchbar { overflow-x: auto; scrollbar-width: none; padding-inline: 6px; gap: 2px; }
+.lf-dock .lf-batchbar > button { flex: 1 0 auto; padding: 0 6px; height: 34px; gap: 4px; font-size: 12px; }
+.lf-batchbar > button span { color: inherit; font: inherit; margin: 0; }
+.lf-batchbar > button svg { width: 16px; height: 16px; }
+.lf-batchbar > span { color: inherit; margin: 0 5px; font: inherit; font-size: 12px; white-space: nowrap; }
+.lf-capsule { flex: none; height: 40px; }
+.lf-tools .lf-capsule > button { width: auto; padding: 0 12px; height: 34px; }
+.lf-tools .lf-capsule > button span { color: inherit; font: inherit; margin: 0; }
+.lf-location-menu { min-width: 0; }
+.lf-location-menu > .lf-location { display: flex; gap: 6px; align-items: center; max-width: 100%; color: inherit; background: transparent; padding: 0; }
+.lf-location > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-location > svg { flex: none; }
+.lf-location-menu .lf-more { top: 36px; left: 0; right: auto; max-width: 100%; }
+.lf-main { position: relative; }
+.lf-rail-close { display: none; }
+.lf-tools .lf-search input { color: var(--theme-main-text); }
+.lf-tools .lf-search input::placeholder { color: color-mix(in srgb, var(--theme-main-text) 62%, transparent); }
+.lf-panel .lf-path { min-width: 0; }
+.lf-panel .lf-crumbs { max-width: 100%; }
+.lf-panel { grid-template-columns: minmax(0, 1fr); }
+.lf-panel .lf-statusbar { margin: 4px 6px; flex-wrap: wrap; }
+.lf-panel .lf-statusbar span { color: inherit; font: inherit; }
+.lf-capsule, .lf-search, .lf-batchbar, .lf-panel { box-sizing: border-box; }
+.lf-tools .lf-filter-panel { max-width: min(380px, 100vw - 36px); }
+.lf-filter-panel .lf-chips { max-width: 100%; }
+.lf-tools { container: file-tools / inline-size; }
+@container file-tools (max-width: 755px) {
+  .lf-dock .lf-batchbar > button span { display: none; }
+  .lf-dock .lf-batchbar > button { min-width: 30px; }
+}
+@container file-tools (max-width: 490px) {
+  .lf-tools .lf-capsule > button span { display: none; }
+  .lf-tools .lf-capsule > button { width: 30px; padding: 0; }
+  .lf-dock .lf-search { padding-inline: 8px; gap: 5px; }
+  .lf-dock .lf-search > svg { flex: none; width: 15px; }
+  .lf-dock .lf-search input { width: 100%; }
+  .lf-dock .lf-clear { width: 18px; flex: none; }
+}
+@container file-tools (max-width: 205px) {
+  .lf-tools .lf-dock .lf-search { padding-inline: 6px; }
+  .lf-tools .lf-dock .lf-search input::placeholder { color: transparent; }
+  .lf-dock .lf-search:focus-within > svg, .lf-dock .lf-search:has(.lf-clear) > svg { display: none; }
+}
+
+.lf-tools .lf-filter-panel { max-height: min(76vh, 620px); overflow: auto; }
+.lf-tools .lf-advanced { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lf-tools .lf-advanced .lf-field { min-width: 0; }
+.lf-tools .lf-advanced input[type="text"] { width: 100%; min-width: 0; }
+.lf-item > .lf-check { width: 16px; height: 16px; flex: none; border-radius: 50%; corner-shape: round; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
+.lf-item.selected > .lf-check { background: var(--theme-main-text); border-color: transparent; display: grid; place-items: center; }
+.lf-item.selected > .lf-check::after { content: ''; width: 5px; height: 5px; background: var(--theme-main-solid); border-radius: 50%; corner-shape: round; }
 </style>

@@ -74,10 +74,10 @@ class ArtifactRecord:
     # 资料库的用户状态与列表展示需要的最小字段。
     favorite: bool = False
     folder: str = ""
-    # 说明：(检索键与质量评价，和收藏各自独立)。
+    # user:“让库能打 tag 和评分”+(检索键与质量评价，和收藏各自独立)。
     tags: list[str] = field(default_factory=list)
     rating: int = 0
-    # 说明：“用完没有痕迹”+(用法跟着素材走；取用痕迹单独记，不另存一张表)。
+    # user:“素材必须自带用法”“用完没有痕迹”+(用法跟着素材走；取用痕迹单独记，不另存一张表)。
     usage: dict[str, str] = field(default_factory=dict)
     usage_count: int = 0
     last_used_at: str = ""

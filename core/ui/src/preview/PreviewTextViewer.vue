@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：
+  <!-- user:“除了Office类，别的都把它修好”+
        (纯文本/JSON/CSV 以前塞进 sandbox iframe：有的类型会被当成下载、有些 WebView 干脆空白。
         改成读字节自己解码，等宽正文 + 明确的失败原因)。 -->
   <div class="preview-text" data-preview-text>
@@ -16,12 +16,12 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 灯箱里的只读文本查看器（txt / json / csv / 日志…）。
  *
- * 说明：(文本类走 iframe 时，CSV 会被浏览器当成下载、
+ * user:“除了Office类，别的都把它修好”+(文本类走 iframe 时，CSV 会被浏览器当成下载、
  * 沙箱里只剩空白；读字节自己解码，能显示也能说清编码问题)。
  */
 import { ref, watch } from 'vue'
@@ -109,6 +109,19 @@ defineExpose({ reload })
   pointer-events: none;
 }
 
+.preview-text__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-text-spin 900ms linear infinite;
+}
+
+@keyframes preview-text-spin {
+  to { transform: rotate(360deg); }
+}
+
 .preview-text__error {
   display: flex;
   flex: 1 1 auto;
@@ -127,6 +140,7 @@ defineExpose({ reload })
   height: 26px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -135,4 +149,7 @@ defineExpose({ reload })
   cursor: pointer;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .preview-text__spinner { animation-duration: 0ms; }
+}
 </style>

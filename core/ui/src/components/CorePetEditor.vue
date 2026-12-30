@@ -13,22 +13,23 @@ function enqueueEditorWrite<T>(work: () => Promise<T>): Promise<T> {
 /**
  * 主界面「桌宠」设置页。
  *
- * 说明：
+ * user:“桌宠设置：在设置里单独放一份，并持久化。这份的持久化是唯一源。包括右键
+ * 出来的那个面板，修改之后也应该是去改这个持久化的文件，ping也是同理”+
  * (本页只通过 configFile.ts 读写 .lam/pet/config.json；桌宠面板、右键菜单、
  *  Ping 面板写的是同一份文件，所有窗口收到 config-changed 后重读。)
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { defaultConfig, DEFAULT_PING_PROMPTS, type PetConfigV1, type PingSectorConfig } from '@/pet/config.ts'
+import { activePingHotkey, defaultConfig, DEFAULT_PING_PROMPTS, type PetConfigV1, type PingSectorConfig } from '@/pet/config.ts'
 import { hasPetConfigAccess, patchPetConfig, readPetConfig, updatePetConfig } from '@/pet/configFile.ts'
 import PetHotkeyField from '@/pet/ui/PetHotkeyField.vue'
 import UiSelect from '@/components/UiSelect.vue'
 import { petQualityOptions as qualityOptions, petZModeOptions as zModeOptions } from '@/pet/settingsOptions'
 
-// 说明：(展厅预览使用本地状态，不读取或修改真实桌宠配置)。
+// user:“直接渲染项目真实组件”+(展厅预览使用本地状态，不读取或修改真实桌宠配置)。
 const props = withDefaults(defineProps<{ preview?: boolean }>(), { preview: false })
 const available = props.preview || hasPetConfigAccess()
 const config = reactive<PetConfigV1>(defaultConfig())
-// 说明：(默认值只认 config.ts 一处，界面上不手写 accelerator。)
+// user:“恢复默认回到 Ctrl+Alt+Space”+(默认值只认 config.ts 一处，界面上不手写 accelerator。)
 const defaultHotkey = defaultConfig().ping.hotkey
 const loading = ref(true)
 const saving = ref(false)
@@ -194,7 +195,7 @@ function setPingField(key: string, value: unknown): void {
   queuePatch({ ping: { [key]: value } })
   if (key === 'hotkey' && !props.preview) {
     void import('@tauri-apps/api/core')
-      .then(({ invoke }) => invoke('pet_hotkey_set', { accelerator: value }))
+      .then(({ invoke }) => invoke('pet_hotkey_set', { accelerator: activePingHotkey(config.ping) }))
       .catch(() => undefined)
   }
 }
@@ -304,7 +305,7 @@ onBeforeUnmount(() => {
         <div class="subhead">
           <span class="muted subhead-title">总开关</span>
         </div>
-        <!-- 说明：(桌宠设置保留即时与防抖保存时机，共用原生复选框配方) -->
+        <!-- user:“存量迁移：将现有页面逐步接入统一组件库”+(桌宠设置保留即时与防抖保存时机，共用原生复选框配方) -->
         <label class="pet-settings-row">
           <span>启用桌宠</span>
           <input class="sunday-checkbox" type="checkbox" :checked="config.enabled" @change="setEnabled(($event.target as HTMLInputElement).checked)">
@@ -318,7 +319,7 @@ onBeforeUnmount(() => {
         </div>
         <label class="pet-settings-row">
           <span>真实遮挡模式</span>
-          <!-- 说明：(下拉菜单沿用共享控件，保留桌宠的保存和窗口操作) -->
+          <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(下拉菜单沿用共享控件，保留桌宠的保存和窗口操作) -->
           <UiSelect :model-value="config.zMode" :options="[...zModeOptions]" aria-label="真实遮挡模式" :menu-min-width="180" @update:model-value="setZMode($event as PetConfigV1['zMode'])" />
         </label>
         <label class="pet-settings-row">
@@ -480,7 +481,7 @@ onBeforeUnmount(() => {
   min-width: 180px;
   padding: 4px 8px;
 }
-/* 说明：(桌宠设置文字输入跟随输入区主题，浅暗主题均使用同一配方)。 */
+/* user:“建立统一的 Design Tokens”+(桌宠设置文字输入跟随输入区主题，浅暗主题均使用同一配方)。 */
 .pet-settings-row input[type='text'],
 .pet-settings-row input[type='number'],
 .pet-settings-sector input[type='text'],
@@ -488,6 +489,7 @@ onBeforeUnmount(() => {
 .pet-settings-sector-prompt {
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -511,6 +513,7 @@ onBeforeUnmount(() => {
   padding: 8px;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .pet-settings-sector input[type='text'],
 .pet-settings-sector input:not([type]) {

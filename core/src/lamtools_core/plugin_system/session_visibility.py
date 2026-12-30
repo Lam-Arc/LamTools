@@ -1,6 +1,6 @@
 """Generic visibility gate for sessions owned by plugins.
 
-说明：可见性必须读唯一账本（PluginHost），
+user:“study/workflow 会话被误判禁用”+可见性必须读唯一账本（PluginHost），
 每次查询重新读取，开关插件在下一次查询生效。
 """
 
@@ -52,7 +52,7 @@ def _visible_without_plugin_owner(_session_id: str, metadata: dict[str, Any]) ->
 
 
 def session_visibility_for_batch(visibility: SessionVisibility) -> SessionVisibility:
-    # 说明：(批量查询只扫描一次插件目录，下一次查询重新读取插件状态)。
+    # user:“优化”+(批量查询只扫描一次插件目录，下一次查询重新读取插件状态)。
     snapshot = visibility.snapshot if isinstance(visibility, PluginSessionVisibility) else None
     resolver = visibility
 

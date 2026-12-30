@@ -23,7 +23,7 @@ import { t, uiLanguage } from '@/i18n/index.ts'
 
 import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue'
 import InlineVisualization from './InlineVisualization.vue'
-// 说明：(成稿组件按需加载，预览由插槽提供以保持模块依赖单向)。
+// user:“总的来说就是样式块”+(成稿组件按需加载，预览由插槽提供以保持模块依赖单向)。
 const WritingBlock = defineAsyncComponent(() => import('./WritingBlock.vue'))
 // 组件本身很小，静态导入；echarts 由 CoreChart 在首次真正绘制时才加载。
 import CoreChart from './CoreChart.vue'
@@ -31,20 +31,20 @@ import { messageStyleExtension, addAlertRenderer } from './messageStyleBlocks'
 import { marked, Marked, type Renderer } from 'marked'
 import DOMPurify from 'dompurify'
 import katex from 'katex'
-// 说明：
+// user:“还是坏的，我刚才说正常了指的是你那会开的 dev 内正常了。我现在打包版更新到 36 依旧无法正常显示”+
 // (dev 版走 vite 的 http，打包版主窗口走 Tauri 内嵌协议；后者里这份独立的 KaTeX 样式表请求没有送达，
 // 于是 KaTeX 的 HTML 与 MathML 备份同时可见、上下标和分数叠成一行。改成把样式随模块内联带过来，
 // 公式排版不再依赖单独的一次样式表请求，dev 与打包版走同一条注入路径。)
 import katexStylesSource from 'katex/dist/katex.min.css?raw'
 import { isExternalUrl, openExternalUrl } from '@/helpers/openUrl.ts'
-// 说明：(分类与可用性判定统一在 browser/entry，这里只决定落点)。
+// user:“Ctrl/Cmd + 点击链接直接进内置浏览器”+(分类与可用性判定统一在 browser/entry，这里只决定落点)。
 import { classifyLink, wantsInternalBrowser } from '@/browser/linkRouting'
 import { openInBrowser } from '@/browser/entry'
 import { showToast } from '@/composables/useCoreToast'
 import { renderAutoMathPlot } from '@/components/mathAutoPlot.ts'
 import { getCachedMarkdown, setCachedMarkdown } from '@/components/markdownRenderCache.ts'
 import { lastNewlineFrom, markBlockEnter } from '@/components/streamBlocks.ts'
-// 说明：(Mermaid 原来写死深色主题，浅色主题下图表仍是深色；改为跟随当前主题)
+// user:“调查所有样式”+(Mermaid 原来写死深色主题，浅色主题下图表仍是深色；改为跟随当前主题)
 import { relativeLuminance } from '@/helpers/theme.ts'
 
 const referenceActions = useReferenceActions()
@@ -52,7 +52,7 @@ defineOptions({ name: 'MarkdownRenderer' })
 
 // KaTeX 自带样式随模块一起到达，只挂一次。样式里的 url() 按文档地址解析，
 // 字体统一指向随应用一起发布的 /katex-fonts/（public/katex-fonts，打包后落在 dist 根）。
-// 说明：(打包版窗口的 CSP 里 style-src 带了 nonce，按规范 nonce 一出现
+// user:“装完了，依旧失败”+(打包版窗口的 CSP 里 style-src 带了 nonce，按规范 nonce 一出现
 // 'unsafe-inline' 就作废，插入的 <style> 会被静默丢弃——元素在、样式表却为空，
 // 公式因此既没有 KaTeX 排版也没有隐藏 MathML。脚本构造的样式表不受这条限制，优先用它，
 // 只有在不支持的环境中才回退到 <style>。)
@@ -143,7 +143,7 @@ const props = withDefaults(
 const contentRoot = ref<HTMLElement | null>(null)
 let localImageGeneration = 0
 const localImageUrls = new Set<string>()
-// 说明：(本地图片唯一可靠的来源是文件本身，
+// user:“图片引用应在会话保存、恢复、重新加载后保持有效”+(本地图片唯一可靠的来源是文件本身，
 // 所以每张图记住自己的显示地址，重渲染或重新挂载时一律重新走传输层取字节；
 // 换新地址只回收这张图旧的 URL，不牵连其他图片)。
 const imageObjectUrls = new WeakMap<HTMLImageElement, string>()
@@ -221,7 +221,7 @@ const SANITIZE_OPTIONS = {
 }
 
 /**
- * 说明：(回复里直接写的 <img src="E:/…"> 从来没走过
+ * user:“宫格式和 HTML img 就媒体全部加载失败”+(回复里直接写的 <img src="E:/…"> 从来没走过
  * 取图通道：只有 Markdown 的 ![]() 会被改成待加载图片，裸 HTML 图会被浏览器按相对地址
  * 去 404，宫格里的图自然全破。这里把裸 HTML 的本地图统一收编成同一个待加载标记。)
  */
@@ -243,7 +243,7 @@ async function hydrateLocalReferences() {
   const generation = localImageGeneration
   void referenceActions.canonicalize(root)
   for (const image of root.querySelectorAll<HTMLImageElement>('img[data-local-image-path]')) {
-    // 说明：(一张图解析失败不能中断其余图片，
+    // user:“图片引用应在会话保存、恢复、重新加载后保持有效”+(一张图解析失败不能中断其余图片，
     // 只有整轮渲染被新一轮渲染取代时才整体停手)。
     if (generation !== localImageGeneration) return
     if (await hydrateLocalImage(image, generation)) continue
@@ -257,7 +257,7 @@ function disposeInteractiveBlocks() {
   replyBlocks.value = []
 }
 /**
- * 说明：(half 只在相邻成对时才占一半：落单的块如果也
+ * user:“右侧空了一块，并没有铺满”+(half 只在相邻成对时才占一半：落单的块如果也
  * 按 50% 排版，右边就会空出一条。这里在每次静态渲染后把连续的两块标成一对。)
  */
 function pairHalfBlocks(): void {
@@ -300,7 +300,7 @@ function mountInteractiveBlocks() {
   pairHalfBlocks()
   if (props.streaming) return
   const blocks: ReplyBlock[] = []
-  // 说明：(图表是只读可视化，和 mermaid 同级，
+  // user:“图表落地，柱状，折线，饼图都支持”+(图表是只读可视化，和 mermaid 同级，
   // 不依赖 interactive 开关；源码从复制按钮的隐藏兄弟节点读，避免再维护一份缓存。)
   for (const placeholder of contentRoot.value?.querySelectorAll<HTMLElement>('[data-chart-block]') || []) {
     const source = placeholder.closest('.code-block')?.querySelector('.code-source')?.textContent || ''
@@ -430,7 +430,7 @@ function adaptStudySvgPaintToTheme(elements: Element[]): void {
 }
 
 /**
- * 说明：(模型习惯把样式写在元素的
+ * user:“矢量乌漆麻黑一大坨，什么什么都看不清”+(模型习惯把样式写在元素的
  * style 属性里，而 style 属性会被清洗掉；一掉就退回 SVG 默认的黑色填充，
  * 于是整块变成黑疙瘩。这里先把 style 里的安全声明转成同名表现属性再清洗。)
  */
@@ -509,7 +509,7 @@ function inlineSafeSvgStyles(source: string): string | null {
 }
 
 function sanitizeStudySvg(source: string): string | null {
-  // 说明：(放不放行由调用方决定，函数本身不再二次拦截，
+  // user:“矢量渲染失败”+(放不放行由调用方决定，函数本身不再二次拦截，
   // 否则聊天里即使放行也会被这里判成 null。)
   if (!source.trim() || source.length > STUDY_SVG_MAX_LENGTH) return null
   const normalized = inlineSafeSvgStyles(source)
@@ -583,7 +583,7 @@ function copyButtonHtml(source: string): string {
 // svg stay plain code blocks, formulas stay plain formulas). Those appear once,
 // in the authoritative end-of-stream render.
 function renderWikiLinkNodes(root: HTMLElement): void {
-  // 说明：(在可读正文中链接到笔记或附件，代码和示例保留原样)。
+  // user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(在可读正文中链接到笔记或附件，代码和示例保留原样)。
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const textNodes: Text[] = []
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -645,13 +645,13 @@ function renderSegmentHtml(source: string, heavy: boolean, progressive = false):
 // 留给收尾那一次，因为它们依赖解析期收集的队列，缓存命中的分段会拿不到。
 function createMermaidRenderer(heavy: boolean, progressive = false): Renderer {
   const renderer = new marked.Renderer()
-  // 说明：(内部挂载标记仅由专用块产生，原始 HTML 不能伪造可执行内容)。
+  // user:“不要出错”+(内部挂载标记仅由专用块产生，原始 HTML 不能伪造可执行内容)。
   renderer.html = ({ text }) => text.replace(/\bdata-(inline-visualization|writing-block)\b/gi, 'data-disabled-$1')
-  // 说明：(Windows 文件链接先转换成安全引用，避免净化器把盘符当成协议移除)。
+  // user:“E:/LamTools/MyProject/krea_ref01_00001_.png”+(Windows 文件链接先转换成安全引用，避免净化器把盘符当成协议移除)。
   renderer.link = function ({ href, title, tokens }) {
     const label = this.parser.parseInline(tokens)
     if (props.fileReferences && isLocalFileReference(href)) {
-      // 说明：
+      // user:“只渲染两种：从盘符开始的绝对路径且有文件，从项目路径开始的相对路径且有文件”
       // +(裸文件名、Unix 绝对路径等不确定的路径保持原文，不自动变成文件链接；
       // 规则内的路径在 canonicalize 里确认存在后才保留，失败会退回原文)。
       if (!isAutoFileReferenceCandidate(href, referenceActions.absolute(''))) return label
@@ -676,19 +676,19 @@ function createMermaidRenderer(heavy: boolean, progressive = false): Renderer {
   }
 
   renderer.code = function ({ text, lang, raw }: { text: string; lang?: string; raw?: string }): string {
-    // 说明：
+    // user:“每个图表 SVG 或多媒体都要单独一行吗？不能自适应或者并列展示吗？”
     // +(围栏信息串除了语言，还可以带布局标记：```chart half 两块相邻就并排，
     // 窄屏自动退回整宽；语言名取第一个词，其余当标记。)
     const fenceInfo = String(lang || '').trim().toLowerCase()
     const fenceName = fenceInfo.split(/\s+/)[0] || ''
     const fenceHalf = /(^|\s)half(\s|$)/.test(fenceInfo)
-    // 说明：(仅显式交互块在回复完成后启动，原始脚本始终作为转义文本经过净化)。
+    // user:“Sunday也可以实现吗？去实现”+(仅显式交互块在回复完成后启动，原始脚本始终作为转义文本经过净化)。
     const fence = /^ {0,3}(`{3,}|~{3,})/.exec(raw || '')?.[1]
     const closed = fence && new RegExp(`\\n {0,3}${fence[0]}{${fence.length},}[ \\t]*(?:\\r?\\n)?$`).test(raw || '')
     if (props.interactive && (heavy || progressive) && fenceName === 'interactive-html' && closed) {
       return `<div class="code-block" data-inline-visualization>${copyButtonHtml(text)}</div>`
     }
-    // 说明：(```chart 里是 JSON 规格，由 CoreChart 用 echarts 渲染；
+    // user:“图表落地”+(```chart 里是 JSON 规格，由 CoreChart 用 echarts 渲染；
     // 源码仍走复制按钮的隐藏节点，复制出来就是可直接改的 JSON。)
     if (heavy && fenceName === 'chart') {
       const layout = fenceHalf ? ' code-block--half' : ''
@@ -705,9 +705,9 @@ function createMermaidRenderer(heavy: boolean, progressive = false): Renderer {
     if (fenceName === 'markdown' || fenceName === 'md') {
       return `<div class="code-block"><div class="nested-markdown">${renderSegmentHtml(text, heavy, progressive)}</div>${copyButtonHtml(text)}</div>`
     }
-    // 说明：(svg 围栏不该只在 Study 生效：聊天里同样是只读图形，
+    // user:“矢量渲染失败”+(svg 围栏不该只在 Study 生效：聊天里同样是只读图形，
     // 清洗后直接内联；autoPlotMath 只负责数学自动绘图，不再兼任这个开关。)
-    // 说明：(矢量图不依赖解析期队列，原地清洗就能出图，
+    // user:“SVG 现在还不是流式渲染”+(矢量图不依赖解析期队列，原地清洗就能出图，
     // 所以围栏一闭合就渲染，和交互块同一档；mermaid 仍留给收尾，它要解析期收集的队列。)
     if (fenceName === 'svg' && (heavy || progressive)) {
       const svg = sanitizeStudySvg(text)
@@ -760,7 +760,7 @@ interface MathToken {
 function splitFencedCode(content: string): Array<{ code: boolean; text: string }> {
   const result: Array<{ code: boolean; text: string }> = []
   let lastIndex = 0, offset = 0, codeStart = 0, fence = ''
-  // 说明：(反引号和波浪线代码围栏里的源码都不参与公式转换)。
+  // user:“不要出错”+(反引号和波浪线代码围栏里的源码都不参与公式转换)。
   for (const line of content.match(/[^\n]*(?:\n|$)/g) || []) {
     const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
     if (!fence && marker) {
@@ -789,7 +789,7 @@ function protectMath(content: string, heavy: boolean): { content: string; tokens
       inlineMathPlots.push({ id, html: plot })
       plotHtml = `<span class="math-auto-plot-anchor" data-math-auto-plot-id="${id}"></span>`
     }
-    // 说明：(成稿保留原始公式源码，避免编辑时丢失公式标记)。
+    // user:“总的来说就是样式块”+(成稿保留原始公式源码，避免编辑时丢失公式标记)。
     tokens.push({ token, html: renderLatex(expression, displayMode) + plotHtml, source })
     return token
   }
@@ -888,7 +888,7 @@ let lastTailParseAt = Number.NEGATIVE_INFINITY
 let lastClosedCount = 0
 let lastStreamingLength = 0
 let streamingInitialized = false
-// 说明：(块级落定：animated = 已落过动画的字符数；seen = 上一帧可见到的长度。
+// user:“做C”+(块级落定：animated = 已落过动画的字符数；seen = 上一帧可见到的长度。
 //  两者配合保证“只动画这一帧新写完的那一段”，旧文本永远不重放)。
 let streamAnimatedChars = 0
 let streamSettledSource = 0
@@ -909,7 +909,7 @@ const streamingStats = {
   segmentCacheHits: 0,
 }
 
-// 说明：(流式分段也用
+// user:“交互式 UI 不要正文完全落定再显示，流式出来了闭合了就显示”+(流式分段也用
 // 渐进档渲染：已闭合的围栏当场挂载交互块与本地图片，还没闭合的那截自然没有占位
 // 节点，所以一个围栏什么时候闭合，它就在那一刻出现，而不是等整条回复收尾。)
 function cachedSegmentHtml(text: string, progressive = true): string {
@@ -960,7 +960,7 @@ function disposeSegment(segment: StreamedSegment): void {
 const mountedReplyPlaceholders = new WeakSet<Element>()
 
 /**
- * 说明：(闭合段刚追加进 DOM 就把里面的交互块与样式块挂上，
+ * user:“流式出来了闭合了就显示”+(闭合段刚追加进 DOM 就把里面的交互块与样式块挂上，
  * 不等收尾重渲染。)
  */
 function mountProgressiveBlocks(nodes: ChildNode[]): void {
@@ -1045,7 +1045,7 @@ function scheduleTailParse(): void {
   }, delay)
 }
 
-// 说明：(源文本出现新换行 = 这一块写完了；这一刻才把新出现的可见文字包一层动画。
+// user:“做C”+(源文本出现新换行 = 这一块写完了；这一刻才把新出现的可见文字包一层动画。
 //  以源文本判断是因为 markdown 会把段落内的换行吃掉，DOM 里看不到换行)。
 function settleBlocks(container: HTMLElement, content: string): void {
   const newline = lastNewlineFrom(content, streamSettledSource)
@@ -1131,7 +1131,7 @@ function syncStreamingSegments(content: string, forceTail: boolean): void {
     || Date.now() - lastTailParseAt >= TAIL_PARSE_INTERVAL_MS
   if (due) parseTailSegment(closedCount, tailText, container)
   else scheduleTailParse()
-  // 说明：(只对刚写完的行落一次动画；未写完的最后一行保持静态)。
+  // user:“做C”+(只对刚写完的行落一次动画；未写完的最后一行保持静态)。
   settleBlocks(container, content)
 }
 
@@ -1176,7 +1176,7 @@ const renderedHtml = computed(() => {
 })
 
 /**
- * 说明：(连续图片按宽高比铺成若干行，
+ * user:“总而言之，它最后出来的东西一定是一个矩形”+(连续图片按宽高比铺成若干行，
  * 每行宽度正好等于容器，行高由本行比例和反算；所以整块永远是个矩形，不会出现
  * 最后一行只剩一张、右边空一截的参差。)
  */
@@ -1267,7 +1267,7 @@ function disposeTableEnhancementsIn(scope: Node): void {
     ...(scope.matches('.markdown-table-shell') ? [scope] : []),
     ...Array.from(scope.querySelectorAll('.markdown-table-shell')),
   ])
-  // 说明：
+  // user:"全出来之后会消失，消失后就正常了"
   // 表格被 enhanceTable 搬进壳里之后，壳是表格的祖先而非子孙；只按子孙搜
   // 会在流式重建分段时漏掉要回收的壳，空壳留在消息里堆成一叠空心圆角条，
   // 直到流结束整体重渲染才消失。这里按每个表格所在的壳（祖先）补齐回收。
@@ -1352,7 +1352,7 @@ function enhanceTable(table: HTMLTableElement): void {
     scrollbar.removeEventListener('scroll', syncTablePosition)
     resizeObserver?.disconnect()
     if (!resizeObserver) window.removeEventListener('resize', updateOverflow)
-    // 说明：
+    // user:"md自动渲染可能存在bug，会出现被胶囊形边线包裹的空行"
     // 壳不在分段的 nodes 列表里（disposeSegment 删不到它），回收时必须
     // 自己从 DOM 摘掉，否则流式期间每次重建都会留下一个空壳。
     shell.remove()
@@ -1404,7 +1404,7 @@ watch(renderedHtml, async (html) => {
 // Streaming ticks: render the segments that just closed plus the open tail.
 // flush:'post' guarantees contentRoot is mounted/updated before we touch its
 // children.
-// 说明：
+// user:“现在的帧速是完全等于 chunk 速吗？”+
 // (不再每个 chunk 都重渲染：chunk 只标脏，画面在下一帧合并成一次，天然不超过 60 次/秒)。
 let streamDirty = false
 let streamFrame: number | null = null
@@ -1494,7 +1494,7 @@ function onRootClick(event: MouseEvent) {
     event.preventDefault(); event.stopPropagation(); void referenceActions.open(target.dataset.filePath); return
   }
   const href = target.getAttribute('href') ?? ''
-  // 说明：(只接管 http(s)；开不出来就说原因并回落系统浏览器，
+  // user:“Ctrl/Cmd + 点击链接直接进内置浏览器”+(只接管 http(s)；开不出来就说原因并回落系统浏览器，
   // 保证「点了有反应」，本地文件引用仍走预览器/编辑器)。
   if (classifyLink(href).route === 'internal' && wantsInternalBrowser(event)) {
     event.preventDefault()
@@ -1523,7 +1523,7 @@ function onReferenceContextMenu(event: MouseEvent) {
 function onRootImageError(event: Event) {
   const image = event.target
   if (!(image instanceof HTMLImageElement)) return
-  // 说明：(显示地址失效或首轮读字节偶发失败时，
+  // user:“图片引用应在会话保存、恢复、重新加载后保持有效”+(显示地址失效或首轮读字节偶发失败时，
   // 先按原路径重新解析读取一次再判失败；只有重试预算用完才显示错误态，且错误态只作用于这张图)。
   if (image.dataset.localImagePath) {
     const remaining = imageRetryBudget.get(image) ?? LOCAL_IMAGE_RETRY_LIMIT
@@ -1581,7 +1581,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
 </script>
 
 <style scoped>
-/* 说明：(说明块使用主题语义色和文本标签，详情保留原生键盘操作)。 */
+/* user:“辅助说明块呢？总的来说就是样式块”+(说明块使用主题语义色和文本标签，详情保留原生键盘操作)。 */
 .markdown-body :deep(.message-style-block) {
   --text: var(--theme-main-text);
   margin: var(--space-2) 0;
@@ -1602,16 +1602,16 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
 
 .markdown-body {
   font-size: 14px;
-  /* 说明：
+  /* user:“消息区的内容渲染要更加紧凑，比如md的自动渲染，不要刻意留白或换行”+
      (正文行高收到 1.45；块与块之间只留最小的呼吸位，不再用大段 margin 撑开)。 */
   line-height: 1.45;
-  /* 说明：(不把生成的 HTML 标签间换行显示成空行；显式换行和代码块仍由各自标签处理)。 */
+  /* user:“感觉markdown间距过大，不方便我阅读了”+(不把生成的 HTML 标签间换行显示成空行；显式换行和代码块仍由各自标签处理)。 */
   white-space: normal;
   color: var(--theme-main-text, #eee);
   word-break: break-word;
 }
 
-/* 说明：(KaTeX 的上下标与分数不是普通上下标：它把每一层做成
+/* user:“如图所见 latex 渲染存在问题”+(KaTeX 的上下标与分数不是普通上下标：它把每一层做成
    「高度为 0 的行」，再用行内 top 偏移把它们叠回去。行高、display、position、字距这些排版属性
    一旦被公式之外的样式改写，每层就多出或少掉一截，表现就是上下标和分数整体掉到下一行、
    正文里的公式看着像被拆散了。主题、消息流外观和插件样式（plugins/styles.ts 会把插件 CSS
@@ -1706,6 +1706,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 7%, transparent);
   padding: 2px 6px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 0.9em;
   font-family: var(--font-mono);
 }
@@ -1715,6 +1716,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   margin: 4px 0;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 4%, transparent);
   overflow-x: auto;
 }
@@ -1738,7 +1740,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
 }
 
 /* 图片组：整段都是图时按比例铺满每一行（宽度/高度由 layoutImageMosaics 计算）。 */
-/* 说明：(行内居中：
+/* user:“分格全部都是居中对齐哦，不要让它左对齐了，否则看着就会很不对称”+(行内居中：
    最后一行不满时居中收口，整块左右对称。) */
 .markdown-body :deep(p.image-mosaic) {
   display: flex;
@@ -1758,6 +1760,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
 .markdown-body :deep(p.image-mosaic img) {
   max-width: none;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
 }
 
@@ -1766,7 +1769,8 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   min-height: 20px;
 }
 
-/* 说明：(不再固定两列：给每块一个最小可用宽度，由容器宽度决定一行
+/* user:“对于这个图片的缩略图，我认为有一个最小尺寸…如果满足大于这个最小尺寸，
+   那就把它们合成一排”+(不再固定两列：给每块一个最小可用宽度，由容器宽度决定一行
    放几个。1000px 能放三块就放三块，600px 放两块，360px 自然退成一列。) */
 .markdown-body :deep(.half-row) {
   display: grid;
@@ -1794,6 +1798,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 46%, transparent);
   cursor: pointer;
@@ -1876,6 +1881,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   margin: var(--space-2) 0 var(--space-1);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   object-fit: contain;
   background: var(--theme-main-soft-background);
 }
@@ -1888,6 +1894,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   background: var(--theme-main-soft-background);
 }
@@ -1904,6 +1911,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   padding: var(--space-2);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
 }
 .markdown-body :deep(.code-copy:active) {
@@ -2015,6 +2023,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   overflow: hidden;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 
@@ -2033,6 +2042,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 10%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 2%, transparent);
 }
 .markdown-body :deep(.math-auto-plot-grid) {
@@ -2091,12 +2101,12 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
 
 
 <style scoped>
-/* 说明：(显式与无协议链接保持统一可见性)。 */
+/* user:“都把这个链接标蓝可跳转”+(显式与无协议链接保持统一可见性)。 */
 :deep(a[href]) { color: var(--blue); text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent); text-underline-offset: 3px; }
 :deep(a[href]:hover) { text-decoration: underline; }
-/* 说明：(图标与文件名同行居中对齐；
+/* user:“把那个@的符号去掉 换成对应的文件图标”+(图标与文件名同行居中对齐；
    徽标本体样式在全局 layout.css，30% 圆角)。 */
-/* 说明：(以前整条链接是 inline-flex：它的基线取第一个子项，
+/* user:“可见 txt link 图标错位”+(以前整条链接是 inline-flex：它的基线取第一个子项，
    也就是徽标底部，于是链接文字比周围正文低一截、看起来像图标掉到下一行。改回行内排版，
    徽标自己对齐文字中线；窄屏上长文件名也能正常折行)。 */
 :deep(a.file-reference-link) { display: inline; overflow-wrap: anywhere; }

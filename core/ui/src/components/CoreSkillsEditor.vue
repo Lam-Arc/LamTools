@@ -189,7 +189,7 @@
         </div>
         <p class="skill-card-desc">{{ skill.description }}</p>
         <p v-if="skill.location" class="skill-card-path" :title="skill.location">{{ skill.location }}</p>
-        <!-- 说明：(卡片直接写清被用了几次、最近一次是什么时候)。 -->
+        <!-- user:“我希望能够在插件界面中看见 skill 的调用统计”+(卡片直接写清被用了几次、最近一次是什么时候)。 -->
         <p class="skill-card-usage" data-skill-usage>
           <template v-if="skill.usage && skill.usage.count > 0">
             <span>{{ t('调用 {0} 次', { 0: skill.usage.count }) }}</span>
@@ -219,7 +219,7 @@
             >
               <Trash2 :size="15" :stroke-width="1.8" aria-hidden="true" />
             </button>
-            <!-- 说明：(技能开关复用控件，保存期间禁用且失败时保持原状态)。 -->
+            <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(技能开关复用控件，保存期间禁用且失败时保持原状态)。 -->
             <SundaySwitch :model-value="skill.enabled" :label="t('技能 {0}', { 0: skill.name })" :title="skill.enabled ? t('已启用') : t('已禁用')" :disabled="togglingNames.includes(skill.name)" size="sm" @update:model-value="toggleSkill(skill.name, $event)" />
           </div>
         </div>
@@ -263,7 +263,7 @@ const emit = defineEmits<{
 }>()
 
 const skills = ref<CoreSkillItem[]>([])
-// 说明：(采用后端一次返回的全量用量汇总)。
+// user:“我希望能够在插件界面中看见 skill 的调用统计”+(采用后端一次返回的全量用量汇总)。
 const usageSummary = ref<{ total_calls: number; skills_used: number } | null>(null)
 const groups = ref<string[]>([])
 const loading = ref(true)
@@ -486,6 +486,7 @@ onMounted(fetchSkills)
   margin: 0;
   padding: 9px 12px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
@@ -513,6 +514,7 @@ code {
   font-size: 12px;
   padding: 1px 5px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, #fff) 8%, transparent);
 }
 
@@ -552,6 +554,7 @@ code {
   padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-control-solid, var(--theme-control-background)) 70%, transparent);
   color: var(--settings-control-text, var(--theme-control-text));
   font-size: 12px;
@@ -586,6 +589,7 @@ code {
   align-items: center;
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid transparent;
   background: transparent;
   color: color-mix(in srgb, var(--settings-main-text, #fff) 64%, transparent);
@@ -619,7 +623,7 @@ code {
 }
 
 /* ── 卡片墙（多列瀑布流）─────────────────────────────────────────────────
-   说明：(列宽下限 230px、最多 4 列，卡片按自身内容
+   user:“skill 界面也做成瀑布流”+(列宽下限 230px、最多 4 列，卡片按自身内容
    高度错落堆叠；卡片内部从名字/来源到描述、路径、分组菜单一气呵成。) */
 
 .skill-wall {
@@ -637,6 +641,7 @@ code {
   padding: var(--space-3);
   border: 1px solid color-mix(in srgb, var(--settings-main-text, #fff) 10%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, color-mix(in srgb, var(--settings-main-text, #fff) 4%, transparent));
   transition:
     border-color var(--dur-fast) var(--ease-out),
@@ -675,6 +680,7 @@ code {
   flex: 0 0 auto;
   padding: 1px 7px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 10px;
   color: color-mix(in srgb, var(--settings-main-text, #fff) 58%, transparent);
   background: color-mix(in srgb, var(--settings-main-text, #fff) 8%, transparent);
@@ -753,6 +759,7 @@ code {
   font-size: 12px;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, #fff) 10%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, #fff) 5%, transparent);
 }
 

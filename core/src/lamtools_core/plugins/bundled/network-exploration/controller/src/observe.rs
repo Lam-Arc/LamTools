@@ -1,4 +1,4 @@
-// 说明：(诊断仅报告真实测量，命令参数不经过 shell 拼接)。
+// user:“实现这个插件，也正好实验我们的新插件架构”+(诊断仅报告真实测量，命令参数不经过 shell 拼接)。
 use crate::{
     powershell,
     state::{Controller, Reply},
@@ -144,7 +144,7 @@ pub fn match_rule(rules: &[Value], p: Value) -> Reply {
         json!({"domain":domain,"matched":matched,"outbound":matched.map(|r|r["outbound"].clone()).unwrap_or(json!("DIRECT")),"applied_to_system":false}),
     )
 }
-// 说明：(只做真实探测：TCP 连接与系统解析，ICMP 不响应不作为失败依据)。
+// user:“检查本机网络接口、网关与局域网”+(只做真实探测：TCP 连接与系统解析，ICMP 不响应不作为失败依据)。
 async fn tcp_probe(address: &str, millis: u64) -> bool {
     let Ok(parsed) = address.parse::<std::net::SocketAddr>() else {
         return false;
@@ -207,7 +207,7 @@ async fn doh_resolves(host: &str) -> bool {
 }
 
 impl Controller {
-    // 说明：“诊断不依赖单一网站或单一服务端”+(本机/网关/DNS/外网/代理五层，全部来自真实测量)。
+    // user:“提供一个普通用户可以理解的「检查网络」按钮”“诊断不依赖单一网站或单一服务端”+(本机/网关/DNS/外网/代理五层，全部来自真实测量)。
     async fn network_diagnose(&mut self) -> Reply {
         let started = Instant::now();
         let mut checks = Vec::new();
@@ -421,7 +421,7 @@ impl Controller {
             checks.push(match result{Ok(Ok(out))=>json!({"stage":if trace{"Traceroute"}else{"Ping"},"ok":out.status.success(),"evidence":String::from_utf8_lossy(&out.stdout).chars().take(12000).collect::<String>()}),_=>json!({"stage":"ICMP","ok":false,"evidence":"探测超时或工具不可用；目标可能禁用 ICMP"})});
         }
         let failures = checks.iter().filter(|v| v["ok"] == false).count();
-        // 说明：“DNS 解析失败，可尝试切换 DNS”+(按失败所在层给结论，而不是一句通用建议)。
+        // user:“网络正常，但目标网站无响应”“DNS 解析失败，可尝试切换 DNS”+(按失败所在层给结论，而不是一句通用建议)。
         let dns_failed = checks.iter().any(|v| v["stage"] == "DNS" && v["ok"] == false);
         let tcp_failed = checks.iter().any(|v| v["stage"] == "TCP" && v["ok"] == false);
         let tls_failed = checks.iter().any(|v| v["stage"] == "TLS / HTTP" && v["ok"] == false);
@@ -459,7 +459,7 @@ mod tests {
     use super::*;
     #[test]
     fn proxy_server_forms_are_parsed() {
-        // 说明：(WinINET 的多种写法都要能取到 host:port)。
+        // user:“系统代理读取、检测、冲突识别”+(WinINET 的多种写法都要能取到 host:port)。
         assert_eq!(proxy_endpoint("127.0.0.1:17890").as_deref(), Some("127.0.0.1:17890"));
         assert_eq!(
             proxy_endpoint("http=127.0.0.1:7890;https=127.0.0.1:7890").as_deref(),

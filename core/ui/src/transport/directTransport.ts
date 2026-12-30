@@ -119,7 +119,7 @@ export class DirectTransport implements LamToolsTransport {
     this.createSocket = options.webSocketFactory || ((url) => new WebSocket(url))
   }
 
-  // 说明：(共享连接配置和认证，独立拥有请求、事件订阅与关闭生命周期)。
+  // user:“辅助对话”+(共享连接配置和认证，独立拥有请求、事件订阅与关闭生命周期)。
   fork(): DirectTransport { return new DirectTransport({ ...this.options }) }
 
   async connect(): Promise<void> {
@@ -209,7 +209,7 @@ export class DirectTransport implements LamToolsTransport {
     this.connectPromise = null
     const socket = this.socket
     this.socket = null
-    // 说明：(关闭连接上的在途请求仍可能已经执行，由回执核对确认)。
+    // user:“全修”+(关闭连接上的在途请求仍可能已经执行，由回执核对确认)。
     this.rejectPending(new TransportDisconnectedError())
     rejectConnect?.(new Error('LamTools transport closed during connect'))
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close()

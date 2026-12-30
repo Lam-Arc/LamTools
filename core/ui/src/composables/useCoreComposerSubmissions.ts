@@ -1,3 +1,4 @@
+import { isProtagonistSession } from '@/projects/sessionArchitecture'
 import { shallowRef, type Ref } from 'vue'
 import { CoreHistoryEditConflictError, CoreRequestAcceptanceUnknownError } from '@/appServer/client.ts'
 import {
@@ -11,7 +12,7 @@ import { buildCoreComposerInputItems } from '@/composer/inputItems.ts'
 import type { UseCoreLiveComposerControllerOptions } from '@/composables/useCoreLiveComposerController.ts'
 import type { CoreCommandCatalogItem, CoreInputItem } from '@/types.ts'
 
-// 说明：(每次发送拥有固定身份、原始输入和独立状态，异步结果不得操作另一份草稿)。
+// user:“做吧”+(每次发送拥有固定身份、原始输入和独立状态，异步结果不得操作另一份草稿)。
 export interface CoreComposerSubmission {
   id: string
   threadId: string
@@ -59,7 +60,7 @@ interface SubmissionControl {
   notifyTurnStarted(): void
 }
 
-// 说明：(发送、引导、排队和历史编辑的请求身份、回执、重试和草稿归属由同一处管理)。
+// user:“全做”+(发送、引导、排队和历史编辑的请求身份、回执、重试和草稿归属由同一处管理)。
 export function useCoreComposerSubmissions(
   options: UseCoreLiveComposerControllerOptions,
   { submitting, lastError, getDraftVersion, ensureConnected, reportError, notifyTurnStarted }: SubmissionControl,
@@ -75,7 +76,7 @@ export function useCoreComposerSubmissions(
     for (const receipt of receipts.slice(0, Math.max(0, receipts.length - 20))) attempts.delete(receipt.id)
     submissions.value = [...attempts.values()].filter(attempt => !attempt.displayed).map(attempt => ({ ...attempt }))
   }
-  // 说明：(先固定提交快照；准备、发送、确认和重试共享同一个请求身份)。
+  // user:“做吧”+(先固定提交快照；准备、发送、确认和重试共享同一个请求身份)。
   function acceptSubmission(attempt: SubmissionAttempt): void {
     if (attempt.acknowledged) return
     attempt.acknowledged = true
@@ -177,7 +178,7 @@ export function useCoreComposerSubmissions(
             await options.startTurn(attempt.threadId, input, attempt.workRoot, {
               ...attempt.turnOptions,
               ...(attempt.replaceTurnId ? { replace_turn_id: attempt.replaceTurnId } : {}),
-              // 说明：(重试沿用编辑打开时的版本，由用户重新打开编辑才允许更新版本)。
+              // user:“全修”+(重试沿用编辑打开时的版本，由用户重新打开编辑才允许更新版本)。
               ...(attempt.replaceRevision !== undefined ? { expected_revision: attempt.replaceRevision } : {}),
             }, attempt.id)
             if (options.activeThreadId.value === attempt.threadId) lastError.value = ''
@@ -185,9 +186,9 @@ export function useCoreComposerSubmissions(
             return { ok: true }
           } catch (error) {
             startError = error
-            // 说明：(服务端说会话仍停在暂停回合时，普通发送要落成
+            // user:“修吧 让用户更易用”+(服务端说会话仍停在暂停回合时，普通发送要落成
             // “继续那一轮”；继续失败就把这条消息排到下一轮，绝不直接报“发送失败”)。
-            if (!attempt.replaceTurnId && options.resumeTurn && isCorePausedSessionError(error)) {
+            if (!attempt.replaceTurnId && !isProtagonistSession(attempt.threadId) && options.resumeTurn && isCorePausedSessionError(error)) {
               // 错误里可能没带回合 id（旧服务端只回文字）：空 id 让服务端继续最近
               // 暂停的那一轮，和点“继续”是同一个语义。
               const pausedTurnId = corePausedTurnIdFromError(error) || options.resumableTurnId?.value || ''
@@ -208,14 +209,15 @@ export function useCoreComposerSubmissions(
               // 暂停回合已经恢复不了（例如被回退掉了）：把消息排到下一轮，内容不丢。
               return { ok: false, busy: true }
             }
-            return { ok: false, busy: !attempt.replaceTurnId && isCoreSessionBusyError(error) }
+            return { ok: false, busy: !attempt.replaceTurnId && !isProtagonistSession(attempt.threadId) && isCoreSessionBusyError(error) }
           }
         },
       })
       if (result.status === 'started' && !result.ok) {
         fail(startError)
       } else if (result.status === 'submitted') {
-        // 说明：(这条发送的落点已经是新回合里的一条用户消息：按"已开始"收尾，
+        // user:“引导在结束边界之后被接收：原回合结束，创建一条真实用户消息并开启
+        // 新回合”+(这条发送的落点已经是新回合里的一条用户消息：按"已开始"收尾，
         // 不做排队提示、不显示引导成功、也不再补发一次队列写入)。
         attempt.state = 'accepted'
         if (!attempt.acknowledged) acceptSubmission(attempt)
@@ -243,14 +245,14 @@ export function useCoreComposerSubmissions(
   }
 
   async function ensureSubmissionConnection(threadId: string): Promise<boolean> {
-    // 说明：(旧聊天的迟到发送复用已打开的连接，不抢回当前聊天的订阅)。
+    // user:“做吧”+(旧聊天的迟到发送复用已打开的连接，不抢回当前聊天的订阅)。
     if (options.connectionState.value === 'open' && options.connectedThreadId.value) return true
     return await ensureConnected(threadId)
   }
 
   async function retrySubmission(id: string): Promise<SubmitCoreComposerTaskResult | null> {
     const attempt = attempts.get(id)
-    // 说明：(版本冲突必须从刷新后的历史重新打开编辑，旧稿不能重试截断)。
+    // user:“全修”+(版本冲突必须从刷新后的历史重新打开编辑，旧稿不能重试截断)。
     if (!attempt || attempt.needsReopen || options.activeThreadId.value !== attempt.threadId
       || !['failed', 'unknown'].includes(attempt.state)) return null
     return await runSubmission(attempt)

@@ -37,7 +37,7 @@ function chat(tab: SplitTab, env = environment()) {
   const wrapper = mount(defineComponent({ setup() { controller = useAuxiliaryChat(tab, env); return () => h('div') } })); wrappers.push(wrapper)
   return { controller, env }
 }
-// 说明：辅助对话”功能”+(独立侧屏聊天保留原文、草稿和来源，不切换或关闭主聊天)。
+// user:“搭配这个测评，实现”辅助对话”功能”+(独立侧屏聊天保留原文、草稿和来源，不切换或关闭主聊天)。
 describe('auxiliary conversation acceptance', () => {
   it('opens and restores a conversation alongside the main area without creating a main tab', async () => {
     let workspace!: ReturnType<typeof createAuxiliaryWorkspace>, split!: ReturnType<typeof useSplitWorkspace>

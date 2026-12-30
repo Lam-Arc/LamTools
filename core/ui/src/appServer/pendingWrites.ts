@@ -1,7 +1,7 @@
 /**
  * 未确认送达的写操作，跨重启保留。
  *
- * 说明：“不确定送达时先查询状态，不盲目重发”+
+ * user:“断线后恢复未确认的消息与任务状态”“不确定送达时先查询状态，不盲目重发”+
  * (界面原来的「未知」只活在内存里：应用一重开，用户就再也分不清那条消息是没发出去、
  * 还是发出去了但没收到回执。这里只在本地留一份有 TTL 的账本，重发仍然复用同一个
  * `client_message_id`，由 Core 去重)。
@@ -11,7 +11,7 @@ import type { CoreAppEvent } from '@/appServer/protocol.ts'
 
 const STORAGE_KEY = 'sunday.pendingWrites.v1'
 
-// 说明：(发送、编辑、恢复、排队、引导共用持久接收凭据的判定)。
+// user:“全修”+(发送、编辑、恢复、排队、引导共用持久接收凭据的判定)。
 const receiptMethods = {
   'turn/start': ['turn/accepted'],
   'turn/replace': ['turn/accepted'],
@@ -80,7 +80,7 @@ function isPendingWrite(value: unknown): value is PendingWrite {
     typeof item.key === 'string'
     && typeof item.threadId === 'string'
     && typeof item.clientMessageId === 'string'
-    // 说明：(编辑断线时也保留可以查回执的提交身份)。
+    // user:“全做”+(编辑断线时也保留可以查回执的提交身份)。
     && isPendingWriteMethod(item.method)
     && typeof item.createdAt === 'number'
     && typeof item.expiresAt === 'number'

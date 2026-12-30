@@ -7,9 +7,9 @@ import { createFakeTransport } from './fake-transport'
 vi.mock('../src/components/PluginSystemContributions.vue', () => ({ default: { render: () => null } }))
 afterEach(() => { vi.useRealTimers() })
 
-// 说明：(使用真实消息组件验证计时、历史锁定和回退操作，不能只检查更新次数)。
+// user:“修，不要出错”+(使用真实消息组件验证计时、历史锁定和回退操作，不能只检查更新次数)。
 describe('send optimization preserves message behavior', () => {
-  // 说明：(拒绝时保留编辑内容，确认收到前拦截重复提交)。
+  // user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(拒绝时保留编辑内容，确认收到前拦截重复提交)。
   it('keeps the edit draft on refusal and closes only after acceptance', async () => {
     const message: CoreMessage = { id: 'source:turn:past:user', role: 'user', content: 'original', timestamp: '' }
     const wrapper = mount(ChatThread, { props: {

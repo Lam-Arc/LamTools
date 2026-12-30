@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Braces, Code2, Eye, FilePlus2, GitBranch, ListTree, LockKeyhole, MessageSquare, Pencil, Quote, Save, Table2, UnlockKeyhole } from 'lucide-vue-next'
+import { Braces, Code2, Eye, GitBranch, LockKeyhole, MessageSquare, Pencil, Quote, Save, Table2, UnlockKeyhole  } from 'lucide-vue-next'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import { openContextMenu, registerTextSelectionMenuContributor } from '@/components/context-menu/index.ts'
 import type { ContextMenuEntry, TextSelectionMenuContext } from '@/components/context-menu/index.ts'
+import { textareaEditingItems } from '@/components/context-menu/editor-textarea'
 import { extractMarkdownHeadings } from '@/study/api.ts'
 import StudyNoteReferences from '@/study/StudyNoteReferences.vue'
 import type { StudyMarkdownHeading } from '@/study/api.ts'
@@ -69,7 +70,7 @@ const bodyMd = computed(() => {
 const originalBodyMd = computed(() => props.selected?.bodyMd || '')
 const dirty = computed(() => Boolean(props.selected && bodyMd.value !== (savedBodies.value[props.selected.id] ?? originalBodyMd.value)))
 const isSaving = computed(() => Boolean(props.selected && savingNotes.value.has(props.selected.id)))
-// 说明：(收到更新版本时刷新已保存内容，同时保留尚未保存的草稿及其版本基线)。
+// user:“确保视觉、功能和交互不退化”+(收到更新版本时刷新已保存内容，同时保留尚未保存的草稿及其版本基线)。
 function reconcileRemote(note: StudyNote | null): void {
   if (!note || savingNotes.value.has(note.id)) return
   const version = savedVersions.value[note.id]
@@ -252,7 +253,7 @@ async function saveDocument(): Promise<void> {
     // The draft remains in memory to preserve the editor contents, but its
     // CAS baseline must move to the server acknowledgement. Otherwise the
     // second consecutive save sends the first revision/hash and conflicts.
-    // 说明：(保存确认只更新版本基线，不覆盖等待期间继续输入的内容)。
+    // user:“确保视觉、功能和交互不退化”+(保存确认只更新版本基线，不覆盖等待期间继续输入的内容)。
     const currentContent = drafts.value[note.id]?.content ?? content
     drafts.value = {
       ...drafts.value,
@@ -304,12 +305,22 @@ async function lockSelection(range: NoteRange): Promise<void> {
   try { await props.onLockRange(note, range) }
   catch (cause) { lockError.value = saveErrorMessage(cause) }
 }
-function openLockMenu(event: MouseEvent, range: NoteRange | null): void {
-  if (!range || !props.selected || !props.onLockRange) return
-  event.preventDefault(); event.stopPropagation()
-  openContextMenu({ event, ariaLabel: '笔记内容保护', items: [{ get label() { return t("锁定选中内容") }, icon: LockKeyhole, action: () => lockSelection(range) }] })
+function handleEditorContextMenu(event: MouseEvent): void {
+  const note = props.selected
+  const field = editor.value
+  const range = rangeFromTextarea()
+  // Leave normal notes/no selection to the platform menu; retain the existing
+  // note lock when applicable, now alongside all four standard editor actions.
+  if (!field || !note || !range || !props.onLockRange) return
+  const sameNote = () => props.selected?.id === note.id && editor.value === field
+  const original = field.value
+  const items = textareaEditingItems(field, sameNote, message => { lockError.value = message })
+  items.push({ type: 'separator' }, {
+    get label() { return t('锁定选中内容') }, icon:LockKeyhole,
+    action: () => { if (sameNote() && field.value === original) return lockSelection(range) },
+  })
+  openContextMenu({ event, ariaLabel: t('文本操作'), items })
 }
-function handleEditorContextMenu(event: MouseEvent): void { openLockMenu(event, rangeFromTextarea()) }
 /** Note entries appended to the shared text-selection menu of the reading view. */
 function contributeSelectionMenu(context: TextSelectionMenuContext): ContextMenuEntry[] | null {
   if (!(context.target instanceof Element) || !context.target.closest('[data-study-note-document]')) return null
@@ -377,7 +388,7 @@ defineExpose({ requestNavigation, isDirty: dirty })
 
 <template>
   <section class="study-notes-manager" :aria-label="t('Markdown 笔记工作区')">
-    <!-- 说明：(笔记页与其他页面共用标题和错误反馈样式)。 -->
+    <!-- user:“这个组内的 UI 设计与风格”+(笔记页与其他页面共用标题和错误反馈样式)。 -->
     <div v-if="error" class="sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ error }}</div>
     <header class="study-note-workspace-toolbar">
       <div class="study-note-workspace-actions">
@@ -406,12 +417,12 @@ defineExpose({ requestNavigation, isDirty: dirty })
     </div>
     <article v-else class="study-note-detail" :data-note-id="selected.id">
       <header class="study-note-detail-head sunday-page-heading"><div><h2 class="sunday-page-title">{{ selected.title }}</h2><p class="study-note-path">{{ selected.path || `${selected.title}.md` }}</p></div><button v-if="onOpenChat" class="btn btn--ghost" type="button" @click="onOpenChat"><MessageSquare :size="14" />{{ t("对话") }}</button></header>
-      <div v-if="detailError" class="study-note-detail-error sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ detailError }} <button v-if="onRetryDetail" class="btn btn--ghost" type="button" @click="onRetryDetail">{{ t("重试") }}</button></div>
+      <div v-if="detailError" class="study-note-detail-error sunday-page-status sunday-page-status--error" role="alert"><SundayStatus kind="error">{{ detailError }}</SundayStatus><button v-if="onRetryDetail" class="btn btn--ghost" type="button" @click="onRetryDetail">{{ t("重试") }}</button></div>
       <div v-if="saveError || lockError" class="study-note-detail-error sunday-page-status sunday-page-status--error" role="alert"><SundayStatusMark kind="error" :size="18" />{{ saveError || lockError }}<span v-if="lockOverlap">{{ t("重合区域：") }}{{ lockOverlap }}</span></div>
       <div class="study-note-document-layout">
         <aside v-if="outline.length" class="study-note-outline" :aria-label="t('文档大纲')"><h3>{{ t("大纲") }}</h3><button v-for="heading in outline" :key="heading.id" class="study-note-outline-link" type="button" :style="{ paddingLeft: `calc(var(--space-2) + (var(--space-2) * ${heading.level - 1}))` }" @click="scrollHeading(heading)">{{ heading.text }}</button></aside>
         <main class="study-note-main">
-          <div v-if="editMode" class="study-note-editor-shell" data-study-note-document><textarea ref="editor" class="study-note-full-editor" :aria-label="t('编辑笔记全文')" :value="bodyMd" spellcheck="true" @input="updateBody(($event.target as HTMLTextAreaElement).value)" @contextmenu="handleEditorContextMenu" /></div>
+          <div v-if="editMode" class="study-note-editor-shell" data-study-note-document><textarea ref="editor" class="study-note-full-editor" data-app-edit-context-menu :aria-label="t('编辑笔记全文')" :value="bodyMd" spellcheck="true" @input="updateBody(($event.target as HTMLTextAreaElement).value)" @contextmenu="handleEditorContextMenu" /></div>
           <div v-else ref="preview" class="study-note-reading study-note-document" data-study-note-document @click="handleDocumentClick"><MarkdownRenderer :content="renderedBody" :mermaid="true" /></div>
           <section v-if="selected.locks.length" class="study-note-locks" :aria-label="t('已锁定区域')"><h3><LockKeyhole :size="13" />{{ t("Agent 保护区域") }}</h3><ul><li v-for="lock in selected.locks" :key="lock.id"><span class="study-note-lock-quote">{{ lock.quote || `${lock.start}–${lock.end}` }}</span><button v-if="onUnlockRange" class="btn btn--ghost" type="button" :aria-label="t('解锁 {0}', { 0: lock.quote || lock.id })" @click="unlock(lock)"><UnlockKeyhole :size="13" />{{ t("解锁") }}</button></li></ul></section>
           <StudyNoteReferences :resources="selected.resources" />

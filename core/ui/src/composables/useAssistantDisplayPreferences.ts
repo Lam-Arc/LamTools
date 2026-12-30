@@ -3,7 +3,7 @@ import { readonly, reactive } from 'vue'
 /**
  * Assistant 显示偏好（气泡 / 自动拆分 / 名称 / 头像）。
  *
- * 说明：“支持自定义 Assistant 显示名称和头像”
+ * user:“Assistant 可选择是否使用消息气泡”“支持自定义 Assistant 显示名称和头像”
  * “支持开启或关闭自动气泡拆分”+(这三项都只是展示偏好，存进现有偏好存储，
  * 不新建存储体系，也不进入消息协议)。
  *
@@ -20,13 +20,13 @@ export interface AssistantDisplayPreferences {
   name: string
   /** 自定义头像（图片地址或 data URL），空串表示用名称首字母 */
   avatar: string
-  // 说明：
+  // user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
   // (头像在消息头左侧的显示尺寸与圆角率都做成可调偏好，默认值加粗到 28px)
   /** 头像显示边长（px） */
   avatarSize: number
   /** 圆角率 0–100：100 为圆形，0 为方形 */
   avatarRoundness: number
-  // 说明：(气泡的形状、玻璃与两边填充色
+  // user:“界面中是否可以设置？颜色与材质配置？”+(气泡的形状、玻璃与两边填充色
   // 也进同一份显示偏好，读侧与设置面板共用；空颜色表示继续跟随主题角色色)
   /** 卡片（28px 大圆角）或胶囊（两端全圆） */
   bubbleShape: 'card' | 'capsule'
@@ -62,7 +62,7 @@ export const AVATAR_ROUNDNESS_MIN = 0
 export const AVATAR_ROUNDNESS_MAX = 100
 
 const MAX_NAME_LENGTH = 40
-// 说明：(裁切结果是 256px 正方形的 data URL，
+// user:“助手头像那块别填链接 上传，裁切”+(裁切结果是 256px 正方形的 data URL，
 // 旧上限 4096 只够放链接；这里放宽到能装下图片本身，同时避免异常超长值写进设置文件)
 const MAX_AVATAR_LENGTH = 400_000
 

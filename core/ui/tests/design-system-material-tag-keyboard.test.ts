@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import MaterialsView from '../src/components/MaterialsView.vue'
 
-// 说明：(标签补全可用键盘选择，直接输入仍可创建)。
+// user:“确保视觉、功能和交互不退化”+(标签补全可用键盘选择，直接输入仍可创建)。
 describe('material tag suggestions keyboard', () => {
   it('navigates and applies a suggested tag, preserving direct entry', async () => {
     const rows = [{ artifact_id: 'a', name: 'a.txt', kind: 'file', role: 'deliverable', path: 'workspace://a.txt', uri: 'workspace://a.txt', mime_type: 'text/plain', favorite: false, deleted: false, folder: '', updated_at: '2026-01-01', tags: [], rating: 0 }, { artifact_id: 'b', name: 'b.txt', kind: 'file', role: 'deliverable', path: 'workspace://b.txt', uri: 'workspace://b.txt', mime_type: 'text/plain', favorite: false, deleted: false, folder: '', updated_at: '2026-01-01', tags: ['button'], rating: 0 }]

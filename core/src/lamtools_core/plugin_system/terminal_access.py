@@ -1,4 +1,4 @@
-"""说明：(管道交互终端复用现有进程所有权，明确pty=false，不接收外部PID)。"""
+"""user:“给我把 2 阶段做完，前端除外”+(管道交互终端复用现有进程所有权，明确pty=false，不接收外部PID)。"""
 
 
 class PluginTerminal:

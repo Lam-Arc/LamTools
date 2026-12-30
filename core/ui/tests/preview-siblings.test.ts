@@ -3,7 +3,7 @@ import { listPreviewSiblings } from '../src/preview/siblings'
 import { filePreviewTarget } from '../src/preview/target'
 import type { LamToolsTransport } from '../src/transport'
 
-// 说明：
+// user:“灯箱加上切换用的左右键”+
 // (同目录、同类、按名字自然排序；当前文件的位置要能对上；读不到目录就当作没有邻居)。
 
 function transportWith(entries: { name: string; path: string; directory: boolean }[], status = 200): LamToolsTransport {

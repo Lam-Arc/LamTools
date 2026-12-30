@@ -1,6 +1,8 @@
 """文件身份：把「同一份文件」与「它现在叫什么、在哪」分开。
 
-说明：(路径只是当前位置。Windows 上优先取卷序列号 + 文件 ID，移动与重命名都不会
+user:“用户移动或重命名文件后，应尽可能自动保持原有资产信息关联；对于无法
+确认身份的文件，应提示重新关联，而不是直接丢失元数据或错误关联到其他文件”
++(路径只是当前位置。Windows 上优先取卷序列号 + 文件 ID，移动与重命名都不会
 改变；取不到时才退回路径指纹，并如实标成弱身份)。
 """
 
@@ -24,7 +26,7 @@ _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 
 class _FileTime(ctypes.Structure):
-    # 说明：(Win32 FILETIME 是两个 DWORD，保持后续卷号和文件 ID 的原生偏移)。
+    # user:“检查一遍是否均实现到位，并找出最大的问题修复”+(Win32 FILETIME 是两个 DWORD，保持后续卷号和文件 ID 的原生偏移)。
     _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
 
 
@@ -115,7 +117,7 @@ def normalize_path(path: str | os.PathLike[str]) -> str:
     if not raw:
         raise ValueError("empty path")
     expanded = os.path.expandvars(os.path.expanduser(raw))
-    # 说明：(裸盘符、绝对盘符和网络共享根目录使用明确且一致的路径)。
+    # user:“修，如有类似问题都修”+(裸盘符、绝对盘符和网络共享根目录使用明确且一致的路径)。
     if os.name == "nt":
         expanded = _anchor_windows_path(expanded)
     normalized = os.path.normpath(os.path.abspath(expanded))
@@ -233,7 +235,7 @@ def identity_from_record(path: str, *, volume_serial: str, file_id: str) -> str:
 def find_identity_candidate(identity: FileIdentity, candidate_paths: list[str]) -> str | None:
     """在候选路径里找出与目标身份相同的那一个；找不到返回 None。
 
-    说明：(同名文件很多，
+    user:“不能直接丢失元数据或错误关联到其他文件”+(同名文件很多，
     逐个核对卷序列号与文件 ID；弱身份只按原路径比对，绝不猜)。
     """
     for candidate in candidate_paths:

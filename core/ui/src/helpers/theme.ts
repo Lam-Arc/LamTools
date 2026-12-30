@@ -16,12 +16,12 @@ export interface ThemeStop {
 export type ThemeArea = 'backdrop' | 'main' | 'composer' | 'control'
 
 /**
- * 说明：
+ * user:“色彩渐变图像作为一个 mark 节点，然后玻璃应该单独作为一个 preference 节点”+
  * (填充只描述区域里放什么：纯色、渐变或图片；图片保留动图原样。)
  */
 export type ThemeFillMode = 'solid' | 'gradient' | 'image'
 /**
- * 说明：
+ * user:“玻璃应该单独作为一个 preference 节点”+
  * (玻璃是区域表面的材质偏好，与填充分开：关闭 / 高透着色 / 低透着色；
  *  填充的颜色、渐变或图片就是玻璃的着色内容。)
  */
@@ -637,7 +637,7 @@ function effectiveAlpha(theme: Partial<ThemeData>, area: ThemeArea): number {
 }
 
 /**
- * 说明：
+ * user:“色彩渐变图像作为一个 mark 节点，然后玻璃应该单独作为一个 preference 节点”+
  * (底色按填充编译：纯色=单色，渐变=节点渐变，图片=首节点颜色垫底、图片另走
  *  themeAreaImageLayer；玻璃开启时浓度改用材质的两档，关闭时用区域透明度。)
  */
@@ -861,7 +861,10 @@ export interface ThemeCSSVars {
   '--theme-backdrop-window': string
   '--theme-main-background': string
   '--theme-main-text': string
-  '--theme-state-ink': string
+  '--theme-model-ink-base': string
+  '--theme-model-ink-fill': string
+  '--theme-model-ink-text': string
+  '--theme-model-ink-accent': string
   '--theme-raised-face': string
   '--theme-sidebar-raised-face': string
   '--theme-main-solid': string
@@ -871,7 +874,7 @@ export interface ThemeCSSVars {
   '--theme-main-border': string
   '--theme-chat-list-border': string
   '--theme-chat-secondary-fill': string
-  /* 说明：“此四控件与其左侧的可拖拽空白区域，使用深灰色底”+
+  /* user:“填充底色采用墨黑色/石英白”+“此四控件与其左侧的可拖拽空白区域，使用深灰色底”+
      (胶囊/圆底填充按明暗给墨黑或石英白；整簇底色两档都保持深灰)。 */
   '--theme-window-capsule-fill': string
   '--theme-window-chrome-background': string
@@ -928,6 +931,14 @@ function raisedFace(surface: string, text: string): string {
   return (Math.max(luma, ink) + 0.05) / (Math.min(luma, ink) + 0.05) >= 4.5 ? face : surface
 }
 
+export function modelInkThemeVars(light: boolean) {
+  return {
+    '--theme-model-ink-base': light ? '#F9F6F0' : '#242229',
+    '--theme-model-ink-fill': light ? '#E8BCCC' : '#593546',
+    '--theme-model-ink-text': light ? '#30242B' : '#F8EAF0',
+    '--theme-model-ink-accent': light ? '#74415C' : '#F4C4D8',
+  }
+}
 export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
   const lightMain = relativeLuminance(theme.mainText) < 0.45
   const lightComposer = relativeLuminance(theme.composerText) < 0.45
@@ -949,8 +960,7 @@ export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
     '--theme-backdrop-window': themeBackdropWindow(theme),
     '--theme-main-background': themeAreaBackground(theme, 'main'),
     '--theme-main-text': theme.mainText,
-    // 说明：(三态图形使用中性墨色；与按钮和强调色解耦)。
-    '--theme-state-ink': lightMain ? '#0a0a0a' : '#f5f5f5',
+    ...modelInkThemeVars(lightMain),
     '--theme-raised-face': raisedFace(theme.mainStops[0]?.color || '#111111', theme.mainText),
     '--theme-sidebar-raised-face': raisedFace(theme.backdropStops[0]?.color || '#202020', theme.backdropText),
     '--theme-main-solid': theme.mainStops[0]?.color || '#111111',
@@ -961,7 +971,7 @@ export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
     // 仅 Sunday 深色聊天列表以面色分层；不改通用边线、选中反色与键盘轮廓。
     '--theme-chat-list-border': sundayDark ? 'transparent' : mainBorder,
     '--theme-chat-secondary-fill': sundayDark ? 'var(--theme-main-soft-background)' : 'transparent',
-    // 说明：
+    // user:“胶囊边框采用与图标同色适应明暗主题1.5px，填充底色采用墨黑色/石英白”+
     // “右上那个组的背景，你考虑过深浅变化吗？”+
     // (描边走 currentColor，随图标色；填充按明暗给墨黑/石英白。
     //  簇底色不再写死两档：# 以本主题的主区实色为底、把主区文字色按比例掺进去——
@@ -977,7 +987,7 @@ export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
     '--theme-main-image-repeat': themeAreaImageRepeat(theme, 'main'),
     '--theme-optical-glass-border-color': lightMain ? 'rgb(184 184 184)' : 'rgb(95 95 95)',
     '--theme-composer-background': themeAreaBackground(theme, 'composer'),
-    // 说明：(输入栏菜单按本区实色着色，不叠加主题的透明度或渐变)。
+    // user:“尤其是气泡和玻璃效果”+(输入栏菜单按本区实色着色，不叠加主题的透明度或渐变)。
     '--theme-composer-solid': theme.composerStops[0]?.color || '#292929',
     '--theme-composer-text': theme.composerText,
     '--theme-composer-soft-background': lightComposer ? 'rgba(255, 254, 250, 0.70)' : 'rgba(255, 255, 255, 0.045)',

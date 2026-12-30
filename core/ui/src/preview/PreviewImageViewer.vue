@@ -1,8 +1,8 @@
 <template>
   <div class="preview-image" :class="{ 'is-annotating': annotating }" data-preview-image :data-annotations="annotations.length">
-    <!-- 说明：(打开就装进这块容器：大图缩小、小图保持 1:1，和原来浏览器
+    <!-- user:“默认大小自适应”+(打开就装进这块容器：大图缩小、小图保持 1:1，和原来浏览器
          自带查看器给人的第一眼一致，不给一个铺满又糊掉的图)。
-         说明：(舞台负责手势：滚轮直接以光标为锚缩放，
+         user:“把ctrl加滚轮改成滚轮控制”+(舞台负责手势：滚轮直接以光标为锚缩放，
          左键拖动平移，标注模式下左键改成画标注)。 -->
     <div
       ref="stageEl"
@@ -101,21 +101,21 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 /**
  * 灯箱里的图片查看器（原生 `<img>`，不再交给浏览器自带的图片文档）。
  *
- * 说明：
- * 说明：(滚轮不再需要修饰键，直接以光标为锚缩放)。
+ * user:“灯箱应该配套缩放UI，支持Ctrl滚轮，提供复制/外部打开键，默认大小自适应，左键可拖动”+
+ * user:“把ctrl加滚轮改成滚轮控制”+(滚轮不再需要修饰键，直接以光标为锚缩放)。
  * (自带缩放条与手势；复制/外部打开/引用这类“对这个文件做什么”的动作留在灯箱头部，
  *  这里只负责把图画好、把标注画上去，并对外交出合成好的图)。
  *
- * 说明：
+ * user:“支持修改标注（可以复用ping的框选那里的标注功能与样式，将这一个功能抽出来共用）”+
  * (工具条与绘制来自 `@/annotation/*`，与 Ping 截图编辑器同一份实现、同一套颜色与比例)。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
-import { Minus, Plus, X } from 'lucide-vue-next'
+import { Minus, Plus, X  } from 'lucide-vue-next'
 import AnnotationToolbar from '@/annotation/AnnotationToolbar.vue'
 import { drawAnnotation, drawAnnotations } from '@/annotation/draw'
 import { renderAnnotatedPng } from '@/annotation/export'
@@ -136,7 +136,7 @@ import {
 
 const props = withDefaults(defineProps<{
   src: string
-  // 说明：(Library 全屏沿用侧栏原图的跨源请求方式)。
+  // user:“有些无法正常预览”+(Library 全屏沿用侧栏原图的跨源请求方式)。
   crossOrigin?: 'anonymous'
   /** 文件名：alt 文本与提示都用它。 */
   name?: string
@@ -145,7 +145,7 @@ const props = withDefaults(defineProps<{
   /**
    * 原始字节：合成标注图时用它重新解码。
    *
-   * 说明：(界面里的图片来自后台地址，和界面不同源；
+   * user:“『引用』…已标注…直接加入输入框”+(界面里的图片来自后台地址，和界面不同源；
    * 直接画到画布上会被判成污染源、导出直接失败。所以合成时改用预览通道读到的字节
    * 走 blob 地址解码，等于同源图片)。
    */
@@ -261,7 +261,7 @@ function zoomBy(factor: number): void {
 function onWheel(event: WheelEvent): void {
   const stage = stageEl.value
   if (!stage || !ready.value) return
-  // 说明：(滚轮直接缩放，不再需要按住 Ctrl；光标指哪就缩哪)。
+  // user:“把ctrl加滚轮改成滚轮控制”+(滚轮直接缩放，不再需要按住 Ctrl；光标指哪就缩哪)。
   // deltaMode 依设备不同可能是行或页，先归一到像素，触控板的细碎增量仍然跟手。
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1
   const rect = stage.getBoundingClientRect()
@@ -298,7 +298,7 @@ function onPointerDown(event: PointerEvent): void {
     if (!point) return
     const imagePoint = screenToImage(view.value, point)
     if (tool.value === 'text') {
-      // 说明：(浏览器在 pointerdown 之后会把焦点抢到舞台，
+      // user:“文字不可用，点击后无文字框”+(浏览器在 pointerdown 之后会把焦点抢到舞台，
       // 刚出现的文字框立刻 blur 被当成“空文本”提交掉；先挡住这次默认聚焦)。
       event.preventDefault()
       draft.value = { x: imagePoint.x, y: imagePoint.y, value: '' }
@@ -369,7 +369,7 @@ function commitDrawing(): void {
 }
 
 /**
- * 说明：(点击舞台带来的默认聚焦不等于“结束输入”：
+ * user:“文字不可用，点击后无文字框”+(点击舞台带来的默认聚焦不等于“结束输入”：
  * 焦点落到舞台上就把焦点还给文字框，只有真的点到别处才提交)。
  */
 function onDraftBlur(event: FocusEvent): void {
@@ -642,6 +642,19 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   pointer-events: none;
 }
 
+.preview-image__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--theme-main-text) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
+  border-radius: 50%;
+  animation: preview-image-spin 900ms linear infinite;
+}
+
+@keyframes preview-image-spin {
+  to { transform: rotate(360deg); }
+}
+
 .preview-image__error {
   position: absolute;
   inset: 0;
@@ -661,6 +674,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   height: 26px;
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
@@ -679,6 +693,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   padding: 4px 8px;
   border: 1px solid rgba(238, 243, 251, 0.28);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(8, 10, 14, 0.85);
   color: #f4f7ff;
   font: inherit;
@@ -713,6 +728,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.1);
   backdrop-filter: blur(14px) saturate(1.1);
@@ -738,6 +754,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   padding: 0;
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 66%, transparent);
   cursor: pointer;
@@ -779,6 +796,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
   padding: 0 var(--space-2);
   border: 0;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 66%, transparent);
   font: inherit;
@@ -798,6 +816,7 @@ defineExpose({ hasAnnotations, exportBlob, fit, zoomBy, reload, focusStage })
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .preview-image__spinner { animation-duration: 0ms; }
   .preview-image__tool,
   .preview-image__text { transition-duration: 0ms; }
 }

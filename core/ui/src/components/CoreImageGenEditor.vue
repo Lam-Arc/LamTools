@@ -76,12 +76,12 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { onMounted, reactive, ref } from 'vue'
-import { ToggleLeft, ToggleRight } from 'lucide-vue-next'
+import { ToggleLeft, ToggleRight  } from 'lucide-vue-next'
 
 const props = defineProps<{
   requestRpc: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
@@ -199,6 +199,7 @@ onMounted(fetchConfig)
   margin: 0;
   padding: 9px 12px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
@@ -226,6 +227,7 @@ onMounted(fetchConfig)
   width: 100%;
   padding: 7px 10px;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);

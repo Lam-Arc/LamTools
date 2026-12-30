@@ -6,7 +6,7 @@ const hooks = [
   { id: 'a', event: 'PreToolUse', matcher: '*', source: 'user', source_name: 'config', handler_type: 'command', command: 'sample', trusted: false, status: 'pending_review' },
   { id: 'b', event: 'PostToolUse', matcher: '*', source: 'user', source_name: 'config', handler_type: 'command', command: 'sample', trusted: true, status: 'trusted' },
 ]
-// 说明：(同一钩子操作不能重复提交，删除后信任统计保持准确)。
+// user:“确保视觉、功能和交互不退化”+(同一钩子操作不能重复提交，删除后信任统计保持准确)。
 it('prevents duplicate trust requests while one is pending', async () => {
   let finish!: (value: unknown) => void
   const rpc = vi.fn((method: string) => method === 'hook.list' ? Promise.resolve({ hooks: structuredClone(hooks), total_count: 2, trusted_count: 1, trustable_count: 1 }) : new Promise(resolve => { finish = resolve }))

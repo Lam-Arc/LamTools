@@ -1,6 +1,6 @@
 """文件操作：直接作用于原文件，并把冲突与失败逐项说清楚。
 
-说明：“跨磁盘移动、同名冲突、文件占用、
+user:“普通文件操作直接作用于原始文件”“跨磁盘移动、同名冲突、文件占用、
 权限不足等情况必须有明确处理流程”+(这一层不猜用户意图：目标已存在时按
 调用方给的策略处理；默认不覆盖；永久删除必须显式确认；删除到回收站走
 Windows 自己的撤销机制)。
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -69,13 +70,13 @@ def _send_to_recycle_bin(paths: list[str]) -> tuple[bool, str]:
 
 def unique_target(target: Path) -> Path:
     """同名冲突时给出 "名称 (1).扩展名" 这样的新名字。"""
-    if not target.exists():
+    if not (target.exists() or target.is_symlink()):
         return target
     stem = target.stem
     suffix = target.suffix
     for index in range(1, 10000):
         candidate = target.with_name(f"{stem} ({index}){suffix}")
-        if not candidate.exists():
+        if not (candidate.exists() or candidate.is_symlink()):
             return candidate
     raise FileExistsError(f"无法为重名文件找到可用名称: {target}")
 
@@ -96,6 +97,10 @@ def _regular_version(path: Path) -> tuple[int, int, int, int]:
     if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         raise OSError("只能覆盖普通文件；文件夹或链接请改名或跳过")
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def file_version_token(version: tuple[int, int, int, int]) -> str:
+    return hashlib.sha256(repr(version).encode()).hexdigest()
 
 
 def _require_version(path: Path, expected: tuple[int, int, int, int]) -> None:
@@ -154,6 +159,39 @@ def _overwrite_file(source: Path, final: Path, *, moving: bool) -> None:
             pass
 
 
+def _copy_without_replacing(source: Path, final: Path, *, moving: bool = False) -> None:
+    """Publish a complete copy under an absent name, without clobbering a concurrent writer."""
+    staging = Path(tempfile.mkdtemp(prefix=".sunday-copy-", dir=final.parent))
+    incoming = staging / "incoming"
+    try:
+        source_version = None
+        if moving and source.is_symlink():
+            incoming.symlink_to(os.readlink(source), target_is_directory=source.is_dir())
+        elif source.is_dir():
+            shutil.copytree(source, incoming)
+        else:
+            if moving:
+                source_version = _regular_version(source)
+            shutil.copy2(source, incoming)
+        if source_version is not None:
+            _require_version(source, source_version)
+        _rename_without_replacing(incoming, final)
+        if moving:
+            # The source is removed only after the complete destination is published.
+            # If removal fails, retain both and report failure rather than discard a copy.
+            if source_version is not None:
+                _require_version(source, source_version)
+            if source.is_dir() and not source.is_symlink():
+                shutil.rmtree(source)
+            else:
+                source.unlink()
+    finally:
+        try:
+            shutil.rmtree(staging)
+        except OSError:
+            pass
+
+
 def _copy_one(source: Path, target: Path, policy: str) -> dict[str, Any]:
     final, decision = resolve_conflict(target, policy)
     if final is None:
@@ -162,10 +200,11 @@ def _copy_one(source: Path, target: Path, policy: str) -> dict[str, Any]:
         final.parent.mkdir(parents=True, exist_ok=True)
         if decision == "overwrite":
             _overwrite_file(source, final, moving=False)
-        elif source.is_dir():
-            shutil.copytree(source, final, dirs_exist_ok=False)
         else:
-            shutil.copy2(source, final)
+            _copy_without_replacing(source, final)
+    except FileExistsError as exc:
+        status = "skipped" if policy == "skip" else "failed"
+        return {"path": str(source), "target": str(final), "status": status, "message": str(exc)}
     except OSError as exc:
         return {"path": str(source), "target": str(final), "status": "failed", "message": str(exc)}
     return {"path": str(source), "target": str(final), "status": "ok", "decision": decision}
@@ -180,7 +219,15 @@ def _move_one(source: Path, target: Path, policy: str) -> dict[str, Any]:
         if decision == "overwrite":
             _overwrite_file(source, final, moving=True)
         else:
-            shutil.move(str(source), str(final))
+            try:
+                _rename_without_replacing(source, final)
+            except OSError as exc:
+                if exc.errno != errno.EXDEV and getattr(exc, "winerror", None) != 17:
+                    raise
+                _copy_without_replacing(source, final, moving=True)
+    except FileExistsError as exc:
+        status = "skipped" if policy == "skip" else "failed"
+        return {"path": str(source), "target": str(final), "status": status, "message": str(exc)}
     except OSError as exc:
         return {"path": str(source), "target": str(final), "status": "failed", "message": str(exc)}
     return {"path": str(source), "target": str(final), "status": "ok", "decision": decision}
@@ -217,6 +264,7 @@ def operate(
     new_name: str = "",
     conflict: str = "rename",
     confirm: bool = False,
+    expected_source_version: str | None = None,
 ) -> dict[str, Any]:
     """执行一次文件操作，逐项返回结果；单项失败不影响其余项。"""
     action = str(op or "").strip().lower()
@@ -255,7 +303,7 @@ def operate(
         cleaned = str(new_name or "").strip()
         if not cleaned or any(sep in cleaned for sep in ("/", "\\")):
             return _summary([{"path": str(source), "status": "failed", "message": "新名称不能包含路径分隔符"}])
-        if not source.exists():
+        if expected_source_version is None and not source.exists():
             return _summary([{"path": str(source), "status": "failed", "message": "文件不存在"}])
         target = source.with_name(cleaned)
         if target == source:
@@ -264,14 +312,23 @@ def operate(
             final, decision = resolve_conflict(target, policy)
             if final is None:
                 return _summary([{"path": str(source), "status": "skipped", "message": "目标已存在，已跳过"}])
+            if expected_source_version is not None:
+                # The route's read can be stale after waiting for the asset DB
+                # and the worker. Recheck just before the filesystem mutation.
+                try:
+                    current = file_version_token(_regular_version(source))
+                except OSError:
+                    current = None
+                if current != expected_source_version:
+                    return _summary([{"path": str(source), "status": "failed",
+                                      "code": "source_changed",
+                                      "message": "文件已发生变化，请刷新后重新选择"}])
             if decision == "overwrite":
                 if final.exists() and source.samefile(final):
                     return _summary([{"path": str(source), "status": "skipped", "message": "源和目标是同一个文件"}])
                 _overwrite_file(source, final, moving=True)
-            elif policy == "skip":
-                _rename_without_replacing(source, final)
             else:
-                source.rename(final)
+                _rename_without_replacing(source, final)
             results.append({"path": str(source), "target": str(final), "status": "ok", "decision": decision})
         except FileExistsError as exc:
             if policy != "skip":
@@ -293,7 +350,7 @@ def operate(
             if not source.exists():
                 results.append({"path": str(source), "status": "failed", "message": "文件不存在"})
                 continue
-            # 说明：(移回原位应跳过，把文件夹复制到自己里面应当说明原因)。
+            # user:“吃掉……文件资源管理器它们的能力”+(移回原位应跳过，把文件夹复制到自己里面应当说明原因)。
             resolved_source = source.resolve()
             if action == "move" and resolved_source.parent == resolved_destination:
                 results.append({"path": str(source), "status": "skipped", "message": "已在目标目录"})

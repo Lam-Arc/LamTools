@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import CoreSplitFileTree from '../src/components/CoreSplitFileTree.vue'
 
-// 说明：(切换项目丢弃旧结果，读取失败可重试)。
+// user:“确保视觉、功能和交互不退化”+(切换项目丢弃旧结果，读取失败可重试)。
 describe('split file tree lifecycle', () => {
   it('loads the new root and ignores a late response from the previous project', async () => {
     let finishOld!: (value: Array<{ name: string; path: string; directory: boolean }>) => void

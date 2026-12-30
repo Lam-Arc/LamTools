@@ -2,10 +2,10 @@
   <section class="theme-area-card">
     <h4>{{ label }}</h4>
     <!--
-      说明：
+      user:“色彩渐变图像作为一个 mark 节点，然后玻璃应该单独作为一个 preference 节点”+
       (填充节点只描述区域里放什么：纯色/渐变/图片；玻璃另设一个材质偏好节点。)
     -->
-    <!-- 说明：(填充与玻璃材质单选组支持键盘切换，保留各自外观)。 -->
+    <!-- user:“确保视觉、功能和交互不退化”+(填充与玻璃材质单选组支持键盘切换，保留各自外观)。 -->
     <div class="theme-fill-modes" role="radiogroup" :aria-label="t('填充')" @keydown="onRadioGroupKeydown">
       <button
         v-for="mode in fillModes"
@@ -101,7 +101,7 @@
 
     <template v-else>
       <div class="theme-image-row">
-        <!-- 说明：-->
+        <!-- user:“添加图片应该是一个按钮。如果成功添加图片之后，该按钮应换成图片的小号预览” -->
         <button
           class="btn btn--secondary theme-image-chip"
           :class="{ 'has-thumb': Boolean(image) }"
@@ -122,7 +122,7 @@
         >{{ t("清除") }}</button>
       </div>
       <!--
-        说明：
+        user:“还有低透玻璃和高透玻璃底色是不允许放置颜色是吗”+
         (图片也可以垫一层底色：透明图会透出它，开启玻璃时它就是玻璃的着色。)
       -->
       <label class="field color-field">
@@ -143,7 +143,7 @@
       </label>
       <label class="field theme-image-fit-field">
         <span>{{ t("适应方式") }}</span>
-        <!-- 说明：(图片适应方式使用共享下拉框并保留主题更新事件) -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(图片适应方式使用共享下拉框并保留主题更新事件) -->
         <UiSelect
           :model-value="imageFit"
           :options="imageFits"
@@ -160,7 +160,7 @@
     </template>
 
     <!--
-      说明：
+      user:“玻璃应该单独作为一个 preference 节点”+
       (玻璃是表面材质，不是填充类型；关闭/高透/低透，填充分量就是它的着色内容。)
     -->
     <div class="theme-glass-preference">

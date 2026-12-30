@@ -25,7 +25,7 @@ it('saves a native-language choice before the first model is configured', async 
   }
 })
 
-// 说明：(使用现有全局配置，只写用户改过的项。)
+// user:“主要是去调一些偏好，比如语言，默认行为，全局约束，记忆开关之类的，不是针对第一个对话的设置”+(使用现有全局配置，只写用户改过的项。)
 it('loads and writes the existing global agent preferences', async () => {
   const rpc = vi.fn(async (method: string, params: Record<string, unknown>) => {
     if (method === 'config.agents_md.get') return { agents_md: { content: 'Existing rules' } }
@@ -84,4 +84,30 @@ it('can undo a saved preference before retrying a later failed write', async () 
     ['settings.update', { namespace: 'core.runtimeControls', value: { permission_preset: 'ask' } }],
     ['settings.update', { namespace: 'core.memory', value: { enabled: false } }],
   ])
+})
+
+it('defaults fresh users to auto while preserving explicit and legacy ask', async () => {
+  for (const [settings, expected] of [
+    [{}, 'auto'],
+    [{ approval_policy: 'require' }, 'ask'],
+    [{ permission_preset: 'ask' }, 'ask'],
+    [{ permission_preset: 'full_access' }, 'full_access'],
+  ] as const) {
+    const rpc = vi.fn(async (method: string, params: Record<string, unknown>) =>
+      method === 'settings.get' && params.namespace === 'core.runtimeControls' ? { value: settings } : {})
+    expect((await loadAgentPreferences(rpc)).permissionPreset).toBe(expected)
+  }
+})
+
+it('selects Auto on the actual fresh onboarding preferences screen', async () => {
+  const wizard = mount(OnboardingWizard, {
+    props: { theme: SUNDAY_LIGHT_THEME, firstRun: true, modelReady: true, save: vi.fn() },
+    global: { stubs: { Teleport: true } },
+  })
+  try {
+    await wizard.get('[data-onboarding-continue-setup]').trigger('click')
+    await flushPromises()
+    const selector = wizard.get('[data-onboarding-preferences]').findComponent(UiSelect)
+    expect(selector.props('modelValue')).toBe('auto')
+  } finally { wizard.unmount() }
 })

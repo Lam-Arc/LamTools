@@ -335,7 +335,7 @@ class Click(BaseModel):
     y: float = Field(ge=0, le=1)
 
 
-# 说明：(仅接收有界的性能数字与固定原因)。
+# user:“测试版你加一个远程同步日志功能，断连或结束时向电脑更新日志”+(仅接收有界的性能数字与固定原因)。
 class ViewerDiagnostics(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -344,7 +344,7 @@ class ViewerDiagnostics(BaseModel):
     trace: ViewerTrace | None = None
 
 
-# 说明：(只接受已授权会话内的有限阶段和耗时)。
+# user:“全部检修，同时丰富日益记录”+(只接受已授权会话内的有限阶段和耗时)。
 class CrossDeskStartupEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -417,7 +417,7 @@ def _command(command: RemoteCommand, at: tuple[int, int] | None):
     from lamtools_core.computer_use import win32
 
     _interactive_desktop()
-    # 说明：(触控板移动指针不点击，且与点击共用会话和交互桌面校验)。
+    # user:“把屏幕触控改一下”+(触控板移动指针不点击，且与点击共用会话和交互桌面校验)。
     if command.op == "move" and at is not None:
         win32.move_mouse(*at)
     elif command.op == "mouse" and at is not None:
@@ -432,7 +432,7 @@ def _command(command: RemoteCommand, at: tuple[int, int] | None):
         win32.press_keys(["win", "tab" if command.op == "windows" else "d"])
 
 
-# 说明：(复用已配对的传输身份，直接开始桌面会话)。
+# user:“不需要信任机制，配上了随时连”+(复用已配对的传输身份，直接开始桌面会话)。
 def create_router(local_secret: str, *, supported=lambda: sys.platform == "win32",
                   capture=_capture, click=_click, command=_command, monitors=_monitors, now=time.monotonic,
                   video_host: NativeMediaHost | None = None,
@@ -996,36 +996,13 @@ def create_router(local_secret: str, *, supported=lambda: sys.platform == "win32
             raise HTTPException(exc.status, exc.reason) from None
         return JSONResponse(ack, headers={"Cache-Control": "no-store"})
 
-    def receive_crossdesk_attempt(report: dict, peer: str) -> JSONResponse:
-        if set(report) != {crossdesk_log.ATTEMPT_ENVELOPE}:
-            raise HTTPException(422, "Invalid diagnostic envelope")
-        if crossdesk_observer is None:
-            raise HTTPException(409, "Viewer diagnostics unavailable")
-        try:
-            batch = crossdesk_log.AttemptBatch.model_validate(report[crossdesk_log.ATTEMPT_ENVELOPE])
-        except ValidationError:
-            raise HTTPException(422, "Invalid diagnostic batch") from None
-        # A trusted messaging link alone is insufficient. Check the current
-        # desktop capability, but never prune, renew or release any session.
-        if not may_control(peer):
-            raise HTTPException(403, "Diagnostic peer is no longer available")
-        try:
-            ack = crossdesk_observer.receive(peer, batch)
-        except crossdesk_log.Refused as exc:
-            raise HTTPException(exc.status, exc.reason) from None
-        return JSONResponse(ack, headers={"Cache-Control": "no-store"})
-
     @router.post("/stop")
-    def stop(http_request: Request, report: dict | None = None, x_sunday_remote_bridge: str = Header(default=""),
+    def stop(report: dict | None = None, x_sunday_remote_bridge: str = Header(default=""),
              x_sunday_remote_peer: str = Header(default=""), x_sunday_remote_session: str = Header(default="")):
         nonlocal recent_retirement
         check_peer(x_sunday_remote_bridge, x_sunday_remote_peer)
         # Keep the released client envelope compatible; dispatch never falls
         # through to STOP, even when diagnostics fail validation or admission.
-        if report is not None and crossdesk_log.ATTEMPT_ENVELOPE in report:
-            if "x-sunday-remote-session" in http_request.headers:
-                raise HTTPException(403, "Unexpected diagnostic session")
-            return receive_crossdesk_attempt(report, x_sunday_remote_peer)
         if report is not None and crossdesk_log.ENVELOPE in report:
             return receive_crossdesk_diagnostics(report, x_sunday_remote_peer, x_sunday_remote_session)
         # Opt-in only: the old stop intentionally accepts optional final diagnostics
@@ -1102,7 +1079,7 @@ def create_router(local_secret: str, *, supported=lambda: sys.platform == "win32
             return {"state": "ended"}
 
     if video_host is not None:
-        # (The existing control grant owns
+        # user:「完全参照 crossdesk 完全复刻」(The existing control grant owns
         # the same single lease; a native SDK reservation must not launch WMF.)
         # These routes are private broker adapters, never generic paired RPC.
         def selected_video(session: Session) -> DisplaySelection:
@@ -1675,13 +1652,13 @@ def create_router(local_secret: str, *, supported=lambda: sys.platform == "win32
                     write_viewer_diagnostics(session.diagnostics_id, action.diagnostics)
                     session.last_diagnostics = moment
                 return {"ok": True}
-            # 说明：(只在已验证的会话中记录控制端报告的设备类别)。
+            # user:“加一个手机符号或者一个电脑符号”+(只在已验证的会话中记录控制端报告的设备类别)。
             if isinstance(action, RemoteCommand) and action.op == "control-source":
                 if action.deviceType is None:
                     raise HTTPException(422, "未指定控制端类型")
                 session.device_type = action.deviceType
                 return {"ok": True}
-            # 说明：(系统动作和结束锁屏只接受当前会话的请求)。
+            # user:“把缺失的功能都去补齐”+(系统动作和结束锁屏只接受当前会话的请求)。
             if isinstance(action, RemoteCommand) and action.op in ("system-action", "lock-on-exit", "session-audio"):
                 verify_interactive_desktop(session)
                 if action.op == "system-action":

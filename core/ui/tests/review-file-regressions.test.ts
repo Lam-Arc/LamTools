@@ -23,7 +23,7 @@ afterEach(() => {
   document.body.innerHTML = ''; vi.unstubAllGlobals(); localStorage.clear()
 })
 
-// 说明：(复现审查中的桌面上传失效、另存为映射错配和重开旧内容，保护未保存草稿)。
+// user:“修”+(复现审查中的桌面上传失效、另存为映射错配和重开旧内容，保护未保存草稿)。
 describe('reviewed file regressions', () => {
   it('returns selected file bytes for desktop library uploads', async () => {
     const pending = createDesktopFilePicker(vi.fn()).pick({ multiple: true, source: 'file' })

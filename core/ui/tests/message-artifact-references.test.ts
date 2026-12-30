@@ -133,12 +133,12 @@ describe('artifact references load lazily', () => {
     // 没有任何图片被绑到 data URL 上。
     expect(wrapper.findAll('img').filter(img => (img.attributes('src') || '').startsWith('data:'))).toHaveLength(0)
     // 占位卡立即给出名字与体积。
-    const placeholder = wrapper.find('.tool-image-placeholder')
+    const placeholder = wrapper.find('.process-media__fallback')
     expect(placeholder.exists()).toBe(true)
     expect(placeholder.text()).toContain('big.png')
     expect(placeholder.text()).toContain('2.9 MB')
     // 取不到时给重试，而不是破图。
-    await vi.waitFor(() => expect(wrapper.find('.tool-image-placeholder__retry').exists()).toBe(true))
+    await vi.waitFor(() => expect(wrapper.find('.process-media__fallback .file-type-badge--failed').exists()).toBe(true))
     wrapper.unmount()
   })
 
@@ -160,18 +160,18 @@ describe('artifact references load lazily', () => {
       transport,
     )
     await expandToolRow(wrapper)
-    await vi.waitFor(() => expect(wrapper.find('.tool-image-placeholder__retry').exists()).toBe(true))
+    await vi.waitFor(() => expect(wrapper.find('.process-media__fallback .file-type-badge--failed').exists()).toBe(true))
     const failedRequests = transport.requests.length
     expect(failedRequests).toBeGreaterThan(0)
 
     // 重试：再取一次，成功后换成真实图片。
     transport.status = 200
-    await wrapper.get('.tool-image-placeholder__retry').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('.tool-image-card img').exists()).toBe(true))
+    await wrapper.get('.process-media__cell:has(.process-media__fallback)').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.process-media__cell img').exists()).toBe(true))
     expect(transport.requests.length).toBeGreaterThan(failedRequests)
     // 取回后绑的是取到的字节（object URL），不再是空的或 data URL。
-    expect(wrapper.get('.tool-image-card img').attributes('src')).toMatch(/^blob:/)
-    expect(wrapper.find('.tool-image-placeholder').exists()).toBe(false)
+    expect(wrapper.get('.process-media__cell img').attributes('src')).toMatch(/^blob:/)
+    expect(wrapper.find('.process-media__fallback').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -182,6 +182,7 @@ describe('artifact references load lazily', () => {
       part('p1', [referenceArtifact('art-one', 'workspace://.lam/artifacts/one.png')]),
       part('p2', [referenceArtifact('art-two', 'workspace://.lam/artifacts/two.png')]),
     ], transport)
+    await wrapper.get('.message-artifacts [data-reference-toggle]').trigger('click')
     expect(wrapper.findAll('.message-artifacts .reference-item--media')).toHaveLength(2)
 
     // 同一张引用图在多个 part 重复出现：只保留一项。
@@ -189,6 +190,7 @@ describe('artifact references load lazily', () => {
       part('p1', [referenceArtifact('art-one', 'workspace://.lam/artifacts/one.png')]),
       part('p2', [referenceArtifact('art-one', 'workspace://.lam/artifacts/one.png')]),
     ], transport)
+    await wrapper2.get('.message-artifacts [data-reference-toggle]').trigger('click')
     expect(wrapper2.findAll('.message-artifacts .reference-item--media')).toHaveLength(1)
     wrapper.unmount()
     wrapper2.unmount()

@@ -4,7 +4,8 @@
 不建数据库表：直调历史是低频、按次读取的数据，文件式与项目现有的 jsonc
 配置风格一致，也省掉一次 schema 迁移。
 
-说明：(直调的历史与产物要能在重启后还在，所以每次状态变化都落盘，而不是只放内存。)
+user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
++(直调的历史与产物要能在重启后还在，所以每次状态变化都落盘，而不是只放内存。)
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ class DirectCallResult:
     files: list[dict[str, Any]] = field(default_factory=list)
     error: str = ""
     usage: dict[str, Any] = field(default_factory=dict)
-    # 说明：(配了价格就报这一次的钱，没配就留空，不编数字。)
+    # user:“该做的你都做一下 把它给打磨成熟”+(配了价格就报这一次的钱，没配就留空，不编数字。)
     cost: float | None = None
     duration_ms: int = 0
 

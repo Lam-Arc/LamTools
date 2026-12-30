@@ -16,7 +16,7 @@ import {
   useCoreExecutionControlsState,
 } from '../src/composables/useCoreExecutionControlsState'
 
-// 说明：(先立验收：选择器只渲染
+// user:“把智能模式隐藏掉，从下个版本开始，仅聊天和工作模式”+(先立验收：选择器只渲染
 // 聊天/工作；读入历史 auto 的会话按工作显示，并把本地存储与会话存档都写成 work；
 // 后端仍然接受 auto，这条只做兼容说明，不改后端)。
 

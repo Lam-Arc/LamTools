@@ -1,5 +1,23 @@
-/* 说明：(计划与侧栏共享同一状态标记；紧凑卡仍然显示实际步数)。 */
-.sunday-task-indicator {
+@import './sunday-spinner.css';
+
+/* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(计划卡与侧栏共享步骤状态，运行时留出缺口使旋转可见)。 */
+.sunday-task-indicator:where(:not(svg, [data-sunday-state])) {
+  display: inline-grid;
+  flex: 0 0 16px;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  border-radius: 50%;
+  color: var(--green);
+  font-size: 11px;
+  line-height: 1;
+}
+.sunday-task-indicator--running:where(:not(svg, [data-sunday-state])) { border-color: var(--green); border-right-color: transparent; }
+
+/* 状态图标本身描画形状，旧圆环的边框、方框和颜色不属于它。 */
+.sunday-task-indicator[data-sunday-state] {
   --sunday-state-ink: var(--text, var(--theme-backdrop-text));
   margin-block-start: 1px;
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
@@ -14,6 +15,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
+from lamtools_core.async_tasks import finish_on_cancel
 from lamtools_core.plugin_system.session_visibility import session_visibility_for_batch
 from lamtools_core.runtime_owner import state_row_is_live
 from lamtools_core.session import SessionRecord
@@ -29,6 +31,7 @@ from .project_visuals import (
 )
 from .sqlite_write import SQLiteWriteCoordinator
 from .runtime_permissions import with_session_runtime_preferences
+from .session_architecture import (PROTAGONIST_TITLE, is_protagonist_project, is_protagonist_session, protagonist_ids)
 
 
 @dataclass(frozen=True)
@@ -52,6 +55,7 @@ class CoreProjectRecord:
             "color_key": self.color_key,
             "workspace_id": self.workspace_id,
             "revision": self.revision,
+            "role": "protagonist" if is_protagonist_project(self.id) else "project",
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
         }
@@ -118,6 +122,7 @@ class CoreProjectStore:
         self._project_roots_file = Path(project_roots_file).expanduser() if project_roots_file else None
         self._project_roots = self._load_project_roots(project_roots)
         self._fallback_workspace: Path | None = None
+        self._agents_md_lock = asyncio.Lock()
         self.workspace_id = str(workspace_id or "").strip()
         self._sync_journal = sync_journal
         self._sync_publisher = sync_publisher
@@ -170,7 +175,7 @@ class CoreProjectStore:
         self._sync_publisher = publisher
 
     async def _publish_sync_changes(self, change_ids: list[str]) -> None:
-        # 说明：(项目写入同样遵守提交与通知分离的边界)。
+        # user:“错误发生在宿主自己的写入/同步路径上”+(项目写入同样遵守提交与通知分离的边界)。
         from .sync_notifications import publish_committed_changes
         await publish_committed_changes(self._sync_journal, self._sync_publisher, change_ids)
 
@@ -191,8 +196,7 @@ class CoreProjectStore:
         name = _normalize_project_name(name)
         icon_key = validate_project_icon_key(icon_key)
         color_key = validate_project_color_key(color_key)
-        root = normalize_workspace_root(work_root)
-        root = ensure_workspace_root(root)
+        root = await asyncio.to_thread(ensure_workspace_root, work_root)
         normalized_root = str(root)
 
         change_ids: list[str] = []
@@ -220,6 +224,47 @@ class CoreProjectStore:
         await self._publish_sync_changes(change_ids)
         return result
 
+    async def ensure_protagonist(self, work_root: Path | str) -> tuple[CoreProjectRecord, SessionRecord]:
+        """Create the single protected home and session atomically; never migrate existing rows."""
+        root = ensure_workspace_root(work_root)
+        project_id, session_id = protagonist_ids(self.workspace_id)
+        change_ids: list[str] = []
+        async def write(db: Any):
+            change_ids.clear()
+            project = await db.get(CoreProject, project_id)
+            if project is None:
+                collision = await db.scalar(select(CoreProject).where(CoreProject.work_root == str(root)))
+                home_root = root
+                if collision is not None:
+                    # Existing user workspaces are never reclassified or overwritten.
+                    home_root = ensure_workspace_root(root / project_id.rsplit(":", 1)[1])
+                    if await db.scalar(select(CoreProject).where(CoreProject.work_root == str(home_root))) is not None:
+                        raise ValueError("Sunday home workspace is already owned by another project")
+                project = CoreProject(id=project_id, workspace_id=self.workspace_id, name=PROTAGONIST_TITLE,
+                    work_root=str(home_root), icon_key=DEFAULT_PROJECT_ICON_KEY, color_key=DEFAULT_PROJECT_COLOR_KEY)
+                db.add(project)
+                await db.flush()
+                if self._sync_journal is not None:
+                    change = self._sync_journal.append(db, entity_type="project", operation="upsert",
+                        entity_id=project.id, revision=int(project.revision or 1), entity=_project_entity(project))
+                    change_ids.append(change.change_id)
+            row = await db.get(CoreThreadSnapshot, session_id)
+            if row is None:
+                session = await _create_project_session(db, project, title=PROTAGONIST_TITLE,
+                    session_id=session_id, sync_journal=self._sync_journal, change_ids=change_ids)
+            else:
+                session = session_record_from_snapshot(row)
+                if session.metadata.get("work_root") != project.work_root:
+                    raise ValueError("Sunday session workspace does not match its home")
+            return _record(project), session
+        result = await self.write_coordinator.run(write)
+        from .rust_db import get_rust_db
+        rust_db = get_rust_db(self.session_factory)
+        if rust_db is not None and change_ids:
+            rust_db.invalidate_thread(session_id)
+        await self._publish_sync_changes(change_ids)
+        return result
+
     async def ensure_fallback_project(
         self,
         work_root: Path | str,
@@ -228,8 +273,7 @@ class CoreProjectStore:
         reconcile_once: bool = False,
     ) -> tuple[CoreProjectRecord, int]:
         """Ensure the fallback project and bind every orphaned session to it."""
-        root = normalize_workspace_root(work_root)
-        root = ensure_workspace_root(root)
+        root = await asyncio.to_thread(ensure_workspace_root, work_root)
         normalized_root = str(root)
         project_name = _normalize_project_name(name) or "MyProject"
         maintenance_key = (
@@ -328,7 +372,7 @@ class CoreProjectStore:
 
     def restore_fallback_workspace(self, work_root: Path | str) -> None:
         """Restore the app-owned workspace at its registered path."""
-        # 说明：(使用兜底项目时补建目录，按登记路径识别，保留项目和会话记录。)
+        # user:“最好修复一下这个 bug”+(使用兜底项目时补建目录，按登记路径识别，保留项目和会话记录。)
         fallback = self._fallback_workspace
         if fallback is not None and Path(work_root) == fallback and not fallback.is_dir():
             fallback.mkdir(parents=True, exist_ok=True)
@@ -344,8 +388,7 @@ class CoreProjectStore:
         name = _normalize_project_name(name)
         icon_key = validate_project_icon_key(icon_key)
         color_key = validate_project_color_key(color_key)
-        root = normalize_workspace_root(work_root)
-        root = ensure_workspace_root(root)
+        root = await asyncio.to_thread(ensure_workspace_root, work_root)
         normalized_root = str(root)
 
         change_ids: list[str] = []
@@ -385,8 +428,8 @@ class CoreProjectStore:
         return _record(project) if project is not None else None
 
     async def resolve_by_path(self, work_root: Path | str) -> CoreProjectRecord | None:
-        # 说明：(按原规范路径查已有记录，不创建目录或新项目)。
-        root = str(normalize_workspace_root(work_root))
+        # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(按原规范路径查已有记录，不创建目录或新项目)。
+        root = str(await asyncio.to_thread(normalize_workspace_root, work_root))
         async with self.session_factory() as db:
             project = await db.scalar(select(CoreProject).where(CoreProject.work_root == root))
         return _record(project) if project is not None else None
@@ -413,6 +456,8 @@ class CoreProjectStore:
         color_key: str | None = None,
         expected_revision: int | None = None,
     ) -> CoreProjectRecord | None:
+        if is_protagonist_project(project_id):
+            raise ValueError("Sunday home is a fixed project")
         if name is None and icon_key is None and color_key is None:
             raise ValueError("At least one project field is required")
         normalized_name = _normalize_project_name(name, required=True) if name is not None else None
@@ -457,6 +502,8 @@ class CoreProjectStore:
 
     async def create_session(self, project_id: str, *, title: str = "New Session") -> SessionRecord:
         """Create a session only after resolving its persisted project in the write transaction."""
+        if is_protagonist_project(project_id):
+            raise LookupError("Sunday home has exactly one conversation")
         session_title = str(title).strip() or "New Session"
 
         change_ids: list[str] = []
@@ -498,6 +545,8 @@ class CoreProjectStore:
         """
         root = normalize_workspace_root(work_root)
         session_title = str(title).strip() or session_id
+        if is_protagonist_session(session_id) and session_id != protagonist_ids(self.workspace_id)[1]:
+            raise ValueError("Unknown Sunday protagonist")
         change_ids: list[str] = []
 
         async def write(db: Any) -> tuple[CoreProjectRecord, SessionRecord, bool, bool]:
@@ -526,6 +575,10 @@ class CoreProjectStore:
                     raise ValueError(f"会话 {session_id} 已使用过但没有工作区绑定，不能自动归入项目。")
 
             project = await db.scalar(select(CoreProject).where(CoreProject.work_root == root_key))
+            if is_protagonist_session(session_id) and (session is None or project is None or not is_protagonist_project(project.id)):
+                raise ValueError("Sunday protagonist must belong to its fixed home")
+            if project is not None and is_protagonist_project(project.id) and not is_protagonist_session(session_id):
+                raise ValueError("Sunday home has exactly one conversation")
             # Nothing on a rejected continuation creates a project or its directory.
             root.mkdir(parents=True, exist_ok=True)
             if session is not None and previous_root and project is not None:
@@ -628,7 +681,7 @@ class CoreProjectStore:
     ) -> list[SessionRecord]:
         from .rust_db import get_rust_db
 
-        # 说明：(项目会话列表复用本次查询的插件可见性判断)。
+        # user:“优化”+(项目会话列表复用本次查询的插件可见性判断)。
         is_visible = session_visibility_for_batch(self._session_visible)
         rust_db = get_rust_db(self.session_factory)
         async with self.session_factory() as db:
@@ -636,7 +689,7 @@ class CoreProjectStore:
             if project is None:
                 return []
             if rust_db is not None:
-                # 说明：(项目会话列表复用 Rust 摘要缓存，不从 SQLite 拉取庞大 snapshot_json)。
+                # user:“加载/切换/多会话多 agent 同时读写”+(项目会话列表复用 Rust 摘要缓存，不从 SQLite 拉取庞大 snapshot_json)。
                 summaries = await rust_db.call("list_session_summaries")
                 matched: list[tuple[tuple[int, int, str, str], SessionRecord]] = []
                 for item in summaries:
@@ -678,7 +731,7 @@ class CoreProjectStore:
         return [session for session in sessions if is_visible(session.id, session.metadata)]
 
     async def get_session(self, project_id: str, session_id: str) -> SessionRecord | None:
-        # 说明：(按主键复核项目所属及原会话可见性，不扫描项目全部会话)。
+        # user:“复用原宿主权威”+(按主键复核项目所属及原会话可见性，不扫描项目全部会话)。
         async with self.session_factory() as db:
             project = await db.get(CoreProject, project_id)
             row = await db.get(CoreThreadSnapshot, session_id) if project is not None else None
@@ -867,17 +920,26 @@ class CoreProjectStore:
         project = await self.get(project_id)
         if project is None:
             return None
-        return read_workspace_agents_md(project.work_root)
+        async with self._agents_md_lock:
+            return await asyncio.to_thread(read_workspace_agents_md, project.work_root)
 
     async def write_agents_md(self, project_id: str, content: str) -> dict[str, str | bool] | None:
         project = await self.get(project_id)
         if project is None:
             return None
-        return write_workspace_agents_md(project.work_root, content)
+        # Preserve the previous read/write serialization even when filesystem
+        # calls run in workers; cancellation cannot release an in-flight write.
+        async with self._agents_md_lock:
+            return await finish_on_cancel(
+                asyncio.to_thread(write_workspace_agents_md, project.work_root, content),
+                name="project-agents-md-write",
+            )
 
 
 def _default_project_name(work_root: Path) -> str:
-    return workspace_name(work_root)
+    # Callers already hold a normalized absolute root. Do not repeat disk probing
+    # inside the write transaction just to derive its display name.
+    return work_root.name or work_root.anchor
 
 
 def _normalize_project_name(name: str | None, *, required: bool = False) -> str | None:
@@ -924,6 +986,8 @@ async def _create_project_with_initial_session(
 ) -> tuple[CoreProjectRecord, SessionRecord, bool]:
     project = await db.scalar(select(CoreProject).where(CoreProject.work_root == normalized_root))
     created = project is None
+    if project is not None and is_protagonist_project(project.id):
+        raise ValueError("Sunday home is a fixed project")
     if project is None:
         project = CoreProject(
             id=uuid4().hex,
@@ -968,9 +1032,10 @@ async def _create_project_session(
     title: str,
     sync_journal: Any | None = None,
     change_ids: list[str] | None = None,
+    session_id: str | None = None,
 ) -> SessionRecord:
     session = SessionRecord(
-        id=uuid4().hex,
+        id=session_id or uuid4().hex,
         member_id="core",
         title=title,
         status="idle",
@@ -1010,6 +1075,8 @@ async def _delete_project_with_sessions(
     sync_journal: Any | None = None,
     change_ids: list[str] | None = None,
 ) -> bool:
+    if is_protagonist_project(project_id):
+        raise ActiveProjectSessionsError("Sunday home cannot be deleted")
     project = await db.get(CoreProject, project_id)
     if project is None:
         return False
@@ -1070,7 +1137,7 @@ def _project_entity(project: CoreProject) -> dict[str, Any]:
 
 
 def _thread_entity(session: SessionRecord, state: dict[str, Any], project_id: str) -> dict[str, Any]:
-    # 说明：(会话正文按需拉取，
+    # user:“同步日志不存整份快照，只存版本/游标”+(会话正文按需拉取，
     # snapshot_required 标记告诉客户端该去取权威快照)。
     return {
         "id": session.id,

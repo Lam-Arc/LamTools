@@ -1,7 +1,7 @@
 /**
  * 工作区控制器（V2-C1）：把 `workspace/` 引擎接成 Vue 可用的单一控制器。
  *
- * 说明：
+ * user:“用新引擎把工作区外壳换掉，并让应用编译通过、旧功能等价；本轮不删旧文件”+
  * (引擎是纯函数（model/compute/ops/tabs/persist/hit/visibility），这里只做三件事：
  *  1) 持有唯一的 `WorkspaceModel` 与内容实例表（`SplitTab` 不复制，移动只换位置）；
  *  2) 把引擎结论翻成界面要的东西（geometry / issues / floats / panes / tabs）；
@@ -90,6 +90,9 @@ export type CloseGuard = (proceed: () => void) => void
 export interface WorkspaceControllerOptions {
   /** 交互测试用：不读不写本地存档。 */
   persist?: boolean
+  /** Only opt in for hosts with one fixed runtime during this mount. */
+  canReuseFileTabs?: () => boolean
+  singleColumn?: () => boolean
   onInsufficient?: () => void
   limits?: { main: { width: number; height: number }; aux: { width: number; height: number } }
 }
@@ -112,7 +115,8 @@ function writeStored(key: string, value: string): void {
 }
 
 /**
- * 说明：
+ * user:“新的 useWorkspace(storageKey, workRoot, projectId) 用引擎 + persist.ts（v4）替代
+ * useSplitWorkspace；旧存档通过 migrateLegacySplitState 迁移一次”+
  * (读档顺序：v4 主档 → v4 备份 → 旧 split 存档迁移 → 空工作区。写档前把当前有效的一份挪到备份位，
  *  坏档只丢最后一次改动，不会把用户摆好的整桌布局一起清空。)
  */
@@ -175,7 +179,7 @@ export function useWorkspace(
     const second = first.model === fallback && backup ? parseWorkspace(backup, fallback) : null
     let next = second && second.model !== fallback ? second.model : first.model
     if (next === fallback) {
-      // 说明：(v1–v3 的旧 split 存档读一次就搬进 v4)。
+      // user:“旧存档通过 migrateLegacySplitState 迁移一次”+(v1–v3 的旧 split 存档读一次就搬进 v4)。
       const legacy = readStored('lamtools.split.state')
       const migrated = legacy ? migrateLegacySplitState(safeJson(legacy)) : null
       if (migrated) next = migrated.model
@@ -207,7 +211,7 @@ export function useWorkspace(
     saveTimer = setTimeout(flushSave, 160)
   }
 
-  // 说明：(退出窗口时补写最后一帧，保住刚导航的地址和刚调整的布局)。
+  // user:“快速精准高效的解决”+(退出窗口时补写最后一帧，保住刚导航的地址和刚调整的布局)。
   if (options.persist !== false && typeof window !== 'undefined' && getCurrentScope()) {
     window.addEventListener('pagehide', flushSave)
     onScopeDispose(() => {
@@ -239,8 +243,15 @@ export function useWorkspace(
   // ---------------------------------------------------------------------------
   const limits = options.limits
 
+  // user:“窄屏下也不显示分屏”+(仅投影主区，不改持久化分屏树、标签和比例；拉宽原样恢复。)
+  const visibleLayout = computed<WorkspaceModel>(() => {
+    const current = model.value
+    if (!options.singleColumn?.() || current.tree.kind === 'leaf') return current
+    const main = areasOf(current).find(area => area.role === 'main')
+    return main ? { ...current, tree: { kind: 'leaf', area: main } } : current
+  })
   const geometry: ComputedRef<WorkspaceGeometry> = computed(() => computeWorkspace(
-    model.value,
+    visibleLayout.value,
     { x: 0, y: 0, width: Math.max(0, bounds.value.width), height: Math.max(0, bounds.value.height) },
     limits ? { limits } : {},
   ))
@@ -248,7 +259,7 @@ export function useWorkspace(
   const issues = computed<Issue[]>(() => geometry.value.issues)
 
   /**
-   * 说明：
+   * user:“issues 里有 insufficient 时不隐藏区域，在折叠条/创建入口显示「需要 Npx / 当前 Mpx」并拒绝创建”+
    * (cramped 只说明“现在放不下”，不代表可以把区域藏起来——藏屏正是旧版「点了没反应」的病根)。
    */
   const cramped = computed(() => issues.value.some(issue => issue.code === 'insufficient'))
@@ -288,7 +299,7 @@ export function useWorkspace(
     }
     for (const box of model.value.floats) {
       const tab = content.get(box.id)
-      // 说明：(辅助对话与 App 都按这个口径找浮层内容)。
+      // user:“pane 对浮层固定为 'float'”+(辅助对话与 App 都按这个口径找浮层内容)。
       if (tab) list.push({ tab, pane: 'float' })
     }
     return list
@@ -312,7 +323,7 @@ export function useWorkspace(
     set activePane(value: string) { activePane.value = value },
     get prefs() { return { compact: model.value.prefs.compact } },
     get layout() { return layoutOf(model.value) },
-    // 说明：(内容层要读“主区现在显示什么”，这里给唯一出口；Agent 本体作为主区时返回 null)。
+    // user:“统一根入口：名称随主内容变化”+(内容层要读“主区现在显示什么”，这里给唯一出口；Agent 本体作为主区时返回 null)。
     get mainTab(): SplitTab | null {
       const main = areasOf(model.value).find(area => area.role === 'main')
       const tab = main?.active ? content.get(main.active) ?? null : null
@@ -339,7 +350,7 @@ export function useWorkspace(
     return tab
   }
 
-  /** 说明：(辅助对话还会补 sessionId/root，所以签名要留出后两位)。 */
+  /** user:“add(kind, resource, title?, pane?)”+(辅助对话还会补 sessionId/root，所以签名要留出后两位)。 */
   function add(
     kind: SplitContent,
     resource = '',
@@ -357,7 +368,8 @@ export function useWorkspace(
   }
 
   function addWithMetadata(kind: SplitContent, resource: string, title: string | undefined, pane: string | undefined, extra: Partial<SplitTab>): SplitTab | null {
-    const target = pane && areasOf(model.value).some(area => area.id === pane) ? pane : activePane.value
+    const target = options.singleColumn?.() ? mainAreaId()
+      : pane && areasOf(model.value).some(area => area.id === pane) ? pane : activePane.value
     if (!areasOf(model.value).some(area => area.id === target)) return null
     const tab = newTab(kind, resource, title, extra)
     commit(addTab(model.value, target, surfaceRefOf(tab)))
@@ -366,10 +378,10 @@ export function useWorkspace(
     return tab
   }
 
-  // 说明：(只在用户的分屏命令无法执行时通知宿主)。
+  // user:“如果实在*过小*，可以在操作时弹一个错误提示”+(只在用户的分屏命令无法执行时通知宿主)。
   function canCommitSplit(): boolean {
     const { width, height } = currentViewport()
-    if (width >= MIN_SPLIT_VIEWPORT && height >= MIN_SPLIT_VIEWPORT) return true
+    if (!options.singleColumn?.() && width >= MIN_SPLIT_VIEWPORT && height >= MIN_SPLIT_VIEWPORT) return true
     options.onInsufficient?.()
     return false
   }
@@ -384,7 +396,7 @@ export function useWorkspace(
     return created
   }
 
-  /** 说明：(先按引擎切分，再把这条切分线的比例改成 ratio)。 */
+  /** user:“splitAt(pane, ratio, edge)”+(先按引擎切分，再把这条切分线的比例改成 ratio)。 */
   function splitAt(pane: string, ratio: number, edge: 'left' | 'right' | 'top' | 'bottom'): string | null {
     if (!canCommitSplit()) return null
     const before = new Set(areasOf(model.value).map(area => area.id))
@@ -398,7 +410,7 @@ export function useWorkspace(
     return created
   }
 
-  // 说明：
+  // user:“第一次搜索建 agent-browser 分屏，之后 Agent 的标签都进这块”+
   // (只记在控制器里：Rust 标签不跨重启，重启后这块屏退回普通浏览器屏，不需要新的持久化字段)。
   const agentBrowserAreaId = ref<string | null>(null)
 
@@ -415,11 +427,11 @@ export function useWorkspace(
   }
 
   /**
-   * 说明：
+   * user:“开一个分屏，加一个标签页，由 agent 开的标签页打一个 tag：agent”+
    * (放不下时退回当前屏：宁可窄一点，也不要让 Agent 的页面“开了但看不见”)。
    */
   function addAgentBrowserTab(url = '', title = '', opener?: string): SplitTab | null {
-    // 说明：(沿用来源标签的分屏和会话设置)。
+    // user:“点 e26 其实**成功开了新标签页**”+(沿用来源标签的分屏和会话设置)。
     const source = opener ? tabsView.value.find(({ tab }) => tab.id === opener) : undefined
     const areaId = source?.pane ?? ensureAgentBrowserArea()
     return addWithMetadata('browser', url, title || url || 'Agent 浏览', areaId ?? activePane.value, {
@@ -441,7 +453,7 @@ export function useWorkspace(
     activePane.value = pane
   }
 
-  /** 说明：(导航后的实际标签值与存档走同一个更新入口)。 */
+  /** user:“快速精准高效的解决”+(导航后的实际标签值与存档走同一个更新入口)。 */
   function updateTabMetadata(id: string, patch: Partial<Pick<SplitTab, 'resource' | 'title' | 'zoom'>>) {
     const tab = content.get(id)
     if (!tab || Object.entries(patch).every(([key, value]) => tab[key as keyof typeof patch] === value)) return
@@ -459,7 +471,7 @@ export function useWorkspace(
     parkedFloats.value = parkedFloats.value.filter(tab => tab.id !== id)
   }
 
-  /** 说明：(保护通过后才移除标签；浮层关闭与收起分开，关闭会清理存档)。 */
+  /** user:“快速精准高效的解决”+(保护通过后才移除标签；浮层关闭与收起分开，关闭会清理存档)。 */
   function closeTab(pane: string, tab: SplitTab, afterClose?: () => void) {
     const ownsTab = () => {
       const location = placeOf(model.value, tab.id)
@@ -472,7 +484,7 @@ export function useWorkspace(
       const next = pane === 'float' || pane === 'parked' ? cloneModel(model.value) : closeTabIn(model.value, pane, tab.id)
       forgetSurface(next, tab.id)
       commit(next)
-      // 说明：(任何关闭入口都让最后一个 Browser 标签回到首页)。
+      // user:“全部都变成browser统一为browser的标签页”+(任何关闭入口都让最后一个 Browser 标签回到首页)。
       if (state.layout === 'browser' && pane === mainAreaId() && !panesView.value[pane]?.tabs.some(item => item.kind !== 'agent')) {
         openBrowserTab('browser', '', '新标签')
       }
@@ -481,7 +493,7 @@ export function useWorkspace(
   }
 
   /**
-   * 说明：
+   * user:“更好的方式是折叠就等于关闭，这样可以通过右上角标签页抽屉直接再次将其显示出来”+
    * (关掉一块分屏时，标签先进「已收起」再收拢区域：抽屉里随时唤得回来，内容不销毁)。
    */
   function closePane(pane: string) {
@@ -547,7 +559,7 @@ export function useWorkspace(
         }
       }
     }
-    // 说明：(辅区最后一个标签脱离为浮层后立即收拢空辅区，避免留下空白僵尸分屏占用固定判定预算)。
+    // user:“重写判定，满足随时固定的需求”+(辅区最后一个标签脱离为浮层后立即收拢空辅区，避免留下空白僵尸分屏占用固定判定预算)。
     for (const emptiedId of emptiedAuxIds) {
       if (areasOf(next).length <= 1) break
       const closed = closeArea(next, emptiedId)
@@ -572,14 +584,14 @@ export function useWorkspace(
   function setMain(surfaceId: string | null) {
     const main = areasOf(model.value).find(area => area.role === 'main')
     if (!main) return
-    // 说明：
+    // user:“依旧不可见，你来完成新布局系统的开发工作：# Sunday UI 与统一工作区布局系统”+
     // (切回 Agent 本体时必须把 main.active 清回 null；辅区提升为主区时把原主区内容换回辅区，实现真正主辅互换)。
     if (!surfaceId) {
       const next = cloneModel(model.value)
       next.floatFocus = null
       const nextMain = areasOf(next).find(area => area.role === 'main')
       if (nextMain) {
-        // 说明：(即使 agent-main 曾被移出标签列表，切回 Agent 时也要补回并激活它，避免 normalizeWorkspace 又回退到 browser)。
+        // user:“从 Agent 可以切到 browser，但从 browser 切不回 Agent”+(即使 agent-main 曾被移出标签列表，切回 Agent 时也要补回并激活它，避免 normalizeWorkspace 又回退到 browser)。
         if (!next.surfaces[seedId]) next.surfaces[seedId] = surfaceRefOf(seedTab)
         if (!content.has(seedId)) content.set(seedId, seedTab)
         if (!nextMain.tabs.includes(seedId)) nextMain.tabs = [seedId, ...nextMain.tabs]
@@ -625,13 +637,13 @@ export function useWorkspace(
   }
 
   /** 还能不能再开一块屏（给根入口的菜单做可用性判断）。 */
-  function canSplit(..._args: unknown[]): boolean { return areasOf(model.value).length < 4 }
+  function canSplit(..._args: unknown[]): boolean { return !options.singleColumn?.() && areasOf(model.value).length < 4 }
 
   function mainAreaId(): string {
     return areasOf(model.value).find(area => area.role === 'main')?.id ?? 'main'
   }
 
-  // 说明：(布局记在工作区，普通标签切换不改变布局和已打开内容的位置)。
+  // user:“这里也只需要保留agent/browser”+(布局记在工作区，普通标签切换不改变布局和已打开内容的位置)。
   function setLayout(layout: WorkspaceLayout) {
     if (layout === 'agent' && state.layout === 'browser') lastBrowserMainTab = state.mainTab?.id
     if (model.value.prefs.layout !== layout) {
@@ -651,7 +663,7 @@ export function useWorkspace(
     else add('browser', '', '新标签', pane)
   }
 
-  // 说明：(系统页面、插件和网页共用 Browser 主区与实例生命周期)。
+  // user:“我想要将定时任务/设置/插件/插件页面/库 全部都变成browser统一为browser的标签页”+(系统页面、插件和网页共用 Browser 主区与实例生命周期)。
   function openBrowserTab(
     kind: 'page' | 'plugin' | 'browser',
     resource: string,
@@ -669,7 +681,7 @@ export function useWorkspace(
       && (kind === 'browser' || (tab.root === scope.root && tab.projectId === scope.projectId && tab.sessionId === scope.sessionId))
     const existing = reuse ? tabs.find(matches) ?? tabsView.value.find(entry => matches(entry.tab))?.tab : undefined
     if (existing) {
-      // 说明：(标签拖去分屏或浮起后，从普通入口仍找回原来的实例)。
+      // user:“做全”+(标签拖去分屏或浮起后，从普通入口仍找回原来的实例)。
       const place = placeOf(model.value, existing.id)
       if (place?.kind === 'float') setMain(existing.id)
       else if (place?.kind === 'area' && place.areaId !== pane) {
@@ -682,9 +694,10 @@ export function useWorkspace(
     return addWithMetadata(kind, resource, title, pane, { root: scope.root, projectId: scope.projectId, sessionId: scope.sessionId })
   }
 
-  // 说明：(在现有工作区打开或恢复工具分屏)。
+  // user:“会话工具正常用分屏打开，不需要直接切到broswermode”+(在现有工作区打开或恢复工具分屏)。
   function openToolSplit(toolId: string, title: string): SplitTab | null {
     const resource = `tool:${toolId}`
+    if (options.singleColumn?.()) return openBrowserTab('page', resource, title)
     const isTool = (tab: SplitTab) => tab.kind === 'page' && tab.resource.startsWith('tool:')
     const matches = (tab: SplitTab) => isTool(tab) && tab.resource === resource
     const main = mainAreaId()
@@ -713,7 +726,7 @@ export function useWorkspace(
     return existing
   }
 
-  /** 说明：(设为主区) */
+  /** user:“菜单分两部分：内容类型 / 打开方式（设为主区 / 打开为浮层 / 固定到工作区）”+(设为主区) */
   function openInMain(kind: SplitContent, resource = '', title?: string): void {
     const existing = tabsView.value.find(entry => entry.tab.kind === kind && entry.tab.resource === resource)
     if (existing) { setMain(existing.tab.id); return }
@@ -754,7 +767,7 @@ export function useWorkspace(
     }
   }
 
-  /** 说明： */
+  /** user:“pin/unpin 接 ops.pinFloat/unpinArea 并显示预览条（预览 = 落地结果）”+ */
   function pinPlan(surfaceId: string): { ok: boolean; rect?: Rect; areaId?: AreaId; reason?: string } {
     const viewport = currentViewport()
     const result = pinFloat(model.value, surfaceId, viewport, limits)
@@ -798,7 +811,7 @@ export function useWorkspace(
   function moveFloat(surfaceId: string, rect: Rect) { commit(setFloatRect(model.value, surfaceId, rect)) }
   function setFloatYieldEnabled(surfaceId: string, enabled: boolean) { commit(setFloatYield(model.value, surfaceId, enabled)) }
 
-  /** 说明：(从浮层集合摘掉，内容留在实例表里)。 */
+  /** user:“关闭=收起（内容不销毁，可唤回）”+(从浮层集合摘掉，内容留在实例表里)。 */
   function collapseFloat(surfaceId: string) {
     const tab = content.get(surfaceId)
     const next = cloneModel(model.value)
@@ -830,7 +843,7 @@ export function useWorkspace(
   /** 分隔条拖动：只改 ratio，几何由 compute 算。 */
   function resizeDivider(path: number[], ratio: number) { commit(resizeSplit(model.value, path, ratio)) }
   /**
-   * 说明：
+   * user:“更好的方式是折叠就等于关闭，这样可以通过右上角标签页抽屉直接再次将其显示出来”+
    * (收起一块分屏 = 关掉这块分屏 + 把它的标签放进「已收起」：内容不销毁、也不留在看不见的状态，
    *  抽屉里点一下就能唤回来；拖动分隔条永远不会走到这里)。
    */
@@ -847,7 +860,7 @@ export function useWorkspace(
   }
 
   /**
-   * 说明：(引擎的 moveTab 已经处理“源区空了就收拢”，
+   * user:“拖标签：同区排序、跨区移动”+(引擎的 moveTab 已经处理“源区空了就收拢”，
    * 这里只负责把 index 翻成区域 id，并保证 active 跟着走)。
    */
   function moveTab(from: { pane: string; index: number }, to: { pane: string; index: number }) {
@@ -904,7 +917,7 @@ export function useWorkspace(
   // ---------------------------------------------------------------------------
   // 便捷派生：外壳直接读这些，不再自己算
   // ---------------------------------------------------------------------------
-  const areas = computed(() => areasOf(model.value).map(area => ({
+  const areas = computed(() => areasOf(visibleLayout.value).map(area => ({
     area,
     geometry: geometry.value.areas[area.id],
     tabs: area.tabs.map(id => content.get(id)).filter((tab): tab is SplitTab => Boolean(tab)),
@@ -933,6 +946,9 @@ export function useWorkspace(
     issues,
     insufficient,
     foldDetails,
+    fileScope: () => options.canReuseFileTabs?.()
+      ? { workRoot: workRoot?.value, projectId: projectId?.value }
+      : undefined,
 
     // 几何
     model,
@@ -996,14 +1012,14 @@ export function useWorkspace(
     save,
     storageKey: WORKSPACE_STORAGE_KEY,
   }
-  // 说明：
+  // user:“内容组件靠注入拿控制器，不需要知道控制器在哪儿创建”+
   // (旧内核的 SplitWorkspaceKey 已下线；非组件环境（单测）会静默跳过)。
   if (hasInjectionContext()) provide(WorkspaceKey, controller as unknown as WorkspaceController)
   return controller
 }
 
 /**
- * 说明：
+ * user:“浮层拖动/缩放跟手（每次变更即写、每帧最多一次、矩形不变不写，松手补最后一帧）”+
  * (这三条正是“容器出去了、网页还在原地，松手才跟上”的解药：
  *  变更立刻排队 → 同一帧只下发一次 → 和上一帧一样就一个字节都不写。
  *  松手时 `flush()` 把被合并掉的那一次补上。写成纯函数，行为可以直接断言)。

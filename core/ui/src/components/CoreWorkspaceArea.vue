@@ -2,12 +2,12 @@
 /**
  * 工作区区域（V2-C1）：一块矩形 + 一条标签轴 + 一个内容槽。
  *
- * 说明：
- * 说明：(分屏共用可关闭的顶部操作条)。
+ * user:“按 computeWorkspace 的 areas/contentRect 定位；单区时铺满；两区必须完整左右或上下”+
+ * user:“目前库和file处于分屏时没有关闭键”+(分屏共用可关闭的顶部操作条)。
  * (区域只做三件事：把 compute 给的 rect 画成盒子、按 axis 摆标签、把 contentRect 交给内容。
  *  它绝不 `getBoundingClientRect()` —— 矩形唯一来源是引擎，量 DOM 会重新制造“网页跑到别处”。
  *
- * 说明：
+ * user:“在 CoreWorkspaceArea.vue 里把 contentRect 通过 provide/props 传下去”+
  * (V2-C2 会让 CoreSplitBrowser 直接读它，不再自己量宿主；这里先把值放到 DOM 与 provide 上。)
  */
 import { computed } from 'vue'
@@ -15,7 +15,7 @@ import { PictureInPicture2, X } from 'lucide-vue-next'
 import { t } from '@/i18n'
 import type { SplitTab } from '@/workspace/types'
 import type { Rect } from '@/workspace'
-// 说明：(区域直接使用独立裁切逻辑，避免与工作区互相加载)。
+// user:“中间消失了”+(区域直接使用独立裁切逻辑，避免与工作区互相加载)。
 import { buildCutoutClipPath } from '@/workspace/composition'
 import CoreWorkspaceTabs from './CoreWorkspaceTabs.vue'
 import type { WorkspaceContentTarget } from './workspaceInjection'
@@ -47,7 +47,7 @@ const emit = defineEmits<{
   rename: [surfaceId: string, title: string]
 }>()
 
-// 说明：(引擎矩形是相对于 .ws2-root 的局部坐标，
+// user:“网页似乎不对？位置也对不上，看起来层级也不对”+(引擎矩形是相对于 .ws2-root 的局部坐标，
 // 注入给原生 WebView2 的矩形必须加上 .ws2-root 在窗口中的 origin 偏移，否则会左偏盖住侧栏并上移盖住地址栏)。
 const windowContentRect = computed<Rect>(() => ({
   x: props.contentRect.x + (props.origin?.x ?? 0),
@@ -106,7 +106,7 @@ const contentStyle = computed(() => {
 /** 标签轴用 rect 与 contentRect 的差来定位：纵向在左、横向在上，宽/高都由引擎决定。 */
 const tabsStyle = computed(() => {
   if (props.axis === 'horizontal') {
-    // 说明：(横向标签栏贴顶放在主区第一行，不再下移到地址栏下方)
+    // user:“这个才是标签入口”+(横向标签栏贴顶放在主区第一行，不再下移到地址栏下方)
     return {
       left: '0px',
       top: '0px',
@@ -124,20 +124,20 @@ const tabsStyle = computed(() => {
   }
 })
 
-// 说明：(横向浏览器标签栏不显示 agent-main 占位项)
+// user:“这里超出区域了，以及为什么 agent 和 browser 页面宽度不一”+(横向浏览器标签栏不显示 agent-main 占位项)
 const visibleTabs = computed(() => (
   props.areaId === 'main' && props.axis === 'horizontal'
     ? props.tabs.filter(tab => tab.kind !== 'agent')
     : props.tabs
 ))
 const showTabs = computed(() => props.tabbar !== 'hidden' && (props.areaId !== 'main' || visibleTabs.value.length > 0))
-// 说明：(主区显示 Agent 本体或无激活分屏标签时，标记为透传状态，避免遮挡底层会话内容)
+// user:“依旧不可见，你来完成新布局系统的开发工作”+(主区显示 Agent 本体或无激活分屏标签时，标记为透传状态，避免遮挡底层会话内容)
 const isAgentMain = computed(() => {
   if (props.areaId !== 'main') return false
   const active = props.tabs.find(tab => tab.id === props.activeId)
   return !active || active.kind === 'agent'
 })
-// 说明：(Browser 只有应用页时也能直接新建网页标签)。
+// user:“全部都变成browser统一为browser的标签页”+(Browser 只有应用页时也能直接新建网页标签)。
 const allowAdd = computed(() => props.axis === 'horizontal' && (props.browserWorkspace || visibleTabs.value.some(tab => tab.kind === 'browser')))
 </script>
 
@@ -173,7 +173,7 @@ const allowAdd = computed(() => props.axis === 'horizontal' && (props.browserWor
         @rename="(id, title) => emit('rename', id, title)"
       />
       <div v-if="props.areaId !== 'main'" class="ws2-area__actions">
-        <!-- 说明：(文字按钮改成浮层图标：与标签抽屉里“转为浮层”同一枚，
+        <!-- user:“浮起替换为一个图标”+(文字按钮改成浮层图标：与标签抽屉里“转为浮层”同一枚，
              窄分屏里也不再占一整段文字宽)。 -->
         <button
           v-if="props.activeId"

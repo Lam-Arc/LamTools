@@ -6,7 +6,7 @@ import pluginStyles from '../../../../src/lamtools_core/plugins/bundled/network-
 import switchStyles from '@/styles/sunday-switch.css?inline'
 import variables from '@/styles/variables.css?inline'
 
-// 说明：(模拟独立插件注入共享样式，不依赖宿主页面样式)。
+// user:“确保视觉、功能和交互不退化”+(模拟独立插件注入共享样式，不依赖宿主页面样式)。
 const style = document.createElement('style')
 style.textContent = variables + pluginStyles + switchStyles + selectStyles
 document.head.append(style)

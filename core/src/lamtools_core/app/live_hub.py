@@ -55,7 +55,7 @@ class CoreAppEventHub:
                     thread_id,
                 )
         await asyncio.sleep(0)
-        # 说明：“也没有弹窗提示”“只有点进去才知道已经完成任务了”+
+        # user:“做完了还是在这转啊”“也没有弹窗提示”“只有点进去才知道已经完成任务了”+
         # (回合收官要通知所有连接刷新会话列表，不再只发给正在看这个会话的客户端；
         #  否则后台会话的转圈会一直停不下来。)
         # 这段业务翻译放在投递热路径上，必须隔离失败：派生逻辑一旦抛错，不能连累
@@ -69,6 +69,17 @@ class CoreAppEventHub:
             notice = None
         if notice is not None and self._first_settled_notice(notice):
             await self.broadcast(notice)
+        # Delegation views are subscribed to Sunday, not to the target N.
+        # Only lifecycle boundaries, never model/tool deltas, invalidate them.
+        method = getattr(event, "method", "")
+        payload = getattr(event, "payload", {})
+        if method in {"queue/itemDispatched", "queue/itemDeleted", "turn/started"} or (
+            method == "core/runItem" and payload.get("kind") == "status"
+            and payload.get("payload", {}).get("type") == "turn"
+            and payload.get("status") in {"running", "waiting"}
+        ):
+            await self.broadcast({"method": "conversation/delegationsChanged", "thread_id": thread_id,
+                                  "payload": {"target_thread_id": thread_id}})
 
     def _first_settled_notice(self, notice: dict[str, Any]) -> bool:
         """同一条终态可能被投影与 pause/cancel 路径重复写入，只广播一次。"""

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(定时任务和进程日志标签使用相同键盘行为)。
+// user:“统一与去重…确保视觉、功能和交互不退化”+(定时任务和进程日志标签使用相同键盘行为)。
 describe('shared tab keyboard navigation', () => {
   it('switches process log and schedule tabs using the keyboard', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

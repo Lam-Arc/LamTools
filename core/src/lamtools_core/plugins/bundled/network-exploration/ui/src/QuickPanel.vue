@@ -1,7 +1,7 @@
 <script setup>
-// 说明：“能用图标表示的地方就不用写文字”+(去掉内嵌卡片，只放三行胶囊；操作控件直接放在胶囊里)。
+// user:“右侧栏…直接把该要的那 3 个胶囊镶上去…1. 加速：一个开启键。2. 代理：一个点击更换节点，和一个开启键。3. 下载：一个 URL 输入框，和一个下载键”“能用图标表示的地方就不用写文字”+(去掉内嵌卡片，只放三行胶囊；操作控件直接放在胶囊里)。
 import { computed, ref } from "vue";
-// 说明：(快捷胶囊使用共享下拉，同时保留紧凑布局与节点操作)。
+// user:“通过参数、变体和组合保留必要差异”+(快捷胶囊使用共享下拉，同时保留紧凑布局与节点操作)。
 import UiSelect from "../../../../../../../ui/src/components/UiSelect.vue";
 import {
   Zap,
@@ -10,7 +10,7 @@ import {
   Power,
   ArrowDownToLine,
 } from "lucide-vue-next";
-import { useNetwork } from "./session.mjs";
+import { useNetwork, proxyIsHealthy } from "./session.mjs";
 const props = defineProps({ context: Object });
 const context = Object.create(props.context);
 context.compact = true;
@@ -18,6 +18,7 @@ const s = useNetwork(context);
 const url = ref("");
 const saved = computed(() => Boolean(s.state?.proxy?.config_saved));
 const proxyRunning = computed(() => Boolean(s.state?.proxy?.running));
+const proxyHealthy = computed(() => !s.connectionError && proxyIsHealthy(s.state?.proxy));
 const groups = computed(() =>
   Object.entries(s.proxy?.proxies || {}).filter(
     ([name, node]) =>
@@ -29,21 +30,13 @@ const nodes = computed(() => group.value?.[1]?.all || []);
 const currentNode = computed(() => group.value?.[1]?.now || "");
 const nodeOptions = computed(() => nodes.value.map(name => ({ value: name, label: name === "DIRECT" ? "直接连接" : name })));
 const accelerationText = computed(() =>
-  !s.systemProxyReady ? "读取中" : s.accelerated ? "已开启" : "未开启",
+  !s.state ? "读取中" : s.accelerated ? "已开启" : "未开启",
 );
 function open(page) {
-  try {
-    sessionStorage.setItem("easynet:page", page);
-  } catch {
-    // 没有 sessionStorage 时仍然可以打开插件页。
-  }
   window.dispatchEvent(
     new CustomEvent("sunday:open-plugin-page", {
-      detail: { plugin: "easynet", id: "network" },
+      detail: { plugin: "easynet", id: page },
     }),
-  );
-  window.dispatchEvent(
-    new CustomEvent("sunday:network-plugin-page", { detail: { page } }),
   );
 }
 function toggleProxy() {
@@ -59,9 +52,9 @@ async function chooseNode(name) {
 }
 async function startDownload() {
   const link = url.value.trim();
-  // 说明：(快捷入口只提交链接，文件名、默认参数与线路由后台决定)。
-  const result = await s.run("transfer.add", { url: link }, "已开始下载");
-  if (!result) return;
+  // user:“修”+(快捷入口只提交链接，文件名、默认参数与线路由后台决定)。
+  const result = await s.run("transfer.add", { url: link }, "已添加下载任务");
+  if (!result || result.cancelled) return;
   url.value = "";
   await s.loadTasks();
 }
@@ -84,7 +77,7 @@ async function startDownload() {
           :aria-pressed="s.accelerated"
           :aria-label="s.accelerated ? '关闭加速' : '开启加速'"
           :title="s.accelerated ? '关闭加速' : '开启加速'"
-          :disabled="Boolean(s.busy) || !s.state || !s.systemProxyReady"
+          :disabled="Boolean(s.busy) || !s.state"
           data-quick-action="acceleration"
           @click="s.toggleAcceleration()"
         >
@@ -94,16 +87,16 @@ async function startDownload() {
 
       <div
         class="nx-quick-pill"
-        :class="{ 'is-on': proxyRunning }"
+        :class="{ 'is-on': proxyHealthy }"
         data-quick="proxy"
       >
         <span class="nx-pill-icon" title="代理"><Globe :size="16" /></span>
         <div class="nx-node-wrap">
-          <UiSelect :model-value="currentNode" :options="nodeOptions" :disabled="Boolean(s.busy) || !nodes.length" placeholder="无可用节点" aria-label="更换节点" data-network-quick-node :menu-min-width="160" @update:model-value="chooseNode" />
+          <UiSelect :model-value="currentNode" :options="nodeOptions" :disabled="Boolean(s.busy) || !proxyHealthy || !nodes.length" :placeholder="proxyRunning && !proxyHealthy ? '代理未就绪' : '无可用节点'" aria-label="更换节点" data-network-quick-node :menu-min-width="160" @update:model-value="chooseNode" />
         </div>
         <button
           class="nx-mini-action"
-          :class="{ 'is-on': proxyRunning }"
+          :class="{ 'is-on': proxyHealthy }"
           :aria-pressed="proxyRunning"
           :aria-label="proxyRunning ? '关闭代理' : '开启代理'"
           :title="proxyRunning ? '关闭代理' : '开启代理'"

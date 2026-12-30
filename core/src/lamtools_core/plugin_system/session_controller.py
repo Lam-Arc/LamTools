@@ -1,4 +1,4 @@
-"""说明：(会话只读复用原可见性和项目身份)。"""
+"""user:“第二阶段结束后 就继续开展第三阶段”+(会话只读复用原可见性和项目身份)。"""
 import asyncio
 import base64
 import copy
@@ -27,7 +27,7 @@ async def _cancel_owned_read(work, *, name):
         task.cancel()
         async def join_read():
             await asyncio.gather(task, return_exceptions=True)
-        # 说明：(重复取消等待原只读调用和准入清理后释放租约)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(重复取消等待原只读调用和准入清理后释放租约)。
         await finish_on_cancel(join_read(), name=name + "-cleanup")
         raise
 
@@ -48,7 +48,7 @@ class PluginSessionController:
             raise SessionControllerError("session-controller/host-changed", "Session binding changed")
 
     async def _admit(self, session_id):
-        # 说明：(会话控制准入重复取消时等待原读取及作用域清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(会话控制准入重复取消时等待原读取及作用域清理)。
         return await _cancel_owned_read(self._admit_owned(session_id), name="scoped-session-admission")
 
     async def _admit_owned(self, session_id):
@@ -63,7 +63,7 @@ class PluginSessionController:
         async def read_owned():
             self._scope.acquire()
             try:
-                # 说明：(只读前后均重新检查原会话可见性和项目，失效不发布旧结果)。
+                # user:“复用原宿主权威”+(只读前后均重新检查原会话可见性和项目，失效不发布旧结果)。
                 await self._admit(session_id)
                 result = await self._sessions.call(method, session_id, **kwargs)
                 await self._admit(session_id)
@@ -77,7 +77,7 @@ class PluginSessionController:
         return await self._read("state", session_id)
 
     async def list_current_project(self, *, limit=50, cursor=None):
-        # 说明：(复用原项目与会话目录提供有界列表，不冒充DSH全局Peer可见列表)。
+        # user:“每一个地方 sunday 都有等价或者近似接口”+(复用原项目与会话目录提供有界列表，不冒充DSH全局Peer可见列表)。
         async def read_current_project():
             self._check()
             registry = self._context.workspace_registry
@@ -109,7 +109,7 @@ class PluginSessionController:
                 from lamtools_core.app.live import threads
                 from lamtools_core.app.thread_history import _character_page_snapshot
                 params = {} if before_seq is None else {"before_seq": before_seq}
-                # 说明：(调用桌面原有的有界倒序历史页，不复制持久化实现)。
+                # user:“复用原宿主权威”+(调用桌面原有的有界倒序历史页，不复制持久化实现)。
                 async with native.session_factory() as db:
                     snapshot = await threads._load_thread_page(context=native, db=db, thread_id=session_id,
                         params=params, page_bytes=max_bytes)
@@ -129,7 +129,7 @@ class PluginSessionController:
                 if size > max_bytes:
                     raise SessionControllerError("session-controller/history-too-large", "Native history item exceeds byte limit")
                 await self._admit(session_id)
-                # 说明：(组装后仍复核原会话宿主，不能发布替换前的历史)。
+                # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(组装后仍复核原会话宿主，不能发布替换前的历史)。
                 if self._sessions.get() is not service or service._context().persistence is not persistence:
                     raise SessionControllerError("session-controller/host-changed", "History provider changed")
                 return result
@@ -166,7 +166,7 @@ class PluginSessionController:
                 from .filesystem_access import PluginFilesystemAPI
                 root = Path(host._data_dir).resolve() / "artifact" / "attachments"
                 try:
-                    # 说明：(读取原托管目录内登记的实际字节并核对原内容指纹)。
+                    # user:“复用原宿主权威”+(读取原托管目录内登记的实际字节并核对原内容指纹)。
                     raw = PluginFilesystemAPI(root, self._scope).read_bytes(item["path"], max_bytes=512 * 1024)
                     if len(raw) != item["size"] or hashlib.sha256(raw).hexdigest() != metadata["sha256"]:
                         raise ValueError("Image content changed")
@@ -194,7 +194,7 @@ class PluginSessionController:
             raise ValueError("Polling interval must be between 0.01 and 2 seconds")
         previous = None
         while True:
-            # 说明：(只按消费节奏读取原可见会话状态，变化时发布完整快照)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(只按消费节奏读取原可见会话状态，变化时发布完整快照)。
             current = await self.state(session_id)
             if current != previous:
                 previous = current
@@ -208,7 +208,7 @@ class PluginSessionController:
         projection = self._context.session_projections
         previous = None
         async def read_projection():
-            # 说明：(复用原投影读取及会话准入，不能发布被替换提供方的旧结果)。
+            # user:“复用原宿主权威”+(复用原投影读取及会话准入，不能发布被替换提供方的旧结果)。
             self._check()
             if self._context.service("session_data") is not source:
                 raise SessionControllerError("session-controller/host-changed", "Projection provider changed")
@@ -231,7 +231,7 @@ class PluginSessionController:
     async def observe_events(self, session_id, *, interval=0.1):
         if type(interval) not in {int, float} or not math.isfinite(interval) or not 0.01 <= interval <= 2:
             raise ValueError("Polling interval must be between 0.01 and 2 seconds")
-        # 说明：(先准入可见会话并记录原持久事件末尾，再只观察后续事件)。
+        # user:“复用原宿主权威”+(先准入可见会话并记录原持久事件末尾，再只观察后续事件)。
         current = await self.state(session_id)
         stream = self.follow(session_id, after_seq=current.last_event_seq, interval=interval)
         try:
@@ -246,7 +246,7 @@ class PluginSessionController:
                     pull.cancel()
                     async def join_pull():
                         await asyncio.gather(pull, return_exceptions=True)
-                    # 说明：(重复取消仍等待原事件读取退出和清理)。
+                    # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(重复取消仍等待原事件读取退出和清理)。
                     await finish_on_cancel(join_pull(), name="session-observe-event-pull-close")
                     raise
                 yield {"kind": "event", "event": event}
@@ -267,7 +267,7 @@ class PluginSessionController:
             if after_seq > through:
                 raise ValueError("after_seq exceeds the stopping event sequence")
             cursor, scanned, matches = after_seq, 0, {}
-            # 说明：(仅提取停止位置之前原持久事件中完成的助手文本，限制扫描和返回量)。
+            # user:“复用原宿主权威”+(仅提取停止位置之前原持久事件中完成的助手文本，限制扫描和返回量)。
             while cursor < through and scanned < 2000:
                 before = cursor
                 page = await self.events(session_id, after_seq=cursor, limit=min(100, 2000 - scanned))
@@ -287,10 +287,10 @@ class PluginSessionController:
                         text = inner["content"]
                         item_id = event.get("item_id")
                         key = ("item", item_id) if type(item_id) is str and item_id else ("event", seq)
-                        # 说明：(同一原消息的后续完成事件替换旧版本)。
+                        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(同一原消息的后续完成事件替换旧版本)。
                         matches.pop(key, None)
                         matches[key] = {"seq": seq, "text": text[:4096], "text_truncated": len(text) > 4096}
-                # 说明：(提供方未推进游标时停止并明确不完整)。
+                # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(提供方未推进游标时停止并明确不完整)。
                 if cursor == before or cursor >= through or not page.has_more:
                     break
             await self._admit(session_id)
@@ -302,7 +302,7 @@ class PluginSessionController:
         return await _cancel_owned_read(read_output(), name="scoped-session-wait-output")
 
     async def search_project(self, project_id, query, *, scan_limit=10, cursor=None):
-        # 说明：(项目扫描及历史读取均需等待取消清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(项目扫描及历史读取均需等待取消清理)。
         return await _cancel_owned_read(self._search_project(project_id, query, scan_limit=scan_limit, cursor=cursor),
                                         name="scoped-project-history-search")
 
@@ -322,21 +322,21 @@ class PluginSessionController:
             if not callable(getattr(store, "read_history_page", None)):
                 raise SessionControllerError("session-controller/unavailable", "Native history search is unavailable")
             registry = self._context.workspace_registry
-            # 说明：(复用原有界游标并绑定搜索词，不将词明文放入游标)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(复用原有界游标并绑定搜索词，不将词明文放入游标)。
             binding = ("history-search", hashlib.sha256(query.encode("utf-8")).digest())
             page = await registry._sessions_page(project_id, limit=scan_limit, cursor=cursor, binding=binding)
             items = []
             for row in page.items:
-                # 说明：(每个当前项目会话只返回原历史的一条用户或助手命中)。
+                # user:“复用原宿主权威”+(每个当前项目会话只返回原历史的一条用户或助手命中)。
                 result = await self.search_archive(row.session_id, query, limit=1)
                 if result["matches"]:
                     items.append({"session_id": row.session_id, "match": result["matches"][0]})
             if await registry.get(project_id) is None:
                 raise SessionControllerError("session-controller/not-found", "Project is unavailable")
-            # 说明：(项目复核等待结束后再检查每条命中的会话范围)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(项目复核等待结束后再检查每条命中的会话范围)。
             for item in items:
                 await self._admit(item["session_id"])
-            # 说明：(跨会话汇总不能混用被替换的原历史提供方)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(跨会话汇总不能混用被替换的原历史提供方)。
             current = self._sessions.get()._context().host
             if current is not host or getattr(current, "runtime_state_store", None) is not store:
                 raise SessionControllerError("session-controller/host-changed", "History provider changed")
@@ -345,7 +345,7 @@ class PluginSessionController:
             self._scope.release()
 
     async def search_archive(self, session_id, query, *, limit=10, after_seq=0):
-        # 说明：(搜索取消时等待原历史读取和作用域清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(搜索取消时等待原历史读取和作用域清理)。
         return await _cancel_owned_read(self._search_archive(session_id, query, limit=limit, after_seq=after_seq),
                                         name="scoped-session-history-search")
 
@@ -370,7 +370,7 @@ class PluginSessionController:
             class ScopedHistory(HistoryAccess):
                 async def page(self, cursor, page_limit):
                     rows = await super().page(cursor, page_limit)
-                    # 说明：(每页后复核原会话和历史提供方，只搜索用户及助手文本)。
+                    # user:“第二阶段结束后 就继续开展第三阶段”+(每页后复核原会话和历史提供方，只搜索用户及助手文本)。
                     await controller._admit(session_id)
                     current = controller._sessions.get()._context().host
                     if current is not host or getattr(current, "runtime_state_store", None) is not store:
@@ -394,7 +394,7 @@ class PluginSessionController:
             raise ValueError("Polling interval must be between 0.01 and 2 seconds")
         cursor = after_seq
         while True:
-            # 说明：(按原持久事件游标逐页读取，发布每条前重新检查会话和项目)。
+            # user:“复用原宿主权威”+(按原持久事件游标逐页读取，发布每条前重新检查会话和项目)。
             page = await self.events(session_id, after_seq=cursor, limit=limit, max_bytes=max_bytes)
             for event in page.events:
                 await self._admit(session_id)
@@ -409,12 +409,12 @@ class PluginSessionController:
         try:
             directory = await self._admit(session_id)
             if method == "prompt":
-                # 说明：(消息投递采用原会话执行目录快照，缺失时不派发)。
+                # user:“复用原宿主权威”+(消息投递采用原会话执行目录快照，缺失时不派发)。
                 if not directory.exists:
                     raise SessionControllerError("session-controller/directory-unavailable", "Session execution directory is unavailable")
                 kwargs["work_root"] = directory.path
             try:
-                # 说明：(写入已派发后等待原操作结算，取消不假定回滚)。
+                # user:“复用原宿主权威”+(写入已派发后等待原操作结算，取消不假定回滚)。
                 result = await finish_on_cancel(self._sessions.call(method, session_id, **kwargs), name="scoped-session-" + method)
                 await self._admit(session_id)
                 self._sessions.get()
@@ -443,7 +443,7 @@ class PluginSessionController:
             await self._admit(session_id)
             provider = self._context.require_service("model_catalog")
             model = self._context.models.select("chat", ref=model_id).model
-            # 说明：(只接受明确原模型记录ID，避免别名或提供方变化时误选)。
+            # user:“复用原宿主权威”+(只接受明确原模型记录ID，避免别名或提供方变化时误选)。
             if model.id != model_id or self._context.service("model_catalog") is not provider:
                 raise SessionControllerError("session-controller/model-unavailable", "Model record is unavailable")
             service = self._sessions.get()
@@ -456,7 +456,7 @@ class PluginSessionController:
                 await self._admit(session_id)
                 if self._sessions.get() is not service or self._context.service("model_catalog") is not provider:
                     raise SessionControllerError("session-controller/host-changed", "Session model provider changed")
-                # 说明：(等待会话准入后重新核对原模型及提供方，再派发写入)。
+                # user:“不用静态扫描、空壳或未安装提供方冒充可用”+(等待会话准入后重新核对原模型及提供方，再派发写入)。
                 if self._context.models.select("chat", ref=model.id).model != model:
                     raise SessionControllerError("session-controller/model-unavailable", "Model record changed")
                 return await composer.handle_session_composer_set_operation(request_id=None,
@@ -477,7 +477,7 @@ class PluginSessionController:
                 if self._sessions.get() is not service or self._context.service("model_catalog") is not provider:
                     raise ValueError("Session model provider changed")
                 self._context.models.select("chat", ref=model.id)
-                # 说明：(模型检查结束后仍须复核原提供方绑定)。
+                # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(模型检查结束后仍须复核原提供方绑定)。
                 self._check()
                 if self._sessions.get() is not service or self._context.service("model_catalog") is not provider:
                     raise ValueError("Session model provider changed")
@@ -499,7 +499,7 @@ class PluginSessionController:
         self._scope.acquire()
         try:
             await self._admit(session_id)
-            # 说明：(分叉只按回合边界，
+            # user:“我不是很早之前就决策说要把它取消掉 删掉了吗”+(分叉只按回合边界，
             # 检查点入口已移除；原操作负责真实提交与取消结算)。
             if checkpoint_id:
                 raise SessionControllerError("session-controller/invalid-boundary", "Checkpoints are no longer supported; pass turn_id")

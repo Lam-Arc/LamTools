@@ -9,7 +9,7 @@ import { openFileInSplit } from '../src/split/openFile'
 import { isTextPath, previewKindFor, splitContentFor } from '../src/split/preview'
 import { useSplitPreviewPreference } from '../src/split/previewPreference'
 
-// 说明：
+// user:“分屏预览器不支持图片吗？改一下图片，视频 office，什么东西都尽可能支持一下”+
 // (验收富媒体/文档进预览器、文本仍进编辑器，默认打开走同一条分屏入口)。
 describe('split file preview routing', () => {
   it.each([
@@ -76,7 +76,7 @@ describe('split file preview routing', () => {
     expect(openFileInSplit(controller, 'E:/p/photo.png', { workRoot: 'E:/p' })).not.toBeNull()
   })
 
-  // 说明：(分屏不再把整段字节搬进 blob，
+  // user:“与灯箱共用同一条解析与呈现链路”+(分屏不再把整段字节搬进 blob，
   // 直接用解析层给出的本机地址；图片走 native 三态，和灯箱是同一个地址)。
   it('renders an image through the same resolved native address the lightbox uses', async () => {
     const request = vi.fn().mockResolvedValue({ status: 200, headers: {}, body: new Uint8Array() })
@@ -98,7 +98,7 @@ describe('split file preview routing', () => {
   })
 
   it('shows the same reason and exit for a file neither surface can display', async () => {
-    // 说明：(原因取自同一解析层，不是分屏自己写的一句)。
+    // user:“不能看的，给的原因和动作与灯箱一致”+(原因取自同一解析层，不是分屏自己写的一句)。
     const request = vi.fn().mockResolvedValue({ status: 200, headers: {}, body: new Uint8Array() })
     const wrapper = mount(CoreSplitPreview, {
       props: {
@@ -135,7 +135,7 @@ describe('split file preview routing', () => {
   })
 
   it('opens a message file link in the split preview instead of the system app', async () => {
-    // 说明：(点击正文里的文件链接先走内置预览；
+    // user:“把附件预览给做好”+(点击正文里的文件链接先走内置预览；
     // 只有预览器不可用或实验开关关闭时才交给系统默认应用)。
     const add = vi.fn(() => 'tab-1')
     const request = vi.fn(async (input: { path: string }) => input.path.startsWith('/files/resolve-reference')
@@ -159,7 +159,7 @@ describe('split file preview routing', () => {
   })
 
   it('keeps project text in the editor but previews attachment text outside the project read-only', () => {
-    // 说明：(受管附件副本在项目目录外，编辑器会因权限拒绝；
+    // user:“把附件预览给做好”+(受管附件副本在项目目录外，编辑器会因权限拒绝；
     // 这类文本改为只读预览，项目内文本仍进编辑器)。
     const add = vi.fn((...args: unknown[]) => args)
     const controller: any = { tabs: { value: [] }, state: { activePane: 'main' }, split: () => 'right', add }

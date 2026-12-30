@@ -207,6 +207,7 @@ tar -C "$CORE_SRC_DIR" -cf - \
 CORE_VERSION="$(sed -n 's/^version = "\([^"]*\)".*$/\1/p' "$CORE_DIR/pyproject.toml" | head -1 | tr -d '\r')"
 [ -n "$CORE_VERSION" ] || die "could not read the core version from pyproject.toml"
 CORE_SOURCE_SHA="$(python3 "$HERE/runtime_identity.py" "$APP")"
+RUNTIME_REQUIREMENTS_SHA="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read().replace(b"\r\n", b"\n")).hexdigest())' "$HERE/requirements.txt")"
 
 # ---------------------------------------------------------------- guest entry
 # android-shmem needs the directory proot binds over /dev/shm; both stay inside the
@@ -328,6 +329,7 @@ cat > "$OUT/$ABI/assets/runtime/manifest.json" <<JSON
   "pythonVersion": "$PYTHON_VERSION",
   "coreVersion": "$CORE_VERSION",
   "coreSourceSha256": "$CORE_SOURCE_SHA",
+  "runtimeRequirementsSha256": "$RUNTIME_REQUIREMENTS_SHA",
   "prootVersion": "$PROOT_VERSION",
   "launch": {
     "argv": [

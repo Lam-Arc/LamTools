@@ -1,6 +1,6 @@
 <template>
   <div class="memory-view library-surface full-area-view" :class="{ 'library-workspace-page': !isMobile }" :aria-busy="loading">
-    <!-- 说明：(在同一行显示当前位置与当前操作，写作入口贴着记忆列表)。 -->
+    <!-- user:“遵从美观易用的第一性，重做”+(在同一行显示当前位置与当前操作，写作入口贴着记忆列表)。 -->
     <header :class="{ 'library-workspace-header': !isMobile }">
       <div class="library-mobile-head">
         <button v-if="!atProjectLevel || isMobile" class="library-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
@@ -66,7 +66,7 @@
         </template>
         <template v-else-if="mode === 'reader' && selected">
           <button class="library-button" type="button" data-memory-edit @click="openEditor(selected)">{{ t("编辑") }}</button>
-          <!-- 说明：(核心认知不是一个可删除的普通文件：清空后版本历史仍在)。 -->
+          <!-- user:“清空指定作用域的核心认知”+(核心认知不是一个可删除的普通文件：清空后版本历史仍在)。 -->
           <button
             v-if="isCoreSelected"
             class="library-button library-button--danger"
@@ -96,7 +96,6 @@
 
     <!-- ── 阅读子页 ── -->
     <section v-if="mode === 'reader' && selected" class="library-reader" :aria-label="t('记忆阅读')" data-memory-reader>
-      <p v-if="deleteError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ deleteError }}</p>
       <header class="library-reader-head">
         <h2 class="library-reader-title">{{ selectedName }}</h2>
         <p v-if="selected.dir || selected.modified" class="library-reader-meta">
@@ -104,7 +103,7 @@
           <span v-if="selected.modified">{{ selected.modified }}</span>
         </p>
       </header>
-      <!-- 说明：(核心认知自带整理状态与可恢复版本)。 -->
+      <!-- user:“查看最近一次自动整理时间 / 恢复”+(核心认知自带整理状态与可恢复版本)。 -->
       <div v-if="isCoreSelected" class="memory-core-panel" data-memory-core-panel>
         <p class="memory-core-meta">
           <span v-if="coreDream?.last_dream_at">{{ t("上次自动整理：{0}", { 0: formatStamp(coreDream.last_dream_at) }) }}</span>
@@ -130,7 +129,7 @@
       <p v-if="contentLoading" class="full-area-note" role="status"><SundayStatusMark kind="loading" :size="18" /> {{ t("正在打开…") }}</p>
       <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ contentError }}</p>
       <template v-else>
-        <!-- 说明：(长记忆先给摘要，关联只导向当前记忆库内的条目)。 -->
+        <!-- user:“记忆重视联结/易读摘要”+(长记忆先给摘要，关联只导向当前记忆库内的条目)。 -->
         <div v-if="readingSummary" class="memory-reading-summary" data-memory-reading-summary>
           <strong>{{ t('摘要') }}</strong><p>{{ readingSummary }}</p>
         </div>
@@ -182,9 +181,9 @@
     <template v-else>
       <!-- ── 工具栏：搜索 + 视图切换 ── -->
       <div class="library-toolbar" data-memory-toolbar>
-        <!-- 说明：(共享搜索框并保留本页查询和无障碍标签)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(共享搜索框并保留本页查询和无障碍标签)。 -->
         <LibrarySearchField v-model="query" :label="atProjectLevel ? t('搜索位置') : t('搜索记忆')" :input-attrs="{ 'data-memory-search': '' }" />
-        <!-- 说明：(共享视图切换并保留本页的状态与保存方式)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(共享视图切换并保留本页的状态与保存方式)。 -->
         <LibraryViewToggle v-if="!atProjectLevel" v-model="viewMode" data-memory-view-toggle />
       </div>
 
@@ -193,7 +192,7 @@
 
       <!-- ── 项目档第一层：先选是哪个项目 ── -->
       <template v-else-if="atProjectLevel">
-        <!-- 说明：(位置清单：全局 + 各项目；
+        <!-- user:“库本身的全局与项目划分也仅是一个文件划分”+(位置清单：全局 + 各项目；
              全局不依赖项目清单，项目读失败也挡不住它)。 -->
         <div class="library-locations" :aria-label="t('记忆位置')" data-memory-projects>
           <button
@@ -240,7 +239,7 @@
           {{ error }}<button class="library-link" type="button" @click="reload">{{ t("重试") }}</button>
         </p>
         <template v-else>
-        <!-- 说明：(核心认知固定在这一层，
+        <!-- user:“查看当前 memory.md / 查看全局与项目记忆”+(核心认知固定在这一层，
              不混进普通条目；它自己就是会被自动注入的那份认知)。 -->
         <article v-if="!openFolder && !searching" class="memory-core-card" data-memory-core-card>
           <div class="memory-core-head">
@@ -269,7 +268,7 @@
         </article>
 
         <!-- ── 子文件夹 ── -->
-        <!-- 说明：(卡片内菜单的回车只操作菜单，不触发卡片打开)。 -->
+        <!-- user:“确保视觉、功能和交互不退化”+(卡片内菜单的回车只操作菜单，不触发卡片打开)。 -->
         <div v-if="childFolders.length && !searching" class="folder-grid" role="list" data-memory-folders>
           <article
             v-for="folder in childFolders"
@@ -292,7 +291,7 @@
           </article>
         </div>
 
-        <!-- 说明：(搜索没命中时说“没有匹配”并给一键清除，
+        <!-- user:“去找四个库中用户体验最差的点，处理掉”+(搜索没命中时说“没有匹配”并给一键清除，
              不再把“没匹配”说成“这片记忆还是空的”；搜索时文件夹让位给文件结果)。 -->
         <div v-if="searching && !listFiles.length" class="full-area-empty" data-memory-no-results>
           <SundayStatusMark class="full-area-empty-icon" kind="empty" />
@@ -366,13 +365,13 @@
     </template>
 
     <!-- ── 新建 / 重命名对话框 ── -->
-    <!-- 说明：(命名表单共享结构，保留各页面的校验及提交)。 -->
+    <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(命名表单共享结构，保留各页面的校验及提交)。 -->
     <Transition name="library-dialog">
       <LibraryNameDialog v-if="dialog" v-model="dialog.value" :title="dialogTitle" :field-label="dialog.kind === 'create-folder' ? t('文件夹名称') : t('记忆名称')" :placeholder="dialog.kind === 'create-folder' ? t('例如：偏好') : t('例如：用户偏好.md')" :busy="dialog.busy" :error="dialog.error" :submit-label="dialog.kind === 'rename' ? t('重命名') : t('创建')" :input-attrs="{ 'data-memory-dialog-input': dialog.kind }" :submit-attrs="{ 'data-memory-dialog-submit': '' }" data-memory-dialog @cancel="closeDialog" @submit="submitDialog" />
     </Transition>
 
     <!-- ── 删除确认 ── -->
-    <!-- 说明：(保留目录及其中内容将被删除的完整警告)。 -->
+    <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(保留目录及其中内容将被删除的完整警告)。 -->
     <LibraryConfirmDialog :open="Boolean(pendingDelete)" :title="pendingDelete?.is_dir ? t('删除文件夹') : t('删除记忆')" :aria-label="t('确认删除')" :confirm-label="t('删除')" :confirm-attrs="{ 'data-memory-confirm-delete': '' }" data-memory-confirm @cancel="cancelDelete" @confirm="confirmDelete" :busy="deleting" :error="deleteError">
       「{{ pendingDelete?.name }}{{ t("」将被删除") }}{{ pendingDelete?.is_dir ? t("，里面的条目也会一起删掉") : '' }}{{ t("，且无法恢复。") }}
     </LibraryConfirmDialog>
@@ -414,7 +413,7 @@ import LibraryNameDialog from '@/components/LibraryNameDialog.vue'
  * them: the same toolbar, level-by-level folder walk, reader and editor the
  * library uses — which is why both render the shared `.library-surface` recipe.
  *
- * 说明：(位置清单把全局与
+ * user:“库本身的全局与项目划分也仅是一个文件划分，无需单独做管理”+(位置清单把全局与
  * 各项目放在一起：进哪个位置才读哪个位置的记忆；全局/项目只是文件位置，不是两档管理)。
  *
  * `INDEX.md` is generated output and is never listed by the backend, so it
@@ -431,7 +430,7 @@ import {
   Link2,
   MoreHorizontal,
   Plus,
-  RefreshCw,
+  RefreshCw
 } from 'lucide-vue-next'
 import { marked, type Tokens } from 'marked'
 import type { CoreDurableRequest } from '@/durable/api.ts'
@@ -498,6 +497,9 @@ const projects = ref<CoreProject[]>([])
 const projectsLoading = ref(false)
 const projectsError = ref('')
 const activeProject = ref<CoreProject | null>(null)
+// Location owns action continuations; each refresh in that location owns its read results.
+let locationId = 0
+let reloadId = 0
 
 const mode = ref<'listing' | 'reader' | 'editor'>('listing')
 const openFolder = ref('')
@@ -537,6 +539,7 @@ watch(viewMode, (value) => {
 type DialogKind = 'create-file' | 'create-folder' | 'rename'
 const dialog = ref<{ kind: DialogKind; value: string; error: string; busy: boolean; target?: MemoryItem } | null>(null)
 const pendingDelete = ref<MemoryItem | null>(null)
+watch(pendingDelete, () => { deleteError.value = '' })
 
 /** 核心认知：档位根目录的 memory.md（L1），由后端自动注入，独立于普通条目。 */
 const CORE_PATH = 'memory.md'
@@ -722,30 +725,32 @@ async function rpc<T>(method: string, extra: Record<string, unknown> = {}): Prom
   return await props.requestRpc(method, rpcParams(extra)) as T
 }
 
-async function loadProjects(): Promise<void> {
-  if (isMobile.value) return
+async function loadProjects(id: number): Promise<void> {
   projectsLoading.value = true
   projectsError.value = ''
   try {
     if (!props.client) throw new Error(t("项目列表不可用，无法进入项目记忆"))
     const all = await props.client.list()
+    if (id !== reloadId) return
     // 只显示真正存有记忆的项目：后端纯探测，不建目录、不生成索引。
     const result = await props.requestRpc('memory.projects', {
       projects: all.map(project => ({ id: project.id, name: project.name, work_root: project.workRoot })),
     }) as { projects?: Array<{ id?: string }> }
+    if (id !== reloadId) return
     const withMemory = new Set((result.projects || []).map(project => String(project.id)))
     projects.value = all.filter(project => withMemory.has(project.id))
   } catch (cause) {
-    projectsError.value = cause instanceof Error ? cause.message : String(cause)
+    if (id === reloadId) projectsError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    projectsLoading.value = false
+    if (id === reloadId) projectsLoading.value = false
   }
 }
 
 async function reload(): Promise<void> {
   if (isMobile.value) return
+  const id = ++reloadId
   if (atProjectLevel.value) {
-    await loadProjects()
+    await loadProjects(id)
     return
   }
   if (insideProject.value && !activeProject.value?.workRoot) return
@@ -754,8 +759,9 @@ async function reload(): Promise<void> {
   try {
     const [result] = await Promise.all([
       rpc<{ entries?: MemoryEntry[] }>('memory.tree'),
-      loadCore(),
+      loadCore(id),
     ])
+    if (id !== reloadId) return
     entries.value = result.entries || []
     if (openFolder.value && !items.value.some(item => item.is_dir && item.path === openFolder.value)) {
       openFolder.value = ''
@@ -767,52 +773,52 @@ async function reload(): Promise<void> {
       else clearSelection()
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    if (id === reloadId) error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    loading.value = false
+    if (id === reloadId) loading.value = false
   }
 }
 
-/** 进入全局记忆：它只是位置清单里的一个位置，不是另一套管理模式。 */
-function enterGlobal(): void {
-  if (scope.value === 'global') return
-  scope.value = 'global'
-  activeProject.value = null
-  openFolder.value = ''
-  query.value = ''
-  mode.value = 'listing'
-  clearSelection()
-  entries.value = []
-  error.value = ''
-  projectsError.value = ''
-  void reload()
-}
-
-/** 回到位置清单（全局 + 各项目）。 */
-function leaveLocation(): void {
-  scope.value = 'project'
-  activeProject.value = null
-  openFolder.value = ''
-  query.value = ''
-  mode.value = 'listing'
-  clearSelection()
-  entries.value = []
-  error.value = ''
-  projectsError.value = ''
-  void reload()
-}
-
-/** 项目档第一层 → 第二层：进入某个项目的记忆。 */
-function enterProject(project: CoreProject): void {
-  if (activeProject.value?.id === project.id) return
+function changeLocation(nextScope: 'project' | 'global', project: CoreProject | null): void {
+  ++locationId
+  ++reloadId
+  scope.value = nextScope
   activeProject.value = project
   openFolder.value = ''
   query.value = ''
   mode.value = 'listing'
   clearSelection()
   entries.value = []
+  loading.value = false
   error.value = ''
+  projectsLoading.value = false
+  projectsError.value = ''
+  resetCore()
+  coreBusy.value = false
+  coreNotice.value = ''
+  pendingClear.value = false
+  pendingRestore.value = null
+  pendingDelete.value = null
+  dialog.value = null
+  editorLoading.value = false
+  saving.value = false
   void reload()
+}
+
+/** 进入全局记忆：它只是位置清单里的一个位置，不是另一套管理模式。 */
+function enterGlobal(): void {
+  if (scope.value !== 'global') changeLocation('global', null)
+}
+
+/** 回到位置清单（全局 + 各项目）。 */
+function leaveLocation(): void {
+  changeLocation('project', null)
+}
+
+/** 项目档第一层 → 第二层：进入某个项目的记忆。 */
+function enterProject(project: CoreProject): void {
+  if (activeProject.value?.id === project.id && activeProject.value.workRoot === project.workRoot) return
+  changeLocation('project', project)
 }
 
 /** 退回项目清单这一层。 */
@@ -821,26 +827,25 @@ function exitProject(): void {
   leaveLocation()
 }
 
-async function loadCore(): Promise<void> {
-  if (scope.value === 'project' && !activeProject.value?.workRoot) {
-    coreContent.value = ''
-    coreVersions.value = []
-    coreDream.value = null
-    return
-  }
+function resetCore(): void {
+  coreContent.value = ''
+  coreVersions.value = []
+  coreDream.value = null
+}
+
+async function loadCore(id: number): Promise<void> {
   coreBusy.value = true
   try {
     const result = await rpc<{ content?: string; versions?: CoreVersion[]; dream?: CoreDream }>('memory.core.get')
+    if (id !== reloadId) return
     coreContent.value = result.content ?? ''
     coreVersions.value = result.versions ?? []
     coreDream.value = result.dream ?? null
   } catch {
     // 卡片只是入口；读不到时不挡住普通记忆的浏览。
-    coreContent.value = ''
-    coreVersions.value = []
-    coreDream.value = null
+    if (id === reloadId) resetCore()
   } finally {
-    coreBusy.value = false
+    if (id === reloadId) coreBusy.value = false
   }
 }
 
@@ -849,26 +854,31 @@ function openCore(): void {
 }
 
 async function runDreamNow(): Promise<void> {
+  const location = locationId
   coreNotice.value = ''
   try {
     const result = await rpc<{ accepted?: boolean; reason?: string }>('memory.dream.run')
+    if (location !== locationId) return
     coreNotice.value = result.accepted
       ? t("已开始整理记忆，整理完成后核心认知会更新。")
       : t("暂时无法开始整理（{0}）。", { 0: result.reason || 'unavailable' })
   } catch (cause) {
-    coreNotice.value = cause instanceof Error ? cause.message : String(cause)
+    if (location === locationId) coreNotice.value = cause instanceof Error ? cause.message : String(cause)
   }
 }
 
 async function clearCore(): Promise<void> {
+  if (!pendingClear.value) return
+  const location = locationId
   pendingClear.value = false
   coreNotice.value = ''
   try {
     await rpc('memory.core.clear', {})
   } catch (cause) {
-    coreNotice.value = cause instanceof Error ? cause.message : String(cause)
+    if (location === locationId) coreNotice.value = cause instanceof Error ? cause.message : String(cause)
     return
   }
+  if (location !== locationId) return
   clearSelection()
   mode.value = 'listing'
   await reload()
@@ -877,15 +887,17 @@ async function clearCore(): Promise<void> {
 async function restoreVersion(version: CoreVersion | null): Promise<void> {
   pendingRestore.value = null
   if (!version) return
+  const location = locationId
   coreNotice.value = ''
   try {
     await rpc('memory.core.restore', { version: version.id })
   } catch (cause) {
-    coreNotice.value = cause instanceof Error ? cause.message : String(cause)
+    if (location === locationId) coreNotice.value = cause instanceof Error ? cause.message : String(cause)
     return
   }
+  if (location !== locationId) return
   await reload()
-  if (mode.value === 'reader' && selected.value?.path === CORE_PATH) {
+  if (location === locationId && mode.value === 'reader' && selected.value?.path === CORE_PATH) {
     selected.value = coreItem.value
     await loadContent()
   }
@@ -923,7 +935,7 @@ function openEntry(item: MemoryItem): void {
 }
 
 async function openEditor(item: MemoryItem): Promise<void> {
-  ++readId
+  const id = ++readId
   contentLoading.value = false
   selected.value = item
   content.value = ''
@@ -938,20 +950,24 @@ async function openEditor(item: MemoryItem): Promise<void> {
     const result = item.path === CORE_PATH
       ? await rpc<{ content?: string }>('memory.core.get', {})
       : await rpc<{ content?: string }>('memory.read', { path: item.path })
+    if (id !== readId) return
     content.value = result.content ?? ''
     draft.value = content.value
     editorBaseline.value = content.value
   } catch (cause) {
-    saveError.value = cause instanceof Error ? cause.message : String(cause)
+    if (id === readId) saveError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    editorLoading.value = false
-    void nextTick(() => editorInput.value?.focus())
+    if (id === readId) {
+      editorLoading.value = false
+      void nextTick(() => { if (id === readId) editorInput.value?.focus() })
+    }
   }
 }
 
 async function saveEditor(): Promise<void> {
   const entry = selected.value
   if (!entry || saving.value || !dirty.value) return
+  const location = locationId
   saving.value = true
   saveError.value = ''
   try {
@@ -961,14 +977,16 @@ async function saveEditor(): Promise<void> {
       await rpc('memory.write', { path: entry.path, content: draft.value })
     }
   } catch (cause) {
-    saveError.value = cause instanceof Error ? cause.message : String(cause)
+    if (location === locationId) saveError.value = cause instanceof Error ? cause.message : String(cause)
     return
   } finally {
-    saving.value = false
+    if (location === locationId) saving.value = false
   }
+  if (location !== locationId) return
   content.value = draft.value
   editorBaseline.value = draft.value
   await reload()
+  if (location !== locationId) return
   // 保存后回到阅读页：该看的是结果，而不是刚写完的原文。
   const fresh = items.value.find(item => item.path === entry.path)
   if (fresh) selected.value = fresh
@@ -1028,20 +1046,21 @@ function cancelDelete(): void {
 async function confirmDelete(): Promise<void> {
   const entry = pendingDelete.value
   if (!entry || deleting.value) return
+  const location = locationId
   deleting.value = true
   deleteError.value = ''
   try {
     await rpc('memory.delete', { path: entry.path })
-    if (pendingDelete.value === entry) {
+    if (location === locationId && pendingDelete.value === entry) {
       pendingDelete.value = null
       if (selected.value?.path === entry.path) {
         clearSelection()
         mode.value = 'listing'
       }
     }
-    await reload()
+    if (location === locationId) await reload()
   } catch (cause) {
-    if (pendingDelete.value === entry) {
+    if (location === locationId && pendingDelete.value === entry) {
       deleteError.value = cause instanceof Error ? cause.message : String(cause)
     }
   } finally {
@@ -1073,6 +1092,7 @@ function closeDialog(): void {
 async function submitDialog(): Promise<void> {
   const current = dialog.value
   if (!current || current.busy || !current.value.trim()) return
+  const location = locationId
   if (!canWrite.value) {
     current.error = t("先进入一个项目")
     return
@@ -1088,14 +1108,18 @@ async function submitDialog(): Promise<void> {
   try {
     if (current.kind === 'create-folder') {
       await rpc('memory.mkdir', { path })
+      if (location !== locationId) return
       await reload()
+      if (location !== locationId || dialog.value !== current) return
       closeDialog()
       return
     }
     if (current.kind === 'create-file') {
       const filePath = name.toLowerCase().endsWith('.md') ? path : `${path}.md`
       await rpc('memory.write', { path: filePath, content: '' })
+      if (location !== locationId) return
       await reload()
+      if (location !== locationId || dialog.value !== current) return
       closeDialog()
       const created = items.value.find(item => item.path === filePath)
       if (created) await openEditor(created)
@@ -1106,26 +1130,29 @@ async function submitDialog(): Promise<void> {
       const parent = target.dir
       const renamed = parent ? `${parent}/${name}` : name
       if (renamed !== target.path) await rpc('memory.rename', { path: target.path, new_path: renamed })
+      if (location !== locationId) return
       await reload()
+      if (location !== locationId || dialog.value !== current) return
       closeDialog()
       return
     }
   } catch (cause) {
-    if (dialog.value) dialog.value.error = cause instanceof Error ? cause.message : String(cause)
+    if (dialog.value === current) current.error = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    if (dialog.value) dialog.value.busy = false
+    if (dialog.value === current) current.busy = false
   }
 }
 
 function openEntryMenu(event: MouseEvent, item: MemoryItem): void {
+  const location = locationId
   openContextMenu({
     event,
     items: [
-      { id: 'open', get label() { return t("打开") }, action: () => openEntry(item) },
-      { id: 'edit', get label() { return t("编辑") }, action: () => void openEditor(item) },
+      { id: 'open', get label() { return t("打开") }, action: () => { if (location === locationId) openEntry(item) } },
+      { id: 'edit', get label() { return t("编辑") }, action: () => { if (location === locationId) void openEditor(item) } },
       { type: 'separator' as const, id: 'sep' },
-      { id: 'rename', get label() { return t("重命名") }, action: () => openDialog('rename', item) },
-      { id: 'delete', get label() { return t("删除") }, destructive: true, action: () => { pendingDelete.value = item } },
+      { id: 'rename', get label() { return t("重命名") }, action: () => { if (location === locationId) openDialog('rename', item) } },
+      { id: 'delete', get label() { return t("删除") }, destructive: true, action: () => { if (location === locationId) pendingDelete.value = item } },
     ],
     ownerId: `memory-entry:${item.path}`,
     ariaLabel: t("{0} 的操作", { 0: item.name }),
@@ -1134,19 +1161,20 @@ function openEntryMenu(event: MouseEvent, item: MemoryItem): void {
 }
 
 function openFolderMenu(event: MouseEvent, folder: { name: string; path: string; count: number }): void {
+  const location = locationId
   openContextMenu({
     event,
     items: [
-      { id: 'open', get label() { return t("打开文件夹") }, action: () => goToFolder(folder.path) },
-      { id: 'new-file', get label() { return t("在里面新建记忆") }, action: () => { goToFolder(folder.path); openDialog('create-file') } },
-      { id: 'new-folder', get label() { return t("在里面新建文件夹") }, action: () => { goToFolder(folder.path); openDialog('create-folder') } },
+      { id: 'open', get label() { return t("打开文件夹") }, action: () => { if (location === locationId) goToFolder(folder.path) } },
+      { id: 'new-file', get label() { return t("在里面新建记忆") }, action: () => { if (location !== locationId) return; goToFolder(folder.path); openDialog('create-file') } },
+      { id: 'new-folder', get label() { return t("在里面新建文件夹") }, action: () => { if (location !== locationId) return; goToFolder(folder.path); openDialog('create-folder') } },
       { type: 'separator' as const, id: 'sep' },
-      { id: 'rename', get label() { return t("重命名") }, action: () => openDialog('rename', folderItem(folder)) },
+      { id: 'rename', get label() { return t("重命名") }, action: () => { if (location === locationId) openDialog('rename', folderItem(folder)) } },
       {
         id: 'delete',
         label: folder.count > 0 ? t("删除文件夹（含里面全部条目）") : t("删除文件夹"),
         destructive: true,
-        action: () => { pendingDelete.value = folderItem(folder) },
+        action: () => { if (location === locationId) pendingDelete.value = folderItem(folder) },
       },
     ],
     ownerId: `memory-folder:${folder.path}`,
@@ -1210,8 +1238,8 @@ function handleBack(): boolean {
 function onBackClick(): void {
   if (!handleBack()) emit('back')
 }
-// 说明：(通用分屏关闭前可保存或保留记忆草稿)。
-defineExpose({ handleBack, isEditing: () => mode.value === 'editor', hasUnsavedChanges: () => dirty.value || saving.value, savePendingChanges: async () => { if (saving.value) return false; await saveEditor(); return !dirty.value }, discardPendingChanges: leaveEditor })
+// user:“内置文本编辑器”+(通用分屏关闭前可保存或保留记忆草稿)。
+defineExpose({ handleBack, isEditing: () => mode.value === 'editor', hasUnsavedChanges: () => dirty.value || saving.value, savePendingChanges: async () => { if (saving.value) return false; const location = locationId; await saveEditor(); return location === locationId && !dirty.value }, discardPendingChanges: leaveEditor })
 
 const heading = computed(() => {
   const root = rootLabel.value
@@ -1248,6 +1276,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  ++locationId
+  ++reloadId
+  ++readId
   document.removeEventListener('keydown', onKeydown)
 })
 </script>
@@ -1261,6 +1292,7 @@ onUnmounted(() => {
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 .memory-reading-summary p { margin: var(--space-1) 0 0; line-height: 1.55; }
@@ -1275,6 +1307,7 @@ onUnmounted(() => {
   padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 
@@ -1336,7 +1369,7 @@ onUnmounted(() => {
 .library-workspace-page .memory-core-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .library-workspace-page .memory-core-card > :not(.memory-core-actions) { grid-column: 1; }
 .library-workspace-page .memory-core-card .memory-core-actions { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
-/* 说明：(阅读页在同一栏里排标题、路径、历史和正文)。 */
+/* user:“标题是歪的”+(阅读页在同一栏里排标题、路径、历史和正文)。 */
 .memory-view.library-workspace-page .library-reader { width: min(100%, 44rem); }
 .library-workspace-page .library-reader > .library-document { width: 100%; max-width: none; }
 @container library-workspace (max-width: 650px) {
@@ -1347,6 +1380,7 @@ onUnmounted(() => {
   margin: 0;
   padding: var(--space-3);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-sunken-background, color-mix(in srgb, var(--text) 6%, transparent));
   font-family: var(--font-mono);
   font-size: 13px;

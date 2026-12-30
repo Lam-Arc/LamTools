@@ -1,6 +1,6 @@
 import { computed, unref } from 'vue'
 
-// 说明：(集中组装整版与分屏共用的页面数据、事件及实例引用)。
+// user:“将大的前端文件拆分成小块”+(集中组装整版与分屏共用的页面数据、事件及实例引用)。
 export function useCorePageBindings(context: {
   activeAppModeKey: any
   activeProjectId: any
@@ -100,7 +100,7 @@ export function useCorePageBindings(context: {
     'onBack': unref(closeFullArea),
     'onHeading': ($event: any) => { arrangeHeading.value = $event }
   },
-  // 说明：
+  // user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
   // +(调用台复用同一个配置 RPC 与当前项目；保存到资料库需要项目身份，所以项目一起传。)
   direct: {
     'class': 'full-area-view',
@@ -166,13 +166,13 @@ export function useCorePageBindings(context: {
     'allowAccessOutsideWorkdir': unref(allowAccessOutsideWorkdir),
     'commandShellPlatform': unref(commandShellPlatform),
     'requestRpc': unref(requestConfigOperation),
-    // 说明：(调用台跟着设置进来，保存到资料库仍要当前项目身份)。
+    // user:“放进设置-模型与供应商里面作为一个子功能”+(调用台跟着设置进来，保存到资料库仍要当前项目身份)。
     'projectId': activeProjectId.value ?? selectedProjectId.value,
     'workRoot': currentWorkRoot(),
     'updateState': unref(updateState),
     'onClose': unref(closeFullArea),
     'onSectionChange': ($event: any) => { settingsSection.value = $event },
-    // 说明：(手机设置里给插件一个明确入口；桌面仍走左侧竖栏的插件页)。
+    // user:“插件与远程收进设置”+(手机设置里给插件一个明确入口；桌面仍走左侧竖栏的插件页)。
     'onOpenPlugins': appRuntime.platform === 'mobile' ? openPluginsFromSettings : undefined,
     'onUpdate:density': uiPreferences.setDensity,
     'onUpdate:contentWidth': uiPreferences.setContentWidth,
@@ -189,7 +189,7 @@ export function useCorePageBindings(context: {
     'onUpdateImage': uiPreferences.updateThemeImage,
     'onUpdateImageFit': uiPreferences.updateThemeImageFit,
     'onUpdateProcessIconColor': uiPreferences.updateProcessIconColor,
-    // 说明：(设置页只负责改配置；
+    // user:“把配置落成全局 CSS 变量 + 根元素 data 属性”+(设置页只负责改配置；
     // 根元素上的 --ms-* 变量与 data-ms-* 属性由 useCoreUiPreferences 统一写入)。
     'messageStream': unref(uiPreferences.messageStream),
     'onUpdate:messageStream': uiPreferences.setMessageStream,

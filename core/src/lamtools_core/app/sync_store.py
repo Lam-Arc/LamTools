@@ -19,7 +19,7 @@ from .project_visuals import DEFAULT_PROJECT_COLOR_KEY, DEFAULT_PROJECT_ICON_KEY
 
 SYNC_CURSOR_EXPIRED = "SYNC_CURSOR_EXPIRED"
 
-# 说明：(同步日志是派生数据：
+# user:“Unexpected error: QueuePool limit of size 8 overflow 8 reached”+(同步日志是派生数据：
 # 每条事件都复制一份完整 payload，实测涨到 3.3GB / 21 万行。保留最近这些行就够补差，
 # 更早的让客户端改用一次全量快照，库不再无限膨胀)。
 SYNC_JOURNAL_MAX_ROWS = 20000
@@ -191,7 +191,7 @@ class CoreSyncJournal:
                 },
             )
             return (res or {}).get("change")
-        # 说明：(实时事件已传正文，同步通知只需版本与游标，读取时也不装载大字段)。
+        # user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(实时事件已传正文，同步通知只需版本与游标，读取时也不装载大字段)。
         columns = [c for c in CoreSyncChange.__table__.columns if c.name != "entity_json"]
         async with self.session_factory() as db:
             row = (await db.execute(select(*columns).where(
@@ -210,7 +210,7 @@ class CoreSyncJournal:
 
         rust_db = get_rust_db(self.session_factory)
         if rust_db is not None and not db.in_transaction():
-            # 说明：(同步快照同样复用 Rust 轻量摘要，避免全表读取大 JSON)。
+            # user:“加载/切换/多会话多 agent 同时读写”+(同步快照同样复用 Rust 轻量摘要，避免全表读取大 JSON)。
             snap = await rust_db.call("build_sync_snapshot_threads")
             return {
                 "workspace_id": self.workspace_id,

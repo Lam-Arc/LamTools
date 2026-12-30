@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：(复用共享复选框，保留原有勾选与保存逻辑) -->
+  <!-- user:“存量迁移：将现有页面逐步接入统一组件库”+(复用共享复选框，保留原有勾选与保存逻辑) -->
   <details class="wf-policy-panel wf-inspector-section">
     <summary>
       <span>{{ t("运行策略") }}</span>
@@ -202,7 +202,7 @@ function setDebounceMode(mode: string): void { patch('debounce', { ...policies.v
   white-space: nowrap;
 }
 .wf-policy-body { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
-.wf-policy-group { min-width: 0; margin: 0; padding: var(--space-2); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: var(--radius-sm); }
+.wf-policy-group { min-width: 0; margin: 0; padding: var(--space-2); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .wf-policy-toggle { display: flex; align-items: center; gap: var(--space-2); font-weight: 650; cursor: pointer; }
 .wf-policy-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
 .wf-policy-field { display: grid; min-width: 0; gap: var(--space-1); color: color-mix(in srgb, var(--text) 65%, transparent); font-size: 10px; }
@@ -214,6 +214,7 @@ function setDebounceMode(mode: string): void { patch('debounce', { ...policies.v
   padding: 0 var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   outline: 0;
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);

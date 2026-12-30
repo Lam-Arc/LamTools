@@ -1,4 +1,4 @@
-// 说明：(验证 Wiki 实际接入和插件桥更新，不只检查组件存在)。
+// user:“该修修”+(验证 Wiki 实际接入和插件桥更新，不只检查组件存在)。
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import LibraryHomeView from '../src/components/LibraryHomeView.vue'

@@ -1,7 +1,8 @@
 /**
  * 角色包解析：`pet.json` 校验、格式识别、动作名自动建议、缺资源回退。
  *
- * 说明：“同一角色支持不同 Action 引用不同动画来源/格式”+
+ * user:“角色资源最低要求、缺失依赖和不支持格式均有清晰错误信息，单一资源失败
+ * 不导致整个应用崩溃”+“同一角色支持不同 Action 引用不同动画来源/格式”+
  * (只描述资源，不执行任何脚本；不认识的格式明确列入 unsupported，不谎称兼容。)
  */
 import { clipPrimarySource, type AnimationMap, type PetClip, type PetHitbox } from '../engine/sprite.ts'
@@ -71,7 +72,7 @@ export interface ImportAnalysis {
   suggestions: { actionId: string; source: string; confidence: number }[]
 }
 
-// 说明：(恢复桌宠编辑器和创建流程依赖的限制；文件数与体积对齐桌面角色包写入限制)。
+// user:“确保视觉、功能和交互不退化”+(恢复桌宠编辑器和创建流程依赖的限制；文件数与体积对齐桌面角色包写入限制)。
 export const MAX_SCAN_FILES = 800
 export const MAX_SCAN_BYTES = 160 * 1024 * 1024
 export const MAX_ASSET_BYTES = 64 * 1024 * 1024

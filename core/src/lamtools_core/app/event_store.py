@@ -150,7 +150,7 @@ class SqlAlchemyAppEventStore:
     async def _append_once(self, db: AsyncSession, event: AppEventInput, *, event_id: str) -> AppEventEnvelope:
         existing = await db.get(self.event_model, event_id)
         if existing is not None:
-            # 说明：(去重只能返回本会话事件，禁止把其他会话的终态当作写入成功)。
+            # user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(去重只能返回本会话事件，禁止把其他会话的终态当作写入成功)。
             if existing.thread_id != event.thread_id:
                 raise ValueError("Event identity belongs to another thread")
             return self._to_envelope(existing)
@@ -243,13 +243,16 @@ class SqlAlchemyAppEventStore:
         thread_id: str,
         after_seq: int = 0,
         limit: int = 500,
+        replay_page_bytes: int | None = None,
     ) -> list[AppEventEnvelope]:
         rust_db = self._can_use_rust(db)
         if rust_db is not None:
-            rows = await rust_db.call(
-                "events_list_after",
-                {"thread_id": thread_id, "after_seq": int(after_seq), "limit": int(limit)},
-            )
+            payload = {"thread_id": thread_id, "after_seq": int(after_seq), "limit": int(limit)}
+            if replay_page_bytes is not None:
+                # Optional advisory bound: older native builds simply ignore it.
+                # Python replay still applies the exact wire-byte/sequence rule.
+                payload["replay_page_bytes"] = int(replay_page_bytes)
+            rows = await rust_db.call("events_list_after", payload)
             return [self._envelope_from_dict(r) for r in rows]
         result = await db.execute(
             select(self.event_model)
@@ -279,7 +282,7 @@ class SqlAlchemyAppEventStore:
             .where(self.event_model.thread_id == thread_id)
             .order_by(self.event_model.seq.asc())
         )
-        # 说明：(只解码所选历史边界内的事件)。
+        # user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(只解码所选历史边界内的事件)。
         if through_seq is not None:
             query = query.where(self.event_model.seq <= through_seq)
         if limit is not None:
@@ -287,7 +290,7 @@ class SqlAlchemyAppEventStore:
         result = await db.execute(query)
         return [self._to_envelope(row) for row in result.scalars().all()]
 
-    # 说明：(按回合查询最后事件或真实终态，不受会话历史分页上限影响)。
+    # user:“该修修，相关插件也要修”+(按回合查询最后事件或真实终态，不受会话历史分页上限影响)。
     async def find_turn_event(
         self, db: AsyncSession, *, thread_id: str, turn_id: str,
         terminal_only: bool = False, run_id: str | None = None, method: str | None = None,

@@ -14,13 +14,13 @@ export interface SplitOpenScope {
 }
 
 /**
- * 说明：
+ * user:“默认打开也跟文本文件一样 用分屏预览打开”+
  * (文件打开只有一个入口：文本进编辑器，其余进预览器；已有同类标签就复用那块屏)。
- * 说明：(关掉实验性开关后预览类文件不在这里接管，交回调用方)。
- * 说明：(会话附件的受管副本在项目目录之外，文本编辑器会拒绝读取；
+ * user:“设置中把它标记为实验性功能”+(关掉实验性开关后预览类文件不在这里接管，交回调用方)。
+ * user:“把附件预览给做好”+(会话附件的受管副本在项目目录之外，文本编辑器会拒绝读取；
  * 这类文本文件改走只读文本预览，项目内文件仍进编辑器)。
  */
-// 说明：
+// user:“V2-C1 过渡期：openFile 只需要 add/split，用结构类型同时接受新旧控制器”+
 // (两条控制器在迁移期并存；等 C2 删掉旧内核后，这里改成 WorkspaceController 即可)。
 export interface OpenFileController {
   split: (...args: any[]) => any
@@ -41,7 +41,7 @@ function splitPaneIds(controller: OpenFileController): string[] {
 }
 
 /**
- * 说明：
+ * user:“Office走分屏路径，自动打开分屏或为已有分屏增加标签页”+
  * (落点顺序：同类标签所在的屏 → 从指定屏向右新开 → 已经开着的分屏 → 主区。
  *  加完标签后一定要把分屏亮出来：收起状态下只加标签等于什么都没发生。)
  */
@@ -66,7 +66,7 @@ export function openFileInSplit(controller: OpenFileController, path: string, sc
   let kind = splitContentFor(path)
   if (kind === 'editor' && isOutsideWorkRoot(path, scope.workRoot)) kind = 'preview'
   if (!scope.force && kind === 'preview' && !splitPreviewEnabled()) return null
-  // 说明：(主区是会话本体：同类标签只在辅助分屏里复用，
+  // user:“点产物出现分屏是直接把 agent 区给占了”+(主区是会话本体：同类标签只在辅助分屏里复用，
   // 任何文件标签都不该落进主区把它顶掉)。
   const entries = (controller.tabs?.value || []) as Array<{ tab: SplitTab; pane: string }>
   const auxiliary = entries.filter(entry => entry.pane !== 'main' && entry.pane !== 'float' && entry.pane !== 'parked')
@@ -98,7 +98,7 @@ export function openFileInSplit(controller: OpenFileController, path: string, sc
   const open = splitPaneIds(controller)
   const active = controller.state?.activePane
   const preferred = active && active !== 'main' && open.includes(active) ? active : open[0]
-  // 说明：(没有辅助分屏时，从当前屏向右新开一块再接标签；
+  // user:“再调查一下什么情况自动右侧分屏”+(没有辅助分屏时，从当前屏向右新开一块再接标签；
   // 开不出分屏（窗口太小）就交回调用方，宁可用默认应用也不顶掉正在聊的会话)。
   const from = scope.fromPane || (active && (active === 'main' || open.includes(active)) ? active : 'main')
   const pane = sameKind || preferred || controller.split(from, 'right')

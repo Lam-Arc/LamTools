@@ -1,7 +1,7 @@
 """Node retry, cache and executor invocation policy."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 import json
@@ -14,6 +14,7 @@ from .durable import NodeExecutionPolicy, WorkflowRunEvent, attempt_identity
 from .executors import WorkflowExecutorError, normalize_node_execution_result
 from .models import WorkflowNode, WorkflowNodeState, public_workflow_value
 from .persistence import WorkflowPersistenceError
+from .runner_state import _remaining_steps
 from .runner_context import WorkflowExecutionContext, WorkflowExpressionError, WorkflowValidationError
 
 
@@ -147,7 +148,7 @@ async def _execute_with_retries(
                 inputs=active_run.inputs,
                 node_states=active_run.node_states,
                 values=active_run.values,
-                steps_remaining=max(0, len(active_run.order) - active_run.steps_taken),
+                steps_remaining=_remaining_steps(active_run.order, active_run.node_states),
             )
         try:
             # Resolve each attempt into a fresh node/context pair.  The

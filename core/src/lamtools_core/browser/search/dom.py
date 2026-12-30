@@ -1,6 +1,7 @@
 """轻量 DOM：把页面取回来的 HTML 片段解析成可查询的树（只用标准库）。
 
-说明：
+user:“在网页 DOM 尚未被展平为 Markdown 前完成结构化提取；保留每条结果的父子关系、
+链接归属及结果类型”+
 (所以这里不把 HTML 压成一段文本：卡片是节点，标题/链接/摘要是卡片的子节点，
 「谁属于哪条结果」由树结构保证，而不是靠模型去猜边界)。
 
@@ -57,7 +58,7 @@ class Node:
         self.attrs = attrs or {}
         self.children: list[Node] = []
         self.parent = parent
-        # 说明：(Bing/百度用 <strong>/<em> 包住查询词，
+        # user:“标题里的高亮词不能被挪位置”+(Bing/百度用 <strong>/<em> 包住查询词，
         # 只按「自身文本 + 子元素」两堆拼会把它挪到末尾，读起来像被切词；
         # flow 按解析顺序保存「文本片段 / 子元素」，文本拼接与序列化都走它)。
         self.flow: list[object] = []

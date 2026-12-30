@@ -5,7 +5,8 @@ import { areasOf, computeWorkspace, DEFAULT_GAP, DEFAULT_LIMITS } from '../src/w
 import { TAB_DRAG_THRESHOLD, createTabDragMachine, planTabDrop } from '../src/components/CoreWorkspace.vue'
 
 /**
- * 说明：
+ * user:“验收（自证）：至少覆盖单区铺满、两区完整分割、T 形、分隔条拖动、拖标签跨区、
+ * pin/unpin、浮层拖动每帧一次、insufficient 不隐藏区域、键盘映射”+
  * (这些都是纯行为，不需要挂载 Vue 组件：控制器把引擎结论翻出来，测试直接查数字)。
  */
 function make(width = 1000, height = 600) {
@@ -61,7 +62,7 @@ describe('分隔条：拖动改 ratio，几何跟着变', () => {
     controller.resizeDivider([], .3)
     const view = controller.geometry.value.areas
     const mainId = controller.areas.value.find(entry => entry.area.role === 'main')!.area.id
-    // 说明：(1000 可分配，30% 只有 300 < 主区下限 420，
+    // user:“最小尺寸永不靠藏屏满足”+(1000 可分配，30% 只有 300 < 主区下限 420，
     //  引擎把比例夹到 420/1000 而不是把主区压破——这正是旧版“压破最小尺寸”的解药)。
     expect(view[mainId].rect.width).toBe(DEFAULT_LIMITS.main.width)
   })
@@ -93,7 +94,7 @@ describe('分隔条：拖动改 ratio，几何跟着变', () => {
     expect(colours()).toEqual({ main: 1000 - DEFAULT_LIMITS.aux.width, aux: DEFAULT_LIMITS.aux.width })
   })
 
-  // 说明：
+  // user:“更好的方式是折叠就等于关闭，这样可以通过右上角标签页抽屉直接再次将其显示出来”+
   // (收起分屏 = 关掉这块分屏 + 标签进「已收起」：另一侧接管整块矩形，内容留在抽屉里可唤回)。
   it('收起分屏 = 关闭：另一侧接管整块矩形，标签进「已收起」并能唤回', () => {
     const controller = make()
@@ -123,7 +124,7 @@ describe('拖标签：跨区移动', () => {
     controller.moveTab({ pane: 'main', index }, { pane: target!, index: 0 })
     const moved = controller.state.panes[target!]
     expect(moved.tabs.map(tab => tab.id)).toContain(browser!.id)
-    // 说明：
+    // user:“内容实例与布局分离：同一 tab 对象在移动间不复制（不要 {...tab}）”+
     // (state 是 reactive，读出来的是代理；所以用“改一个字段，两边都看得见”来证明是同一个底层对象，
     //  而不是拿代理和原对象比引用)。
     const movedTab = moved.tabs.find(tab => tab.id === browser!.id)!
@@ -254,7 +255,7 @@ describe('几何下限：与引擎口径一致', () => {
   })
 })
 
-// 说明：
+// user:“V2-C1b-4：拖标签落点判定只用 workspace/hit.ts；三种结果=同区排序 / 跨区移动 / 拖到区域边缘=切分”+
 // (五条用例逐条对应验收；落点全部由 hitWorkspace + dropEdgeFor 给出，测试里不自己算几何)。
 describe('标签拖拽：引擎落点', () => {
   function setup() {

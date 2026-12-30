@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PluginRegionBlocks from '../src/components/PluginRegionBlocks.vue'
 
-// 说明：(插件动作失败应显示错误并保留输入，运行时防止并发操作)。
+// user:“确保视觉、功能和交互不退化”+(插件动作失败应显示错误并保留输入，运行时防止并发操作)。
 describe('plugin action feedback', () => {
   it('reports a direct action failure and clears it on a successful retry', async () => {
     const rpc = vi.fn().mockRejectedValueOnce(new Error('连接失败')).mockResolvedValue({})

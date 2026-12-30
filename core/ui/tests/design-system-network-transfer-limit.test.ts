@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import TransferView from '../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue'
 import UiSelect from '../src/components/UiSelect.vue'
 
-// 说明：(限速失败或取消时保留原值，同一设置可重试)。
+// user:“确保视觉、功能和交互不退化”+(限速失败或取消时保留原值，同一设置可重试)。
 it('only shows a task limit after the operation succeeds', async () => {
   const run = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ cancelled: true }).mockResolvedValueOnce({})
   const session = { busy: '', state: { downloads: [], proxy: { running: false } }, tasks: [{ gid: 'one', filename: '示例', status: 'active', completedLength: 0, totalLength: 1, downloadSpeed: 0 }], run, loadTasks: vi.fn() }

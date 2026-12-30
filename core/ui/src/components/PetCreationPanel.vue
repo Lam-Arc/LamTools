@@ -2,7 +2,8 @@
 /**
  * 桌宠工作台的零代码创建入口。
  *
- * 说明：
+ * user:“普通用户无需写 JSON、准备压缩包、安装 Blender，即能用一张图片创建
+ * 可运行桌宠；上传多张图即可定义动作”+
  * (浏览器文件选择/拖放 → 自动推断动作 → 原子写角色包 → 追加配置 → 打开桌面。
  *  不要求用户理解 pet.json、ZIP 或 Blender。)
  */
@@ -352,6 +353,7 @@ onBeforeUnmount(() => {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--panel, var(--surface, transparent));
 }
 .pet-create__head {
@@ -383,6 +385,7 @@ onBeforeUnmount(() => {
   padding: 14px;
   border: 1px dashed var(--border);
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--muted);
   font-size: 12px;
   text-align: center;
@@ -408,6 +411,7 @@ onBeforeUnmount(() => {
   object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
 }
 .pet-create__thumb figcaption {
@@ -430,6 +434,7 @@ onBeforeUnmount(() => {
   padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
 }
@@ -448,6 +453,7 @@ onBeforeUnmount(() => {
   object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 9px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
 }
 .pet-create__preview span { color: var(--muted); font-size: 10px; }
@@ -455,6 +461,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
 }
 .pet-create__plan-head {

@@ -5,7 +5,7 @@ import { normalizeMark } from '@/study/api'
 import type { StudyMark, TextAction } from '@/study/types'
 import '@/study/study.css'
 
-// 说明：(标记与事件仅保存在展厅内存)。
+// user:“交互测试”+(标记与事件仅保存在展厅内存)。
 function sample(): StudyMark { return normalizeMark({ id: 'sample', anchor: { quote: '示例标记文本' }, explain: '示例解释', translate: '示例翻译', thread: [{ role: 'user', content: '示例问题' }] }) }
 const items = ref([sample()]), result = ref('')
 const labels: Record<TextAction, string> = { mark: '标记', explain: '解释', translate: '翻译', ask: '询问' }

@@ -84,7 +84,7 @@ describe('SessionSidebar sections', () => {
     expect(titleRule).not.toContain('border')
   })
 
-  // 说明：(身份和顺序不变时，状态更新不能启动排序布局测量)。
+  // user:“再track目前最大卡顿因素是什么，然后修复”+(身份和顺序不变时，状态更新不能启动排序布局测量)。
   it('skips sidebar reorder layout reads when only session status changes', async () => {
     const wrapper = mount(SessionSidebar, {
       props: { projectGroups: groups },
@@ -134,7 +134,7 @@ describe('SessionSidebar sections', () => {
     const recent = wrapper.get('[data-sidebar-section="recent"]')
     expect(recent.text()).toContain('最近')
     expect(recent.findAll('[data-sidebar-recent-row]').length).toBeGreaterThan(0)
-    // 说明：(最近项只保留标题，项目分组仍显示项目名)。
+    // user:“这里不再显示项目”+(最近项只保留标题，项目分组仍显示项目名)。
     expect(recent.get('[data-sidebar-recent-row]').text()).not.toContain(groups[0].name)
     expect(wrapper.get('[data-sidebar-section="default"]').text()).toContain(groups[0].name)
   })

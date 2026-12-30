@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(深浅主题验证插件表单、枚举和保存失败)。
+// user:“确保视觉、功能和交互不退化”+(深浅主题验证插件表单、枚举和保存失败)。
 describe('plugin config gallery browser', () => {
   it('edits shared controls and reports local save errors in both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

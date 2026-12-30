@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { checkBrowserRect, containsRect, fitRectToContent, paneContentRect, rectOverflow, toPhysical, type SplitRect } from '../src/split/browserLayout'
 import { SPLIT_TAB_BAR_HEIGHT } from '../src/workspace/types'
 
-// 说明：
+// user:“落点矩形必须满足不变量：完全落在所属 pane 的内容区内（含 1.5/1.85 缩放、主内容模式、聚焦全屏、浮窗、窄窗口折叠五种情况）”+
 // (原生 webview 越界多少就吃掉多少点击：越到页眉则「更多」点不动，越到标题栏则最大化/最小化点不动)。
 const TITLEBAR = 44
 const WORKSPACE: SplitRect = { x: 46, y: TITLEBAR, width: 1200, height: 760 }
@@ -95,7 +95,7 @@ describe('越界会被求交收住（不是「再减一点」）', () => {
   })
 })
 
-// 说明：
+// user:“落点不变量：clampToHost 越界即求交并报 overflow；assertInsideHost 只判定不修改”+
 // (两条一起用：诊断打日志、单测兜住「网页必须落在 pane 内容区内」)。
 describe('clampToHost / assertInsideHost', () => {
   const host = { x: 0, y: 60, width: 800, height: 600 }

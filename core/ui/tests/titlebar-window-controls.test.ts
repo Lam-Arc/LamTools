@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// 说明：(测试用假 getCurrentWindow，断言三个按钮各自调用官方方法)。
+// user:“改用官方 window API，不再依赖全局注入”+(测试用假 getCurrentWindow，断言三个按钮各自调用官方方法)。
 const winMock = vi.hoisted(() => ({
   minimize: vi.fn(async () => undefined),
   toggleMaximize: vi.fn(async () => undefined),
@@ -39,7 +39,7 @@ async function mountBar() {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
-// 说明：
+// user:“窗口三键还没通…直接把实现换成不依赖任何全局注入的官方路径”+
 // (三个按钮分别调 getCurrentWindow().minimize / toggleMaximize / close)。
 describe('窗口三键：官方 window API', () => {
   it('最小化/最大化/关闭各自调用官方方法，并用 console.error 打一条 [window-ctl]', async () => {
@@ -101,7 +101,7 @@ describe('窗口三键：官方 window API', () => {
   })
 })
 
-// 说明：(源码锁：命令名与全局注入都不许再出现；
+// user:“别再靠日志推断了…改成官方 API”+(源码锁：命令名与全局注入都不许再出现；
 //  日志必须走 console.error —— 前端落盘只收 warn/error，之前用 info 所以一条都看不到)。
 describe('实现只在官方路径上（源码锁）', () => {
   const source = readFileSync(resolve(__dirname, '../src/components/TitleBar.vue'), 'utf8')

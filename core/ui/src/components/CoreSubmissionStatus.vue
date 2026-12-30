@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
-// 说明：(发送、待确认和失败用同一组反馈标记)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(发送状态使用共享旋转反馈)。
+import '@/styles/sunday-spinner.css'
 import CoreDiagnosticDetails from '@/components/CoreDiagnosticDetails.vue'
 import { coreDiagnosticSummary } from '@/helpers/coreDiagnosticSummary.ts'
 import { computed, ref } from 'vue'
+
 import { t } from '@/i18n/index.ts'
 import type { CoreComposerSubmission } from '@/composables/useCoreLiveComposerController.ts'
 
-// 说明：(发送状态收成输入栏上方的一行低透玻璃胶囊，
+// user:“这个东西它太丑了，它不太协调”+(发送状态收成输入栏上方的一行低透玻璃胶囊，
 // 不再把整段正文铺成聊天区里的大块卡片)。
-// 说明：(胶囊与目标/排队托盘
+// user:“你悬浮的胶囊应该在它的上方，它不存在时在输入栏的上方”+(胶囊与目标/排队托盘
 // 共用同一个固定在输入栏上沿的挂载点，本组件只负责胶囊本身的高度)。
 const props = defineProps<{ submissions: CoreComposerSubmission[]; canEdit: boolean; busy?: boolean }>()
 const detail = ref<string | null>(null)
@@ -30,12 +32,12 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 function filesLabel(count: number): string {
-  return `${count} 个附件`
+  return count === 1 ? t('1 个附件') : t('{0} 个附件', { 0: count })
 }
 </script>
 
 <template>
-  <!-- 说明：(状态行的出现、消失和重排都走同一条淡入淡出过渡)。
+  <!-- user:“这个胶囊淡入淡出”+(状态行的出现、消失和重排都走同一条淡入淡出过渡)。
        group 常驻但空着时不占高度，否则 v-if 拆掉整组会让淡出动画来不及播放。 -->
   <TransitionGroup
     tag="div"
@@ -61,7 +63,6 @@ function filesLabel(count: number): string {
         <span class="submission-status__error-details">{{ t('详情') }}</span>
       </button>
       <span v-else-if="oneLine(submission.text)" class="submission-status__preview" :title="oneLine(submission.text)">{{ oneLine(submission.text) }}</span>
-      <ErrorFeedback v-if="submission.error" area="Agent submission" :error="submission.error" />
       <span v-if="submission.attachments.length" class="submission-status__meta">{{ filesLabel(submission.attachments.length) }}</span>
       <span v-if="submission.state === 'failed' || submission.state === 'unknown'" class="submission-status__actions">
         <button
@@ -74,7 +75,8 @@ function filesLabel(count: number): string {
         >
           {{ submission.state === 'unknown' ? t('确认接收结果') : t('重试') }}
         </button>
-        <!-- 说明：(历史替换失败可重试原操作，不能退回普通发送编辑入口)。 -->
+        <ErrorFeedback v-if="submission.error" area="Agent / Submission" :error="submission.error" />
+        <!-- user:“全做”+(历史替换失败可重试原操作，不能退回普通发送编辑入口)。 -->
         <button
           v-if="submission.state === 'failed' && canEdit && submission.intent !== 'resume' && !submission.replaceTurnId"
           type="button"
@@ -94,6 +96,7 @@ function filesLabel(count: number): string {
    挂在输入栏上沿的共享位置上：有目标/排队托盘时在托盘上方，没有时贴着输入栏。
    一个状态一行，正文只做单行预览，不再复述整条消息。 */
 .submission-status-stack {
+  container: submission-status / inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -109,29 +112,32 @@ function filesLabel(count: number): string {
 .submission-status {
   --text: var(--theme-composer-text);
   --optical-glass-surface: var(--theme-composer-background);
-  --optical-glass-overlay: color-mix(in srgb, var(--text) 5%, transparent);
-  --optical-glass-edge-width: 0px;
-  --optical-glass-shadow: none;
-  --sunday-state-ink: var(--text);
-  box-sizing: border-box;
+  --optical-glass-overlay: transparent;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex: 0 1 auto;
   width: fit-content;
-  /* 说明：
+  /* user:“长消息是自动省略后面的内容啊，不要让它被挤得太长，或者挤出第二行，用…”
      +(胶囊自身限宽，正文超出一律收成一行省略号，不换行也不撑满输入栏)。 */
   max-width: min(100%, 34rem);
   min-height: 32px;
   padding: 3px var(--space-2) 3px var(--space-3);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--text);
   font-size: 12px;
   line-height: 1.35;
   pointer-events: auto;
 }
 
-.submission-status__icon { color: var(--text); }
+.submission-status__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in srgb, var(--text) 65%, transparent);
+}
 
 .submission-status[data-state='failed'] .submission-status__icon {
   color: color-mix(in srgb, var(--red) 70%, var(--text) 30%);
@@ -159,13 +165,13 @@ function filesLabel(count: number): string {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 44px;
-  flex: 1 1 44px;
+  min-width: min(100%, 112px);
+  flex: 1 1 112px;
   overflow: hidden;
   padding: 0;
   border: 0;
   background: transparent;
-  color: color-mix(in srgb, var(--red) 52%, var(--text) 48%);
+  color: color-mix(in srgb, var(--red) 35%, var(--text));
   font: inherit;
   cursor: pointer;
   text-align: left;
@@ -183,7 +189,22 @@ function filesLabel(count: number): string {
 }
 .submission-status__error:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+/* The pane may be narrow even inside a wide desktop viewport. Preserve the
+   diagnostic affordance and recovery actions before squeezing the preview. */
+.submission-status:is([data-state='failed'], [data-state='unknown']) {
+  flex-wrap: wrap;
+  border-radius: var(--radius-lg);
+}
+/* A wide pane keeps the original compact, one-line capsule, including short
+   diagnostics that would otherwise be enlarged by the narrow-pane minimum. */
+@container submission-status (min-width: 500px) {
+  .submission-status:is([data-state='failed'], [data-state='unknown']) {
+    flex-wrap: nowrap;
+    border-radius: 999px;
+  }
+  .submission-status__error { min-width: 44px; flex-basis: 44px; }
 }
 @media (pointer: coarse), (any-pointer: coarse), (max-width: 600px) {
   .submission-status__error { min-height: 44px; }
@@ -193,7 +214,7 @@ function filesLabel(count: number): string {
 
 .submission-status__meta {
   flex: 0 0 auto;
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: color-mix(in srgb, var(--text) 75%, transparent);
   white-space: nowrap;
 }
 
@@ -202,16 +223,15 @@ function filesLabel(count: number): string {
   flex: 0 0 auto;
   align-items: center;
   gap: var(--space-1);
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .submission-status__action.btn--ghost {
   min-height: 24px;
   padding: 0 var(--space-1);
-  color: color-mix(in srgb, var(--text) 84%, transparent);
+  color: color-mix(in srgb, var(--text) 75%, transparent);
   font-size: 12px;
-}
-@media (pointer: coarse), (any-pointer: coarse), (max-width: 600px) {
-  .submission-status__action.btn--ghost { min-height: 44px; min-width: 44px; }
 }
 
 .submission-status__action.btn--ghost:hover:not(:disabled) {

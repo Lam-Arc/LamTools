@@ -27,7 +27,7 @@ interface PluginWindowEntry {
   height: number
 }
 
-// 说明：(补充入口复用宿主已加载的数据及窗口打开行为)。
+// user:“统一与去重”+(补充入口复用宿主已加载的数据及窗口打开行为)。
 defineProps<{ windows: PluginWindowEntry[] }>()
 defineEmits<{ open: [item: PluginWindowEntry] }>()
 </script>

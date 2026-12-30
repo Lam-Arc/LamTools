@@ -12,7 +12,7 @@ import { DEFAULT_THEME } from '@/helpers/theme.ts'
 export type DensityMode = 'compact' | 'standard' | 'loose'
 export type { ThemeData, ThemeCSSVars }
 
-/* 说明：(会话栏宽度由用户拖定：
+/* user:“让左侧栏和主内容区中间的边界可以被拖动”+(会话栏宽度由用户拖定：
    默认档位仍由样式表按窗口宽度给，拖过之后以用户值为准；键盘微调一档 16px)。 */
 export const LEFT_DRAWER_WIDTH_MIN = 160
 export const LEFT_DRAWER_WIDTH_MAX = 480
@@ -49,7 +49,7 @@ export interface ShellLayoutOptions {
 export function useShellLayout(options: ShellLayoutOptions) {
   const mobilePlatform = options.platform === 'mobile'
   // --- state ---
-  // 说明：(窄桌面使用独立的临时开合；宽窗的手动选择仍保留)。
+  // user:“窄屏的时候UI异常，左侧栏应收起”+(窄桌面使用独立的临时开合；宽窗的手动选择仍保留)。
   const dockedLeftOpen = ref(true)
   const overlayLeftOpen = ref(false)
   const rightOpen = ref(false)
@@ -66,19 +66,19 @@ export function useShellLayout(options: ShellLayoutOptions) {
   const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
   const desktopLeftOverlay = computed(() => !mobilePlatform && Boolean(options.compactChrome)
     && viewportWidth.value > 0 && viewportWidth.value <= COMPACT_DESKTOP_WIDTH)
-  // 说明：(桌面小窗跟右上远程入口使用同一断点；不影响手机和中等宽度临时侧栏。)
+  // user:“窄屏下也不显示分屏”+(桌面小窗跟右上远程入口使用同一断点；不影响手机和中等宽度临时侧栏。)
   const desktopSingleColumn = computed(() => desktopLeftOverlay.value && viewportWidth.value <= 640)
   const leftOpen = computed({
     get: () => desktopLeftOverlay.value ? overlayLeftOpen.value : dockedLeftOpen.value,
     set: (open: boolean) => {
-      // 窄屏：(页面暂时隐藏侧栏时，不改写桌面侧栏开合状态)。
+      // user:「窄屏状态下的侧栏」+(页面暂时隐藏侧栏时，不改写桌面侧栏开合状态)。
       if (!mobilePlatform && sidebarCollapsed.value) return
       if (desktopLeftOverlay.value) overlayLeftOpen.value = open
       else dockedLeftOpen.value = open
     },
   })
   watch(desktopLeftOverlay, () => { overlayLeftOpen.value = false }, { flush: 'sync' })
-  // 说明：(桌面侧栏只在显示时按窗口收窄，放大后恢复原宽度)。
+  // user:“找出 3 个及以上优化”+(桌面侧栏只在显示时按窗口收窄，放大后恢复原宽度)。
   const maxLeftWidth = computed(() => viewportWidth.value > 0
     ? Math.min(LEFT_DRAWER_WIDTH_MAX, Math.max(LEFT_DRAWER_WIDTH_MIN, viewportWidth.value - 360))
     : LEFT_DRAWER_WIDTH_MAX)
@@ -86,7 +86,7 @@ export function useShellLayout(options: ShellLayoutOptions) {
   const theme = ref<ThemeData>(options.theme ?? { ...DEFAULT_THEME })
 
   // --- shell class ---
-  // 说明：(设置等把导航放在会话侧栏的页面需要保留该栏)。
+  // user:“左竖栏按需出现，正常情况隐藏”+(设置等把导航放在会话侧栏的页面需要保留该栏)。
   const leftDrawerShown = computed(() => !sidebarCollapsed.value
     && (leftOpen.value || (!desktopLeftOverlay.value && Boolean(options.requiresLeftDrawer?.()))))
   const shellClass = computed(() => ({

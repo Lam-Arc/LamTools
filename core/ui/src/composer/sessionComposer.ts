@@ -1,3 +1,4 @@
+import { isProtagonistSession } from '@/projects/sessionArchitecture'
 import { normalizeCorePermissionPreset } from '@/composer/execution.ts'
 import { DEFAULT_RUN_MODE, isHiddenCoreRunMode, type CoreRunMode } from '@/composer/runMode.ts'
 import type { CoreComposerControls } from '@/composables/useCoreExecutionControlsState.ts'
@@ -5,7 +6,7 @@ import type { CoreComposerControls } from '@/composables/useCoreExecutionControl
 /**
  * Session-scoped Composer parameter group helpers.
  *
- * 说明：
+ * user:“架构调整，输入框的信息作为‘输入参数组’按会话持久化保存包括模式权限模型思考以及输入信息”
  * +(读写保持纯函数，宿主只负责发 RPC 和更新会话列表，便于测试与复用)。
  */
 
@@ -64,7 +65,7 @@ export function readSessionComposerControls(
 /**
  * 旧存档里的隐藏模式（auto）改写成工作模式后的会话 metadata；没有要迁移的返回 null。
  *
- * 说明：“前端读到历史 auto 时按
+ * user:“把智能模式隐藏掉，从下个版本开始，仅聊天和工作模式”“前端读到历史 auto 时按
  * work 处理…并且把存储值迁移成 work”+(界面已经按工作显示，存档也必须变成工作，
  * 否则这条会话下一轮仍会按智能模式派工)。纯函数只负责算出新 metadata，
  * 落库由宿主用 PATCH /sessions/{id} 完成；不迁移时原样返回 null，不碰别人写的键。
@@ -90,7 +91,7 @@ export function sessionComposerParams(
 ): Record<string, unknown> {
   return {
     thread_id: sessionId,
-    active_mode: controls.activeMode,
+    active_mode: isProtagonistSession(sessionId) ? DEFAULT_RUN_MODE : controls.activeMode,
     model_id: controls.modelId,
     reasoning_level: controls.thinkingMode,
     shallow_thinking_enabled: controls.shallowThinkingEnabled,

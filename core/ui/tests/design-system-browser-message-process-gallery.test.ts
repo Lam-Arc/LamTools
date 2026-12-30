@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(核对消息运行过程与历史展开状态)。
+// user:“确保视觉、功能和交互不退化”+(核对消息运行过程与历史展开状态)。
 describe('message process browser', () => {
-  // 说明：(工具说明、图标、状态与展开箭头在同一行，组件挂载与样式加载顺序不影响对齐)。
+  // user:“字和行没对应上”+(工具说明、图标、状态与展开箭头在同一行，组件挂载与样式加载顺序不影响对齐)。
   it('aligns goal and command headers in chat and standalone previews', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })
     await server.listen()

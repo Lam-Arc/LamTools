@@ -10,7 +10,7 @@ from lamtools_core.export.handoff import build_handoff_context
 from lamtools_core.tool import ToolCall, ToolResult, ToolSpec
 from lamtools_core.tool.loadtools import LoadToolMode, default_load_tools
 
-# 说明：(模式之外再保留不可扩大的执行白名单，避免多动作工具、命令或配置覆盖带来写入)。
+# user:“工具组可以用consider模式（只读）”+(模式之外再保留不可扩大的执行白名单，避免多动作工具、命令或配置覆盖带来写入)。
 READ_ONLY_TOOLS = frozenset({"read_file", "list_dir", "search_files", "search_content", "web_search", "web_fetch", "git_status", "git_diff", "load_skill", "read_main_chat"})
 AUXILIARY_INSTRUCTIONS = (
     "You are the read-only assistant to the source main conversation. Help the user understand, compare, "
@@ -117,7 +117,7 @@ async def prepare_auxiliary_request(session_store: Any, state_store: Any, payloa
     metadata = getattr(session, "metadata", {}) or {}
     if metadata.get("ui_surface") != "auxiliary":
         return payload
-    # 说明：”+(每次运行读取来源的真实语义历史，来源不存在时明确失败，不偷换成当前主区聊天)。
+    # user:“做成真正的“主聊天助手””+(每次运行读取来源的真实语义历史，来源不存在时明确失败，不偷换成当前主区聊天)。
     parent = str(metadata.get("parent_session_id") or "").strip()
     source, seen = None, {thread_id}
     while parent:
@@ -159,7 +159,7 @@ async def prepare_auxiliary_request(session_store: Any, state_store: Any, payloa
     }
     late = "[Main conversation context]\n" + json.dumps(context, ensure_ascii=False)
     if additional:
-        # 说明：传入”+(选文独立于当前问题和主聊天上下文，不伪造用户消息)。
+        # user:“选中以一个“附加信息”传入”+(选文独立于当前问题和主聊天上下文，不伪造用户消息)。
         late += "\n\n[Additional information]\n" + json.dumps(additional, ensure_ascii=False)
     snapshot.update({"auxiliary_read_only": True, "auxiliary_parent_session_id": parent, "active_mode": "chat", "active_tier": "read_only", "approval_policy": "require", "permission_preset": "ask", "instructions": AUXILIARY_INSTRUCTIONS, "request_local_late_context": late})
     root = (getattr(source, "metadata", {}) or {}).get("work_root") if source else None

@@ -1,4 +1,4 @@
-"""说明：(程序和动态定义复用受管进程/作业，明示无沙箱和DSH SDK回调)。"""
+"""user:“给我把 2 阶段做完，前端除外”+(程序和动态定义复用受管进程/作业，明示无沙箱和DSH SDK回调)。"""
 import base64
 import hashlib
 import json
@@ -7,11 +7,11 @@ import uuid
 from pathlib import Path
 
 from lamtools_core.async_tasks import finish_on_cancel
+from .persistent_program import PersistentProgramRuntime, validate_program_source
 
 
 def _source(value):
-    if type(value) is not str or len(value.encode("utf8")) > 8192 or not value.strip():
-        raise ValueError("Use nonempty Python source, at most 8 KiB")
+    value = validate_program_source(value)
     compile(value, "<sunday-plugin-program>", "exec")
     return value
 
@@ -83,7 +83,7 @@ class PluginDynamicRunnerAPI:
         return job
 
     async def stop(self, definition_id):
-        # 说明：(关闭准入后固定任务集合，取消调用者也须完成原集合的停止/等待)。
+        # user:“审查当前代码，然后继续”+(关闭准入后固定任务集合，取消调用者也须完成原集合的停止/等待)。
         self._scope.acquire()
         admitted = False
         try:
@@ -96,7 +96,7 @@ class PluginDynamicRunnerAPI:
             jobs = self._context.jobs
             runs = tuple(self._runs.get(definition_id, ()))
             async def stop_all():
-                # 说明：(单项失败不跳过其余作业；仅保留失败所有权供重试，全部尝试后报告真实错误)。
+                # user:“完成真实接口、参数/错误、作用域、取消/清理”+(单项失败不跳过其余作业；仅保留失败所有权供重试，全部尝试后报告真实错误)。
                 failures, remaining = [], set()
                 for job_id in runs:
                     try:

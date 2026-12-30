@@ -1,8 +1,9 @@
-/* 说明：
+/* user:“视觉只用既有令牌（--theme-* / --radius-* / --dur-fast / --ease-out / --space-*），
+   不写死颜色和 px；深色浅色都要成立”+
    (V2 外壳只做布局与融合：底色、文字、描边、间距全部走令牌；未选中标签融进背景，
     选中标签与内容面用一层 mask 内凹角连通，不再叠多层装饰)。 */
 
-/* 说明：
+/* user:“依旧不可见，你来完成新布局系统的开发工作：# Sunday UI 与统一工作区布局系统”+
    (.ws2-root 与 Agent 主区占位必须透明且 pointer-events:none，绝不遮挡底层 .workspace-main 聊天区域)。 */
 .ws2-root {
   position: absolute;
@@ -11,13 +12,14 @@
   color: var(--theme-main-text);
   background: transparent;
   border-radius: var(--workspace-panel-radius-inner, var(--radius));
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
   outline: none;
   pointer-events: none;
   contain: layout paint;
 }
 .ws2-root--hidden { display: none; }
-/* 说明：(DirectComposition 模式下只对包含活浏览器的区域内容槽做透明镂空，其余区域/标签栏/地址栏/浮层保持正常底色并压在网页之上) */
+/* user:“迁移”+(DirectComposition 模式下只对包含活浏览器的区域内容槽做透明镂空，其余区域/标签栏/地址栏/浮层保持正常底色并压在网页之上) */
 html:has(.workspace-shell--browser-live),
 body:has(.workspace-shell--browser-live),
 .workspace-shell--browser-live {
@@ -66,12 +68,12 @@ body:has(.workspace-shell--browser-live),
   align-items: stretch;
 }
 .ws2-area__tabs--horizontal {
-  /* 说明：(贴顶标签轴在右侧给窗口和工作区按钮让位)。 */
+  /* user:“右侧预留出最小化，最大化，关闭的按钮区域”+(贴顶标签轴在右侧给窗口和工作区按钮让位)。 */
   padding-right: max(0px, calc(var(--workspace-top-actions-inset, 0px) - var(--ws2-tab-gap-to-window-edge, 100vw)));
   display: flex;
   align-items: stretch;
   box-shadow: inset 0 0 0 var(--split-tabbar-height, 36px) var(--theme-main-sunken-background);
-  /* 说明：(按这条标签轴自己的可用宽度收间距，不看窗口大小：
+  /* user:“令拥挤状态下布局更紧凑”+(按这条标签轴自己的可用宽度收间距，不看窗口大小：
      分屏、浮窗、窄栏里同一套规则都成立)。 */
   container: area-tabs / inline-size;
 }
@@ -87,7 +89,7 @@ body:has(.workspace-shell--browser-live),
   .ws2-tabs--horizontal .ws2-tab { padding-inline: var(--space-1); }
   .ws2-tab__add { width: 20px; height: 20px; }
 }
-/* 说明：(独立左上角根入口锚点 + 横向主区标签栏在其右侧自然拼接) */
+/* user:“‘agent’这个选项的位置可以从左栏独立出来，布局会更自然”+(独立左上角根入口锚点 + 横向主区标签栏在其右侧自然拼接) */
 .core-root-bento-anchor {
   position: fixed;
   left: calc(var(--rail-width, 46px) + var(--space-3));
@@ -103,14 +105,14 @@ body:has(.workspace-shell--browser-live),
   min-height: var(--interaction-height-sm);
   padding: 0;
 }
-/* 说明：(左栏收起时，Agent 根入口缩进到主区左内边距内，同时主区页眉向右让出空间，避免压住主区圆角边框与标题文字) */
+/* user:“出现了这个问题，以及 ping 窗口未响应”+(左栏收起时，Agent 根入口缩进到主区左内边距内，同时主区页眉向右让出空间，避免压住主区圆角边框与标题文字) */
 .workspace-shell:not(.left-open) .core-root-bento-anchor {
   left: calc(var(--main-left) + var(--space-4));
 }
 .workspace-shell:not(.left-open) .thread-header {
   padding-left: calc(var(--space-4) + 76px);
 }
-.workspace-shell:not(.left-open):has([data-project-sidebar-toggle]) .thread-header[data-session-header] {
+.workspace-shell:not(.left-open):has(.core-root-bento-anchor [data-project-sidebar-toggle]) .thread-header[data-session-header] {
   padding-left: calc(var(--space-4) + 76px + var(--interaction-height-sm) + var(--space-1));
 }
 .core-sidebar-mode-spacer {
@@ -121,11 +123,11 @@ body:has(.workspace-shell--browser-live),
   padding-left: var(--ws2-bento-root-width, 112px);
 }
 
-/* 说明：(标签从左上工具区实际边缘开始，更新图标显隐时同步收放)。 */
+/* user:“图里还有一个问题就是没有填充满”+(标签从左上工具区实际边缘开始，更新图标显隐时同步收放)。 */
 .workspace-shell.workspace-shell--no-app-rail .core-root-bento-anchor {
   left: var(--space-3);
 }
-/* 说明：(页脚与收起入口沿用相同的图标热区)。 */
+/* user:“这个键挪到这个位置，同时，更新提示也在这个位置”+(页脚与收起入口沿用相同的图标热区)。 */
 .workspace-shell--no-app-rail :is(.drawer-footer, .core-root-bento-anchor) .window-utility-controls {
   gap: var(--space-1);
   padding: 0;
@@ -170,7 +172,7 @@ body:has(.workspace-shell--browser-live),
   min-width: 0;
   min-height: 0;
   flex: 1;
-  /* 说明：(标签标题不参与文本选择)。 */
+  /* user:“上方的所有标题文字无法被左键拖动选中”+(标签标题不参与文本选择)。 */
   user-select: none;
 }
 .ws2-tabs--horizontal { align-items: stretch; }
@@ -205,6 +207,7 @@ body:has(.workspace-shell--browser-live),
   margin-block: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   font-weight: 500;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
@@ -221,7 +224,7 @@ body:has(.workspace-shell--browser-live),
   margin-block: 0;
   margin-inline: var(--space-1);
 }
-/* 说明：
+/* user:“顶部标签页标签宽度未实时自适应，分屏拉宽后依旧保持了原有宽度”+
    (标签是这条轴上的均分格：始终按当前可用宽度重新分配；旧写法带 220px 上限，
     分屏拉宽后标签就停在原宽度、右边留一大片空白。放不下时由 iconOnly/paged 接管)。 */
 .ws2-tabs--horizontal .ws2-tab {
@@ -231,6 +234,7 @@ body:has(.workspace-shell--browser-live),
   height: calc(100% - var(--space-1));
   margin: 0;
   border-radius: var(--radius) var(--radius) 0 0;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .ws2-tabs--icons .ws2-tab {
   flex: 0 0 var(--ws2-icon-tab-width);
@@ -248,7 +252,7 @@ body:has(.workspace-shell--browser-live),
   color: var(--theme-main-text);
   box-shadow: none;
 }
-/* 说明：(选中标签下缘与内容贴合，在两侧画出外展圆角)。 */
+/* user:“标签页选中也请使用 Chrome 式标签样式，下方平滑链接，上方圆角”+(选中标签下缘与内容贴合，在两侧画出外展圆角)。 */
 .ws2-tabs--horizontal .ws2-tab.is-active {
   --ws2-tab-fill: var(--theme-main-solid, var(--theme-main-background));
   background: var(--ws2-tab-fill);
@@ -292,6 +296,7 @@ body:has(.workspace-shell--browser-live),
   height: 24px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 14px;
@@ -314,6 +319,7 @@ body:has(.workspace-shell--browser-live),
   padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 11px;
@@ -337,7 +343,7 @@ body:has(.workspace-shell--browser-live),
   text-overflow: ellipsis;
 }
 
-/* 说明：(切换与关闭各自拥有焦点，延续原来的标签外观)。 */
+/* user:“找出 3 个及以上优化”+(切换与关闭各自拥有焦点，延续原来的标签外观)。 */
 .ws2-tab__select {
   display: flex;
   flex: 1 1 auto;
@@ -348,6 +354,7 @@ body:has(.workspace-shell--browser-live),
   border: 0;
   padding: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -367,6 +374,7 @@ body:has(.workspace-shell--browser-live),
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font-size: 12px;
@@ -385,6 +393,7 @@ body:has(.workspace-shell--browser-live),
   height: 100%;
   opacity: 1;
   border-radius: inherit;
+  corner-shape: inherit;
 }
 .ws2-tabs--icons .ws2-tab__close:focus-visible { outline-offset: -2px; }
 
@@ -401,7 +410,7 @@ body:has(.workspace-shell--browser-live),
 .ws2-divider::before {
   content: '';
   position: absolute;
-  /* 说明：(分界线常显成 1px 细线：之前只有 hover 才画，
+  /* user:“这个缝太大了。改成细线即可”+(分界线常显成 1px 细线：之前只有 hover 才画，
      平时两块面板之间只剩一条看不见的间隙，看上去就是一道宽缝)。 */
   background: color-mix(in srgb, var(--theme-main-text) 5%, transparent);
   border-radius: 0;
@@ -411,7 +420,7 @@ body:has(.workspace-shell--browser-live),
 .ws2-divider--column::before { top: 50%; left: 0; right: 0; height: .5px; transform: translateY(-50%); }
 .ws2-divider:is(:hover, :focus-visible)::before { background: color-mix(in srgb, var(--theme-main-text) 18%, transparent); }
 
-/* 说明：(移除浮层用文字色绘制的扩散外光晕，仅保留边框与圆角轮廓)。 */
+/* user:“把下面那一圈光晕给去掉”+(移除浮层用文字色绘制的扩散外光晕，仅保留边框与圆角轮廓)。 */
 .ws2-float {
   position: absolute;
   z-index: var(--z-composer, 40);
@@ -420,6 +429,7 @@ body:has(.workspace-shell--browser-live),
   flex-direction: column;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   box-shadow: none;
   overflow: hidden;
@@ -460,6 +470,7 @@ body:has(.workspace-shell--browser-live),
   padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 65%, transparent);
   font-size: 11px;
@@ -497,6 +508,7 @@ body:has(.workspace-shell--browser-live),
   pointer-events: none;
   border: 1px dashed color-mix(in srgb, var(--theme-main-text) 45%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 6%, transparent);
 }
 

@@ -15,7 +15,7 @@ import {
 import { registerPreviewBrowserHandoff } from '../src/preview/browserHandoff'
 import type { LamToolsTransport } from '../src/transport'
 
-// 说明：
+// user:“灯箱：浮层盖在会话上，看完即关，不打断对话…ESC 关闭、Tab 焦点陷阱、打开时保存并恢复焦点”+
 // (灯箱是单例；这里校验键盘与焦点契约，以及同一目标在两个宿主之间移交时不丢身份。
 // 浮层 Teleport 到 body，所以断言要从 document 查，而不是组件的 wrapper)。
 function fakeTransport(): LamToolsTransport {
@@ -61,7 +61,7 @@ describe('preview lightbox: opening', () => {
   })
 
   it('teleports the overlay out of the session container', async () => {
-    // 说明：(会话里的滚动/transform 父级不能把浮层裁掉)。
+    // user:“灯箱必须能被遮罩正常盖住”+(会话里的滚动/transform 父级不能把浮层裁掉)。
     const host = document.createElement('div')
     host.style.transform = 'translateY(0)'
     document.body.appendChild(host)
@@ -97,7 +97,7 @@ describe('preview lightbox: keyboard', () => {
   })
 
   it('keeps Tab inside the dialog', async () => {
-    // 说明：(jsdom 量不到布局尺寸，trap 会兜底拦下默认行为；
+    // user:“Tab 焦点陷阱”+(jsdom 量不到布局尺寸，trap 会兜底拦下默认行为；
     // 断言说明 Tab 不会把焦点交给遮罩后边的页面)。
     mountLightbox()
     await openAndSettle()
@@ -107,7 +107,7 @@ describe('preview lightbox: keyboard', () => {
   })
 
   it('closes when the backdrop itself is clicked, not the content', async () => {
-    // 说明：(点内容区不算)。
+    // user:“点击遮罩可关”+(点内容区不算)。
     mountLightbox()
     await openAndSettle()
     const { open } = usePreviewLightbox()
@@ -122,7 +122,7 @@ describe('preview lightbox: keyboard', () => {
 
 describe('preview lightbox: focus', () => {
   it('returns focus to whatever opened it', async () => {
-    // 说明：。
+    // user:“打开时保存并恢复焦点；关闭后焦点归位”。
     const opener = document.createElement('button')
     document.body.appendChild(opener)
     opener.focus()
@@ -152,7 +152,7 @@ describe('preview lightbox: focus', () => {
 
 describe('preview lightbox: single target', () => {
   it('keeps the same identity when the same file is reopened', async () => {
-    // 说明：(身份只由目标内容决定)。
+    // user:“两种形态之间移交同一目标不丢失内容”+(身份只由目标内容决定)。
     mountLightbox()
     await openAndSettle(filePreviewTarget('E:\\p\\A.PNG', { workRoot: 'E:/p' }))
     const first = usePreviewLightbox().targetKey.value
@@ -186,7 +186,7 @@ describe('preview lightbox: exits', () => {
   })
 
   it('hides the browser exit until a browser module registers', async () => {
-    // 说明：。
+    // user:“现在没有浏览器模块，就留一个明确的注入点…不要在没有调用方时假装能用”。
     mountLightbox()
     await openAndSettle({ kind: 'url', url: 'https://example.com/a' })
     expect(overlayText()).toContain('浏览器')
@@ -208,7 +208,7 @@ describe('preview lightbox: exits', () => {
 
 describe('preview lightbox: host registration', () => {
   it('reports availability only while a host is mounted', () => {
-    // 说明：(没有宿主时点击要交回原通道，不能静默吞掉)。
+    // user:“至少接一个真实入口证明可用”+(没有宿主时点击要交回原通道，不能静默吞掉)。
     expect(previewLightboxAvailable()).toBe(false)
     const unregister = registerPreviewLightboxHost()
     expect(previewLightboxAvailable()).toBe(true)

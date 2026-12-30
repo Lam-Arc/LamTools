@@ -16,7 +16,8 @@ from ..composer_state import (
 from ..live_protocol import INVALID_REQUEST, rpc_error, rpc_result
 from .context import CoreLiveContext, CoreLiveOperationOutcome
 
-# 说明：(一个写入入口同时完成三件事：落库到会话、必要时放行待审批卡片、通知运行中的回合下一步应用。)
+# user:“架构调整，输入框的信息作为‘输入参数组’按会话持久化保存包括模式权限模型思考以及输入信息”
+# +(一个写入入口同时完成三件事：落库到会话、必要时放行待审批卡片、通知运行中的回合下一步应用。)
 
 
 def _first_present(*values: object) -> object | None:
@@ -109,7 +110,8 @@ async def handle_session_composer_set_operation(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="session not found")
         )
 
-    # 说明：(模式只由第一条消息写进会话：这组参数传什么都不落模式，所以点胶囊、改模型、
+    # user:“发送第一条消息时，定下该会话模式；新建会话时选择好，就不可变动了”
+    # +(模式只由第一条消息写进会话：这组参数传什么都不落模式，所以点胶囊、改模型、
     # 改权限都不会提前锁死，模式也不可能被中途换掉。)
     raw_mode = None
 
@@ -163,7 +165,7 @@ async def handle_session_composer_set_operation(
         }
     )
 
-    # 说明：(模型选择不连带处理无关审批)。
+    # user:“不要提交、推送、发布、重启健康应用、操作无关会话或修改用户密钥”+(模型选择不连带处理无关审批)。
     composer = composer_state_from_metadata(updated.metadata)
     approval_status = await release_pending_approval_for_preset(
         context=context, thread_id=thread_id, preset=composer["permission_preset"],

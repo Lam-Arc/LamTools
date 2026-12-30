@@ -36,14 +36,14 @@
       <p v-if="notes" class="core-update-card__notes" data-update-notes>{{ notes }}</p>
 
       <div v-if="installBusy || downloaded" class="core-update-card__progress" data-update-progress>
-        <!-- 说明：(未知总量报告为不确定进度，已知总量保留百分比)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(未知总量报告为不确定进度，已知总量保留百分比)。 -->
         <SundayProgress class="core-update-card__bar" :value="percent" :max="100" :indeterminate="installBusy && total <= 0" :label="t('更新下载进度')" :value-text="percentLabel" />
         <span class="core-update-card__percent" data-update-percent>{{ percentLabel }}</span>
       </div>
 
       <p v-if="error" class="core-update-card__note core-update-card__note--error" data-update-card-error>{{ error }}</p>
       <p v-else-if="statusLine" class="core-update-card__note" data-update-card-status>{{ statusLine }}</p>
-      <!-- 说明：(下载中要说明关掉卡片
+      <!-- user:“更新时可以后台下载。再次点更新键后的卡片继承进度”+(下载中要说明关掉卡片
            不会打断传输，否则用户会以为点 X 就等于取消，再点一次又从 0 开始)。 -->
       <p v-if="installBusy" class="core-update-card__note" data-update-background-hint>
         {{ t("关掉卡片不会中断下载，可以继续用 Sunday；点左上角的更新图标回来看进度。") }}
@@ -64,7 +64,7 @@
           :disabled="confirmDisabled"
           @click="emit('confirm')"
         >{{ confirmLabel }}</button>
-        <!-- 说明：(展厅可注入结束预览操作，生产更新流程不增加按钮)。 -->
+        <!-- user:“直接渲染项目真实组件”+(展厅可注入结束预览操作，生产更新流程不增加按钮)。 -->
         <slot name="preview-actions" />
       </footer>
     </div>
@@ -89,7 +89,7 @@ import { t } from '@/i18n/index.ts'
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowRight, X } from 'lucide-vue-next'
 import { gsap } from 'gsap'
-// 说明：(形变参数与守卫收进 presets，组件只声明从哪长出来)
+// user:“动画什么的可复用性，像是下载窗口弹出的那个动画”+(形变参数与守卫收进 presets，组件只声明从哪长出来)
 import { enterFade, enterMorph, enterScrim, leaveMorph, leaveScrim, shouldSkipMotion } from '@/motion/presets.ts'
 import { trapDialogTab } from '@/composables/trapDialogTab.ts'
 import SundayProgress from '@/components/SundayProgress.vue'
@@ -176,7 +176,7 @@ let focusFrame = 0
 onMounted(() => {
   const card = cardEl.value
   if (!card) return
-  // 说明：(更新弹窗接管键盘焦点，安装时禁用无法执行的关闭操作)。
+  // user:“确保视觉、功能和交互不退化”+(更新弹窗接管键盘焦点，安装时禁用无法执行的关闭操作)。
   previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   context = gsap.context(() => {
     if (shouldSkipMotion() || !props.origin) {
@@ -219,11 +219,11 @@ async function close(): Promise<void> {
 /**
  * 关掉卡片（X / 遮罩 / Esc）：传输留在后台继续。
  *
- * 说明：(关闭只收卡片，不打断下载；
+ * user:“更新时可以后台下载。再次点更新键后的卡片继承进度”+(关闭只收卡片，不打断下载；
  * 重新点左上角的更新图标，看到的是同一条进度。安装一旦开始就无法中止，这时只允许看。)
  */
 function requestClose(): void {
-  // 说明：(关闭动画期间忽略重复请求，避免重复收起)。
+  // user:“确保视觉、功能和交互不退化”+(关闭动画期间忽略重复请求，避免重复收起)。
   if (closing) return
   // 安装开始以后不能关（关掉就看不到进度了）；已下载只是“等着装”，可以关，
   // 下次打开还会从主机那把同一个已校验的安装包接回来。
@@ -271,6 +271,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: var(--space-4);
   border: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 10%, transparent);
   border-radius: var(--radius-xl);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background, var(--panel));
   box-shadow: var(--shadow-lg);
   color: var(--theme-main-text, var(--text));
@@ -306,6 +307,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .core-update-card__dismiss:hover {
@@ -374,6 +376,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: 6px var(--space-3);
   border: 1px solid color-mix(in srgb, var(--theme-main-text, var(--text)) 16%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text, var(--text));
   font: inherit;

@@ -1,7 +1,7 @@
 /**
  * 流式「块级落定」：文字立即落地，只给**刚写完的一块**做一次短动画。
  *
- * 说明：(不做打字机、不做逐字 span。文字照旧立刻出现在 DOM 里；
+ * user:“做C”+(不做打字机、不做逐字 span。文字照旧立刻出现在 DOM 里；
  *  只有内容里“出现了一个换行/一块写完”的那一刻，才把这一块新文字包一层 180ms 淡入。
  *  chunk 慢的时候不会一顿一顿地跳半句，chunk 快的时候也不会叠出成百上千个动画节点。)
  *
@@ -30,7 +30,7 @@ export function markBlockEnter(container: HTMLElement, from: number): number {
   for (const span of Array.from(container.querySelectorAll('span.stream-block-enter'))) {
     span.replaceWith(...Array.from(span.childNodes))
   }
-  // 说明：
+  // user:“优化完继续track，找到下一个最大卡顿点，然后修复”+
   // (一次遍历只保留新文字的范围，普通段落不逐个查询排除项的祖先)。
   if (container.closest(EXCLUDED_TEXT)) return from
   const hasExcludedText = container.querySelector(EXCLUDED_TEXT) !== null

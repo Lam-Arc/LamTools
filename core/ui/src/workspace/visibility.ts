@@ -1,4 +1,4 @@
-// 说明：
+// user:“有分屏时菜单/右栏/浮窗不被网页盖住；浮层拖动不隐藏网页”+
 // (网页可见性收敛成一个纯函数：矩形 + 区域可见 + 浮层计数 + 交互相位 + 置底。
 //  让位只由“会重排布局的手势”触发，浮层自己的拖动/缩放不算——那正是“网页原地不动”的旧病根)。
 //
@@ -32,7 +32,7 @@ export function browserVisible(input: BrowserVisibilityInput): boolean {
 }
 
 /**
- * 说明：
+ * user:“矩形唯一来源：compute 的 area rect 减去 chrome 就是 webview rect”+
  * (contentRect 已经扣掉页眉与标签条；这里只做整数化与 >=1 保护。tabbarHeight 保留参数与调用方对齐，
 //  真正的标签条高度已经体现在 contentRect 里)。
  */

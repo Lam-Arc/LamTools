@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(灯箱用本地内容验证打开、关闭和焦点)。
+// user:“直接渲染项目真实组件，支持分类、搜索、筛选、实时预览、交互测试”+(灯箱用本地内容验证打开、关闭和焦点)。
 describe('preview lightbox gallery', () => {
   it('opens the real lightbox and restores focus on Escape', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

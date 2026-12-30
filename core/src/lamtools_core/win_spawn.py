@@ -1,6 +1,7 @@
 """把子进程的窗口藏起来：统一的 ``CREATE_NO_WINDOW`` + ``SW_HIDE`` 拼装。
 
-说明：(凡是宿主自己拉起的子进程——后端、传输进程、workflow runner、命令工具、
+user:“启动后台任务时会弹命令行窗，能不能隐藏掉？”
++(凡是宿主自己拉起的子进程——后端、传输进程、workflow runner、命令工具、
 搜索引擎、git、netstat/tasklist、引擎安装——都必须以「不建可见窗口」的方式创建)
 
 为什么要有这个模块：宿主是 ``windows_subsystem = "windows"`` 的 GUI 进程，
@@ -9,7 +10,7 @@
 ``CREATE_NO_WINDOW`` 之后子进程照样有控制台（输出重定向依旧正常），只是窗口
 从不显示。
 
-说明：(隐藏的是窗口，不是管道：这里只碰
+user:“不能因为隐藏窗口而丢失输出”+(隐藏的是窗口，不是管道：这里只碰
 ``creationflags`` 与 ``startupinfo``，绝不改写 ``stdout``/``stderr``/``stdin``,
 调用方原有的管道/文件重定向原样保留)。
 """

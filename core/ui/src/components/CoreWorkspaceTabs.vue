@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import SundayAppDialog from '@/components/SundayAppDialog.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
-import { BookOpen, Bot, CalendarClock, ChevronLeft, ChevronRight, Circle, FileText, Folder, Gauge, Globe, Image, MessageCircle, Monitor, Pencil, Settings, X } from 'lucide-vue-next'
-import { isEasyNetPage } from '@/split/easyNetPage'
+import { BookOpen, Bot, CalendarClock, ChevronLeft, ChevronRight, Circle, FileText, Folder, Globe, Image, MessageCircle, Monitor, Pencil, Settings, X } from 'lucide-vue-next'
+import { easyNetPageIcon, easyNetPageTitle } from '@/split/easyNetPage'
 import PluginIcon from '@/icons/PluginIcon.vue'
 import { browserTabIcon } from '@/split/browserIcons'
 import { workspaceToolIcon } from '@/right-sidebar/toolIcons'
@@ -17,11 +17,11 @@ const tabIcons = {
   files: Folder,
   editor: Pencil,
   preview: Image,
-  // 说明：(插件页签与插件入口复用同一个 SVG)。
+  // user:“现在的插件图标太丑了，你自绘一个吧”+(插件页签与插件入口复用同一个 SVG)。
   plugin: PluginIcon,
   conversation: MessageCircle,
 }
-// 说明：(内置页在只显示图标时依然能从标签形状识别)。
+// user:“做全，然后都做完之后公式化审一遍UI”+(内置页在只显示图标时依然能从标签形状识别)。
 const appTabIcons: Record<string, Component> = { arrange: CalendarClock, settings: Settings, plugins: PluginIcon, library: BookOpen, 'remote-desktop': Monitor }
 
 const props = defineProps<{
@@ -55,6 +55,7 @@ function acceptRename() {
   const current = tab && props.tabs.find(item => item.id === tab.id)
   if (current && title && title !== current.title) emit('rename', current.id, title)
 }
+
 function onPointerDown(surfaceId: string, event: PointerEvent) {
   // 只在左键上开始拖动；右键留给菜单（菜单由外壳统一登记浮层）。
   if (event.button !== 0) return
@@ -68,10 +69,10 @@ const available = ref(Infinity)
 const scrolled = ref(0)
 const maxScroll = ref(0)
 const horizontal = computed(() => props.axis === 'horizontal')
-// 说明：(按分屏内实际可用宽度，依次显示标题、图标、左右翻页键)。
+// user:“标签页过多时应该是这样的”+(按分屏内实际可用宽度，依次显示标题、图标、左右翻页键)。
 const iconOnly = computed(() => horizontal.value && props.tabs.length * TAB_WIDTH.title > available.value)
 const paged = computed(() => iconOnly.value && props.tabs.length * TAB_WIDTH.icon > available.value)
-// 说明：(键盘进入标签条只停一次，再用与标签排列方向一致的方向键切换)。
+// user:“找出 3 个及以上优化”+(键盘进入标签条只停一次，再用与标签排列方向一致的方向键切换)。
 const tabStopId = computed(() => props.tabs.find(tab => tab.id === props.activeId)?.id ?? props.tabs[0]?.id)
 let observer: ResizeObserver | undefined
 
@@ -157,8 +158,9 @@ watch(tabIds, async (ids) => {
 
 function favicon(tab: SplitTab) { return tab.kind === 'browser' ? browserTabIcon(tab.id) : undefined }
 function tabIcon(tab: SplitTab) {
-  // 说明：(旧标签也使用 EasyNet 自己的应用图标)。
-  if (isEasyNetPage(tab)) return Gauge
+  // user:“同时将easy net从插件变成正式功能”+(旧标签也使用 EasyNet 自己的应用图标)。
+  const networkIcon = easyNetPageIcon(tab)
+  if (networkIcon) return networkIcon
   if (tab.kind === 'page' && tab.resource.startsWith('tool:')) return workspaceToolIcon(tab.resource.slice(5))
   return (tab.kind === 'page' && Object.hasOwn(appTabIcons, tab.resource) ? appTabIcons[tab.resource] : tabIcons[tab.kind]) ?? Circle
 }
@@ -192,32 +194,32 @@ function tabIcon(tab: SplitTab) {
             class="ws2-tab"
             :class="{ 'is-active': tab.id === props.activeId }"
             :data-ws2-tab="tab.id"
-            :title="tab.title"
+            :title="easyNetPageTitle(tab, tab.title)"
             @pointerdown="onPointerDown(tab.id, $event)"
             @click="emit('select', tab.id)"
             @dblclick.stop="onRename(tab)"
           >
-            <!-- 说明：(紧凑态让关闭键占满选中标签，仍保留标题提示)。 -->
+            <!-- user:“选中的那个标签页，显示为 x 键，点击可关闭，其余标签页使用图标”+(紧凑态让关闭键占满选中标签，仍保留标题提示)。 -->
             <button
               type="button"
               class="ws2-tab__select"
               role="tab"
               :aria-selected="tab.id === props.activeId"
-              :aria-label="tab.title"
+              :aria-label="easyNetPageTitle(tab, tab.title)"
               :tabindex="tab.id === tabStopId ? 0 : -1"
               @keydown="onTabKeydown($event, index)"
             >
               <template v-if="!iconOnly || tab.id !== props.activeId">
                 <img v-if="favicon(tab)" class="ws2-tab__icon" :src="favicon(tab)" alt="" draggable="false">
                 <component :is="tabIcon(tab)" v-else class="ws2-tab__icon" aria-hidden="true" />
-                <span v-if="!iconOnly" class="ws2-tab__title">{{ tab.title }}</span>
+                <span v-if="!iconOnly" class="ws2-tab__title">{{ easyNetPageTitle(tab, tab.title) }}</span>
               </template>
             </button>
             <button
               v-if="!iconOnly || tab.id === props.activeId"
               class="ws2-tab__close"
               type="button"
-              :aria-label="`关闭 ${tab.title}`"
+              :aria-label="`关闭 ${easyNetPageTitle(tab, tab.title)}`"
               :tabindex="tab.id === props.activeId ? 0 : -1"
               @pointerdown.stop
               @click.stop="emit('close', tab.id)"

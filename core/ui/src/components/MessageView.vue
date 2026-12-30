@@ -65,8 +65,8 @@
               tone="user"
               data-context-selection-scope
             >
-              <!-- 说明：(辅助对话的引用在原文栏展示，气泡保留真实语义文本供后续选文定位)。 -->
-              <!-- 说明：(超长消息默认只留 6 行并向下渐隐，
+              <!-- user:“更适配新的UI”+(辅助对话的引用在原文栏展示，气泡保留真实语义文本供后续选文定位)。 -->
+              <!-- user:“令用户气泡过长时自动折叠”+(超长消息默认只留 6 行并向下渐隐，
                    右下角按钮展开/收起；折叠只是展示层，选区与复制仍拿到完整原文)。 -->
               <div class="user-bubble-text">
                 <UserReferenceText :text="msg.content" :folded-prefix="typeof msg.metadata?.auxiliary_reference_prefix === 'string' ? msg.metadata.auxiliary_reference_prefix : undefined" />
@@ -174,8 +174,8 @@
               <img v-if="assistantAvatarSrc" :src="assistantAvatarSrc" alt="" />
               <span v-else class="assistant-avatar__initial">{{ assistantInitial }}</span>
             </span>
-            <!-- 说明：(名称/头像来自显示偏好，空值回落默认) -->
-            <span class="assistant-label">{{ assistantDisplayName }}</span>
+            <!-- user:“支持自定义 Assistant 显示名称和头像”+(名称/头像来自显示偏好，空值回落默认) -->
+            <span class="assistant-label" :title="personalAssistant && assistantLabel !== 'Assistant' ? assistantLabel : undefined">{{ assistantDisplayName }}</span>
             <span
               v-if="assistantTimestamp"
               class="assistant-timestamp"
@@ -193,7 +193,7 @@
               <SundayStatusMark kind="loading" :size="15" />
               {{ liveStatusText(msg) }}
             </span>
-            <!-- 说明：(过程摘要同步暴露实际展开状态)。 -->
+            <!-- user:“确保视觉、功能和交互不退化”+(过程摘要同步暴露实际展开状态)。 -->
             <button
               v-if="(isLiveMessage(msg) || processSummary(msg).count > 0) && !isCompactionOnlyMessage(msg)"
               type="button"
@@ -201,12 +201,13 @@
               :aria-expanded="isProcessExpanded(msg)"
               @click="emit('toggle-process', msg.id)"
             >
-              <SundayStatusMark class="process-summary-icon" :kind="processBarStatus(msg)" :size="15" />
-              <span v-if="isLiveMessage(msg) && !isInitialWaitingMessage(msg)" class="process-summary-state">
-                <span>{{ liveStatusText(msg) }}</span>
+              <SundayStatusMark class="process-summary-mark" :kind="processBarStatus(msg)" :size="14" />
+              <span v-if="isLiveMessage(msg)" class="process-summary-state">
+                {{ isInitialWaitingMessage(msg) ? modelRequestPhaseLabel(msg) : liveStatusText(msg) }}
               </span>
               <span v-if="isLiveMessage(msg) && liveDetailText(msg)" class="process-summary-detail">{{ liveDetailText(msg) }}</span>
               <span v-if="!isLiveMessage(msg)" class="process-summary-text">{{ processSummary(msg).text }}</span>
+              <ChevronDown class="process-summary-chevron" :size="13" :stroke-width="1.8" aria-hidden="true" />
             </button>
           </div>
 
@@ -231,11 +232,12 @@
 
           <div v-if="terminalErrorText(msg)" class="assistant-terminal-error" role="alert">
             <span class="assistant-terminal-error__label"><SundayStatusMark kind="error" :size="16" /> {{ t("运行失败") }}</span>
-            <span>{{ terminalErrorText(msg) }}</span>
+            <span class="assistant-terminal-error__detail">{{ terminalErrorText(msg) }}</span>
             <ErrorFeedback area="Agent" :error="terminalErrorText(msg)" />
           </div>
 
-          <!-- 说明：(同一个等待位按阶段换动画：三段小格前移=正在
+          <!-- user:“消息发送成功到请求构造并发送成功时，使用动画样式 1，请求发送成功到
+               收到首字，使用样式 2”+(同一个等待位按阶段换动画：三段小格前移=正在
                整理并发出；单点慢呼吸+光环=已送达，等模型开口)。 -->
           <div
             v-if="isInitialWaitingMessage(msg)"
@@ -268,7 +270,7 @@
 
             <Transition :css="false" @enter="panelEnter" @leave="panelLeave">
             <div
-                  v-if="isProcessExpanded(msg) || isLiveMessage(msg)"
+                  v-if="isProcessExpanded(msg)"
                   class="process-stream"
                   :class="{ 'process-stream--live': isLiveMessage(msg), 'process-stream--complete': !isLiveMessage(msg) }"
                 >
@@ -393,6 +395,7 @@
                           <ProcessMediaPreview
                             v-if="mediaFilesOf(part).length"
                             :files="mediaFilesOf(part)"
+                            :ref="element => registerMediaPreview(element, part)"
                             @preview="(file) => openArtifactPreview(part, file)"
                             @select="(file) => retryArtifactPreview(part, file)"
                           />
@@ -587,6 +590,7 @@
                     <ProcessMediaPreview
                       v-if="mediaFilesOf(group.part).length"
                       :files="mediaFilesOf(group.part)"
+                      :ref="element => registerMediaPreview(element, group.part)"
                       @preview="(file) => openArtifactPreview(group.part, file)"
                       @select="(file) => retryArtifactPreview(group.part, file)"
                     />
@@ -932,22 +936,23 @@
 
           </template>
 
-          <!-- 说明：
+          <!-- user:“这个询问框始终被挂在最下，而不是它的正确位置即对应步的最下方”
                +(问在正文之前的卡片排在这里：过程区之下、正文之上。) -->
           <div v-if="questionPartsSplit(msg).before.length > 0" class="question-group-block">
             <CoreQuestionGroup
               v-for="part in questionPartsSplit(msg).before"
               :key="questionGroupKey(part)"
               :part="part"
+              :personal="personalAssistant"
               :disabled="decisionsDisabled"
               @submit="onQuestionSubmit"
               @skip="onQuestionSkip(part)"
             />
           </div>
 
-          <!-- 说明：(正文是唯一渲染入口：过程区在上、结论在下；
+          <!-- user:“支持开启或关闭自动气泡拆分”+(正文是唯一渲染入口：过程区在上、结论在下；
                拆分只发生在这里，多个气泡底层仍是一条消息、一份 parts，不改会话历史) -->
-          <!-- 说明：(无 parts 的消息仍保留结论容器，
+          <!-- user:“支持开启或关闭自动气泡拆分”+(无 parts 的消息仍保留结论容器，
                与改造前的回落分支保持一致；有 content 或外部插槽时同样渲染) -->
           <div v-if="answerContent(msg) || $slots['assistant-content'] || !msg.parts?.length" class="assistant-answer" data-part="conclusion">
             <slot v-if="$slots['assistant-content']" name="assistant-content" :content="answerContent(msg)" :live="isLiveMessage(msg)">
@@ -976,19 +981,24 @@
           </div>
 
 
-          <!-- 说明：
+          <!-- user:“question 出现时是否将其它的东西都折叠起来了？能否按正常位置出现？”
                +(问在正文之后的卡片排在这里；仍然不放进可折叠的过程流，任何折叠状态都可见。) -->
           <div v-if="questionPartsSplit(msg).after.length > 0" class="question-group-block">
             <CoreQuestionGroup
               v-for="part in questionPartsSplit(msg).after"
               :key="questionGroupKey(part)"
               :part="part"
+              :personal="personalAssistant"
               :disabled="decisionsDisabled"
               @submit="onQuestionSubmit"
               @skip="onQuestionSkip(part)"
             />
           </div>
 
+          <details v-for="part in personalApprovalReceipts(msg)" :key="part.id" class="personal-approval-receipt">
+            <summary><span>{{ personalApprovalReceiptLabel(part) }}</span><span>{{ decisionTitle(part) }}</span></summary>
+            <p v-if="decisionDetail(part)">{{ decisionDetail(part) }}</p>
+          </details>
           <!-- 本轮 artifact 产出统一挂到消息结尾；父级抑制避免子代理嵌套重复。 -->
           <Transition :css="false" @enter="artifactsEnter" @leave="fadeSlideLeave">
             <ReferenceItems
@@ -1001,7 +1011,8 @@
               side="left"
               :heading="t('本轮产出')"
               :aria-label="t('本轮产出')"
-              fold-all
+              :fold-all="!personalAssistant"
+              :personal="personalAssistant"
             />
           </Transition>
 
@@ -1013,10 +1024,9 @@
           <!-- Message footer slot (for global stats line etc.) -->
           <slot name="message-footer" :message="msg" />
 
-          <!-- Hover actions: copy / fork / roll back at this turn boundary.
-               Turns before the last context compaction are excluded. -->
+          <!-- user:“朗读键放在下方的复制旁边就行”+(可见历史回复保留复制和朗读；被压缩的回合仍不允许分叉或修改历史)。 -->
           <div
-            v-if="messageActions && assistantActionable(msg) && !isActionLocked(msg)"
+            v-if="messageActions && answerContent(msg) && (canReadReplyLocally() || (assistantActionable(msg) && !isActionLocked(msg)))"
             class="assistant-actions"
             data-assistant-actions
           >
@@ -1032,9 +1042,13 @@
               <Copy v-if="copiedActionId !== msg.id" :size="15" :stroke-width="1.8" aria-hidden="true" />
               <Check v-else :size="15" :stroke-width="1.8" aria-hidden="true" />
             </button>
+            <!-- user:“做流式 TTS”+(从正在显示的答复正文开始，同时不接触思考或工具正文)。 -->
+            <ReplyReader :key="voiceScope ?? msg.id" :text="answerContent(msg)" :live="isActiveTurnMessage(msg)"
+              :interrupted="readerInterrupted(msg)" />
             <button
+              v-if="assistantActionable(msg) && !isActionLocked(msg)"
               type="button"
-              class="assistant-action"
+              class="assistant-action assistant-action--secondary"
               :title="t('从此处另开会话')"
               :aria-label="t('从此处另开会话')"
               data-message-fork
@@ -1043,8 +1057,9 @@
               <GitFork :size="15" :stroke-width="1.8" aria-hidden="true" />
             </button>
             <button
+              v-if="assistantActionable(msg) && !isActionLocked(msg)"
               type="button"
-              class="assistant-action"
+              class="assistant-action assistant-action--secondary"
               :title="t('删除此轮及之后内容')"
               :aria-label="t('删除此轮及之后内容')"
               data-message-rollback
@@ -1069,8 +1084,10 @@
 
 <script setup lang="ts">
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
-import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatusMark, { type SundayStatusKind } from '@/components/SundayStatusMark.vue'
 import { referenceSpans } from '@/composer/fileReferences'
+import ReplyReader from './ReplyReader.vue'
+import { canReadReplyLocally } from '@/speech/replyAvailability'
 import { inferredKind } from '@/artifacts/model'
 
 import { t, uiLanguage } from '@/i18n/index.ts'
@@ -1081,6 +1098,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, t
 import { gsap } from 'gsap'
 import {
   Check,
+  ChevronDown,
   CircleHelp,
   Copy,
   GitFork,
@@ -1089,7 +1107,7 @@ import {
   Pencil,
   Undo2,
   X,
-  type LucideIcon,
+  type LucideIcon
 } from 'lucide-vue-next'
 import CoreQuestionGroup from '@/components/CoreQuestionGroup.vue'
 import {
@@ -1098,6 +1116,7 @@ import {
   // the in-thread card and the composer takeover panel cannot drift apart.
   coreDecisionDetail as decisionDetail,
   coreDecisionKindLabel as decisionKindLabel,
+  coreDecisionIsQuestion,
   coreDecisionOptionResponse as decisionOptionResponse,
   coreDecisionOptions as decisionOptions,
   coreDecisionTitle as decisionTitle,
@@ -1121,7 +1140,7 @@ import { splitAssistantBubbles, type AssistantBubble } from '@/helpers/assistant
 import { userBubbleShouldFold } from '@/helpers/userBubbleFold.ts'
 import CoreSystemEventRow from '@/components/CoreSystemEventRow.vue'
 import { isCoreSystemEvent, type CoreSystemEvent } from '@/appServer/systemEvents.ts'
-// 说明：(消息附件已统一走 ReferenceItems 图标引用，附件卡导入已无调用方，删除)
+// user:“合并去重”+(消息附件已统一走 ReferenceItems 图标引用，附件卡导入已无调用方，删除)
 import ReferenceItems from '@/components/ReferenceItems.vue'
 import UserReferenceText from '@/components/UserReferenceText.vue'
 import CoreMessageSurface from '@/components/CoreMessageSurface.vue'
@@ -1154,13 +1173,15 @@ const props = withDefaults(
   defineProps<{
     /** Single message rendered by this component (stable reference from the projection cache). */
     msg: CoreMessage
+    personalAssistant?: boolean
     assistantLabel?: string
-    /** 说明：(展厅在当前实例切换气泡，无须改写会话偏好)。 */
+    /** user:“尤其是气泡和玻璃效果”+(展厅在当前实例切换气泡，无须改写会话偏好)。 */
     assistantBubbleAppearance?: 'boxed' | 'plain'
     /** Set of message ids whose process section is expanded */
     processExpandedIds?: Set<string>
     /** Show hover actions (copy / fork / roll back) under assistant replies */
     messageActions?: boolean
+    voiceScope?: string
     /** Connection-neutral backend used to load artifact bytes. */
     transport: LamToolsTransport
     /** Project id whose work_root contains the image artifact paths */
@@ -1184,7 +1205,7 @@ const props = withDefaults(
     suppressArtifactsPanel?: boolean
   /** 面板内部：子代理行明确不可点（面板不消费"打开子代理"事件，别让用户以为点了没反应）。 */
   subAgentRowsInert?: boolean
-  /** 说明：(来源聊天之外不允许向当前聊天误发审批决定)。 */
+  /** user:“多界面分屏”+(来源聊天之外不允许向当前聊天误发审批决定)。 */
   decisionsDisabled?: boolean
     /** Automatically plot supported display-math formulas in final answers. */
     autoPlotMath?: boolean
@@ -1238,7 +1259,7 @@ function questionGroupKey(part: MessagePart): string {
 }
 
 /**
- * 说明：
+ * user:“这个询问框始终被挂在最下，而不是它的正确位置即对应步的最下方”
  * +(卡片按自己在分片序列里的位置落位：排在正文分片之前就问的放正文前，
  * 之后问的放正文后。回合恢复后正文继续变长，卡片也不会被挤到最下面。)
  */
@@ -1246,7 +1267,7 @@ function questionPartsSplit(msg: CoreMessage): { before: MessagePart[]; after: M
   const parts = msg.parts || []
   const answerId = msg.answerPart?.id
   const answerIndex = answerId ? parts.findIndex(part => part.id === answerId) : -1
-  // 说明：(卡片停在它打断正文的那个接缝上：
+  // user:“提问卡…点完输入之后，它应该出现在什么位置”+(卡片停在它打断正文的那个接缝上：
   // 有最终答案分片时排在它之前；还没有分片时（问完那一刻）排在正文之后，也就是紧挨着
   // 你提交的那条回答上方。两处换算都不改变语义，重挂载的问题由卡片按问组 id 记住已答状态解决。)
   const seamIndex = answerIndex >= 0 ? answerIndex : -1
@@ -1271,7 +1292,7 @@ function onQuestionSubmit(payload: {
   text: string
   answers: Record<string, string>
 }) {
-  // 说明：(只读会话不向当前会话转发回答)。
+  // user:“确保视觉、功能和交互不退化”+(只读会话不向当前会话转发回答)。
   if (!props.decisionsDisabled) emit('question-submit', payload)
 }
 
@@ -1281,7 +1302,7 @@ function questionGroupId(part: MessagePart): string {
 }
 
 function onQuestionSkip(part: MessagePart) {
-  // 说明：(只读会话同样不向当前会话转发跳过)。
+  // user:“跳过等于 done”+(只读会话同样不向当前会话转发跳过)。
   if (!props.decisionsDisabled) emit('question-skip', { partId: part.id, groupId: questionGroupId(part) })
 }
 
@@ -1292,10 +1313,10 @@ function openSubAgentPane(part: MessagePart): void {
 const assistantTimestamp = computed(() => formatAssistantTimestamp(props.msg.timestamp))
 
 
-// 说明：“支持自定义 Assistant 显示名称和头像”
+// user:“Assistant 可选择是否使用消息气泡”“支持自定义 Assistant 显示名称和头像”
 // +(显示偏好放在模块级共享状态里：设置面板一改，这里立刻跟着重渲染，
 // 既不用改 ChatThread 的 props，也不进入消息协议与会话历史)。
-// 说明：(外观参数来自显示偏好，
+// user:“界面中是否可以设置？颜色与材质配置？”+(外观参数来自显示偏好，
 // 用户与助手气泡共用形状/玻璃，填充色各用各的；空色继续用主题角色色)
 const bubbleShape = computed(() => assistantDisplayPreferences.bubbleShape)
 const bubbleGlass = computed(() => assistantDisplayPreferences.bubbleGlass)
@@ -1304,21 +1325,20 @@ const assistantBubbleFill = computed(() => assistantDisplayPreferences.bubbleAss
 
 const answerBubblesVisible = computed(() => props.assistantBubbleAppearance
   ? props.assistantBubbleAppearance === 'boxed'
-  : assistantDisplayPreferences.bubblesEnabled)
+  : props.personalAssistant || assistantDisplayPreferences.bubblesEnabled)
 const assistantAvatarSrc = computed(() => assistantDisplayPreferences.avatar.trim())
-const assistantAvatarVisible = computed(() => assistantAvatarSrc.value !== '' || answerBubblesVisible.value)
-// 说明：
+const assistantAvatarVisible = computed(() => assistantAvatarSrc.value !== '' || (!props.personalAssistant && answerBubblesVisible.value))
+// user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
 // (尺寸直接以 px 生效；圆角率 100 对应 50% 半径＝圆形，0 为方形)
 const assistantAvatarStyle = computed<Record<string, string>>(() => ({
-  '--assistant-avatar-corner': assistantDisplayPreferences.avatarRoundness >= 100 ? 'round' : 'var(--sunday-g2-corner, round)',
   '--assistant-avatar-size': `${assistantDisplayPreferences.avatarSize}px`,
   '--assistant-avatar-radius': `${assistantDisplayPreferences.avatarRoundness / 2}%`,
 }))
-const assistantDisplayName = computed(() => assistantDisplayPreferences.name.trim() || props.assistantLabel || 'Assistant')
+const assistantDisplayName = computed(() => assistantDisplayPreferences.name.trim() || (props.personalAssistant ? 'Sunday' : props.assistantLabel || 'Assistant'))
 const assistantInitial = computed(() => (assistantDisplayName.value.trim().charAt(0) || 'A').toUpperCase())
 
 /**
- * 说明：(拆分只发生在展示层：结果按气泡顺序渲染，
+ * user:“支持开启或关闭自动气泡拆分”+(拆分只发生在展示层：结果按气泡顺序渲染，
  * 底层仍是同一条消息的同一段 answerText；思考、工具调用、执行进度依旧留在过程区)。
  */
 const answerBubbleParts = computed<AssistantBubble[]>(() => {
@@ -1514,7 +1534,7 @@ function togglePartExpand(part: MessagePart, live = false) {
   }
 }
 
-// 说明：
+// user:“交互防冲突：区分「点击」与「文本划选」。拖动选中文字松手不得触发展开/收起；只有无选区且位移 < 4px 的点击才切换”+
 //   (pointerdown 记起点、click 时比位移；有选区直接放弃；点按钮/链接的老守卫保留)
 const processBodyPointerDown = new Map<string, { x: number; y: number }>()
 /** 位移小于这个像素数才算「点击」，达到即视为拖拽/划选 */
@@ -1530,7 +1550,7 @@ function markProcessBodyPointerDown(partId: string, event: PointerEvent | MouseE
 function promotePartCard(partId: string, event: MouseEvent) {
   const target = event.target instanceof Element ? event.target : null
   if (target?.closest('button, a, input, textarea, select, [role="button"]')) return
-  // 说明：(选完一段话顺手把卡片切掉最烦人，有选区就不响应)
+  // user:“拖动选中文字松手不得触发展开/收起”+(选完一段话顺手把卡片切掉最烦人，有选区就不响应)
   const selected = typeof window !== 'undefined' && window.getSelection ? window.getSelection()?.toString().trim() : ''
   if (selected) return
   const down = processBodyPointerDown.get(partId)
@@ -1542,7 +1562,7 @@ function promotePartCard(partId: string, event: MouseEvent) {
   }
   // 只有一级展开的正文才响应「点内容区」，标题栏的折叠归 togglePartExpand
   if (!userExpandedPartIds.value.has(partId)) return
-  // 说明：(内容区点击在 preview ↔ expanded 之间来回切，不再只升不降)
+  // user:“状态循环：再点内容区收起回一级（6 行）”+(内容区点击在 preview ↔ expanded 之间来回切，不再只升不降)
   const next = new Set(fullyExpandedPartIds.value)
   if (next.has(partId)) next.delete(partId)
   else next.add(partId)
@@ -1560,7 +1580,7 @@ function isProcessBodyPreview(part: MessagePart, live = false): boolean {
   return !(isPartExpanded(part, live) && fullyExpandedPartIds.value.has(part.id))
 }
 
-// 说明：
+// user:“超出底部显示渐隐遮罩（gradient mask）提示可继续展开”+
 //   (只有一级展开且内容实际溢出时才挂 .process-card-body--masked；二级展开不加、没溢出也不加)
 const processBodyMaskIds = ref<Set<string>>(new Set())
 /** partId → 当前挂遮罩的那个节点，卸载时据此判断该不该撤掉遮罩 */
@@ -1619,7 +1639,7 @@ function measureProcessBody(el: HTMLElement) {
   setProcessBodyMasked(state.partId, state.preview && overflowing, el)
   if (!state.preview || !state.running || !overflowing) return
   if (processBodyAnchored.get(state.partId) === false) return
-  // 说明：
+  // user:“流式输出：模型仍在输出思考内容时，一级展开自动锚定底部滚动”+
   //   (内容长高就贴到最新一行；用户上滚过就不再拉回)
   el.scrollTop = el.scrollHeight
 }
@@ -1627,7 +1647,7 @@ function measureProcessBody(el: HTMLElement) {
 function onProcessBodyScroll(partId: string, event: Event) {
   const el = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   if (!el) return
-  // 说明：(离开底部超过 24px 记脱离，滚回底部再恢复锚定)
+  // user:“用户手动向上滚动就解除锚定，不再强行拉回”+(离开底部超过 24px 记脱离，滚回底部再恢复锚定)
   const distance = el.scrollHeight - el.scrollTop - el.clientHeight
   processBodyAnchored.set(partId, distance <= PROCESS_BODY_BOTTOM_SLACK)
 }
@@ -1864,7 +1884,7 @@ function messageAttachments(message: CoreMessage): CoreAttachment[] {
   const records = attachmentParts(message)
     .map(part => attachmentFromPart(part))
     .filter((attachment): attachment is CoreAttachment => attachment !== null)
-  // 说明：(恢复的纯路径消息也能重建附件图标)。
+  // user:“气泡下方不要用行，用小图标可以吗”+(恢复的纯路径消息也能重建附件图标)。
   for (const span of referenceSpans(message.content || '')) {
     if (records.some(r => r.path?.replace(/\\/g, '/') === span.path)) continue
     const kind = inferredKind('file', span.name)
@@ -1884,7 +1904,7 @@ function isToolWrapEnabled(partId: string): boolean {
 }
 
 function hasToolDisplay(part: MessagePart): boolean {
-  // 说明：(命令刚发出去、还没有结果时也要能展开，
+  // user:“runcommand 过程中，此行无法打开”+(命令刚发出去、还没有结果时也要能展开，
   // 展开后先看正在跑的那条命令，不能因为"暂时没有输出"就整行点不动。)
   const runningCommand = isCommandTool(part) && Boolean(commandDisplayText(part))
   if (
@@ -2016,7 +2036,7 @@ function commandElapsedLabel(part: MessagePart): string {
 }
 
 /**
- * 说明：(终端窗头补上 shell 标签与
+ * user:“代码执行/终端 → 卡片式，顶部带语言标签与复制按钮”+(终端窗头补上 shell 标签与
  * 复制入口，复制的是"命令 + 输出"整段，便于把失败现场直接贴出去。)
  */
 function copyCommandBlock(part: MessagePart): void {
@@ -2070,7 +2090,7 @@ function toolRowFlagTone(part: MessagePart): ToolRowFlagTone | '' {
   return fileDiffStat(part) ? 'stat' : ''
 }
 
-// 说明：(成败标记改用 Check/X 图标，文字只保留结论)。
+// user:“工具行那个✔和✕，用图标，不要纯勾纯 x”+(成败标记改用 Check/X 图标，文字只保留结论)。
 function toolRowFlagText(part: MessagePart): string {
   const memory = memoryRowDirection(part)
   if (memory) return memory === 'read' ? t("读") : t("写")
@@ -2255,6 +2275,12 @@ function isActiveTurnMessage(msg: CoreMessage): boolean {
     && assistantSegmentTurnId(msg.id) === props.activeTurnId
 }
 
+function readerInterrupted(msg: CoreMessage): boolean {
+  const status = String(msg.metadata?.turnStatus || '')
+  const current = assistantSegmentTurnId(msg.id) === props.activeTurnId ? props.turnStatus : ''
+  return [status, current].some(value => ['interrupted', 'interrupting', 'failed', 'cancelled', 'aborted'].includes(value || ''))
+}
+
 const processSummaryClockEnabled = computed(() => (
   props.turnStatus === 'running'
   && isActiveTurnMessage(props.msg)
@@ -2277,7 +2303,8 @@ function shouldShowShallowThinkingPending(msg: CoreMessage): boolean {
 }
 
 /**
- * 说明：(阶段由后端实时事实推进；没有阶段标记时按阶段一
+ * user:“消息发送成功到请求构造并发送成功时，使用动画样式 1，请求发送成功到
+ * 收到首字，使用样式 2”+(阶段由后端实时事实推进；没有阶段标记时按阶段一
  * 处理，因为消息刚发出、请求还没确认送达)。
  */
 function modelRequestPhase(msg: CoreMessage): 'sending' | 'waiting' {
@@ -2365,8 +2392,19 @@ function isMergedChecklistPart(part: MessagePart): boolean {
   return metadata.checklist_merged === true
 }
 
+function personalApprovalReceipts(msg: CoreMessage): MessagePart[] {
+  if (!props.personalAssistant) return []
+  return assistantPartsProjection(msg).processParts.filter(part => part.partType === 'decision' && part.status === 'completed' && !coreDecisionIsQuestion(part) && !decisionQuestions(part).length)
+}
+function personalApprovalReceiptLabel(part: MessagePart): string {
+  const answer = part.metadata?.waitingResponse as Record<string, unknown> | undefined
+  const action = answer?.action
+  return action === 'approve' ? t('已批准') : action === 'deny' ? t('已拒绝') : t('审批已处理')
+}
 function processParts(msg: CoreMessage): MessagePart[] {
-  return assistantPartsProjection(msg).processParts
+  const parts = assistantPartsProjection(msg).processParts
+  // Sunday renders live approvals once, from the canonical decision pool.
+  return props.personalAssistant ? parts.filter(part => !(part.partType === 'decision' && ['pending', 'running', 'completed'].includes(part.status) && !coreDecisionIsQuestion(part) && !decisionQuestions(part).length)) : parts
 }
 
 watch(
@@ -2417,12 +2455,25 @@ function systemIcon(msg: CoreMessage): LucideIcon {
 
 function isProcessExpanded(msg: CoreMessage): boolean {
   // During live streaming: auto-expand so user sees process unfolding (like GPT)
-  if (isLiveMessage(msg)) return true
+  if (isLiveMessage(msg)) {
+    // Personal assistant keeps ordinary execution behind its existing live summary.
+    // Interactive, special, failed or paused work always remains fully visible.
+    if (props.personalAssistant && ['idle', 'running'].includes(props.turnStatus || 'idle')) {
+      const parts = processParts(msg)
+      const quiet = parts.length > 0 && parts.every(part =>
+        ['reasoning', 'tool_call', 'tool_result', 'model_text', 'status', 'command_output'].includes(part.partType)
+          && part.status !== 'error'
+          && !isControlTool(part) && !isStandaloneProcessPart(part)
+      )
+      if (quiet) return props.processExpandedIds?.has(msg.id) ?? false
+    }
+    return true
+  }
   // 运行中的回合里，被引导切开的前一段不再是"最后一条回复"（live 落到后一段），
   // 若按完成态折叠，用户正看着的那段过程文字会当场收进卡里——回合还在跑就保持
   // 展开，回合结束后仍旧回落到完成态折叠。
   if (isActiveTurnMessage(msg)) return true
-  // 说明：(折叠是「这一轮正常跑完」
+  // user:“暂停不折东西，只有正常完成才折，中断也不折”+(折叠是「这一轮正常跑完」
   // 的结论：暂停、中断、失败都保持展开，别让内容在用户还想看的时候收走。)
   const turnStatus = String((props.msg.metadata as Record<string, unknown> | undefined)?.turnStatus || '')
   if (turnStatus && turnStatus !== 'completed' && turnStatus !== 'idle') return true
@@ -2520,7 +2571,7 @@ const editInputRef = ref<{ focus: () => void } | null>(null)
 
 // ── User bubble auto-fold ──
 
-// 说明：(长消息默认折叠，展开与否按消息 id 记忆；
+// user:“令用户气泡过长时自动折叠”+(长消息默认折叠，展开与否按消息 id 记忆；
 // 折叠只是展示层裁剪，复制/编辑/另开等动作继续使用完整原文)。
 const userBubbleExpandedIds = ref<Set<string>>(new Set())
 
@@ -2580,7 +2631,7 @@ function userActionPayload(msg: CoreMessage): AssistantActionPayload {
   return { turnId: userTurnId(msg), content: String(msg.content || '') }
 }
 
-// 说明：(点击编辑时记住版本，点击发送时沿用它)。
+// user:“全修”+(点击编辑时记住版本，点击发送时沿用它)。
 let editBasis: CoreMessageEditBasis | undefined
 function startEditMessage(msg: CoreMessage) {
   editBasis = props.readEditBasis?.()
@@ -2600,7 +2651,7 @@ function cancelEditMessage() {
 function confirmEditMessage(msg: CoreMessage) {
   const content = editDraft.value.trim()
   if (!content || editSubmitting.value) return
-  // 说明：(真实会话等待回执，失败或冲突时原稿仍在编辑器里)。
+  // user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(真实会话等待回执，失败或冲突时原稿仍在编辑器里)。
   const awaitReceipt = Boolean(props.readEditBasis)
   editSubmitting.value = awaitReceipt
   emit('edit-message', {
@@ -2869,7 +2920,7 @@ function processActionTitle(name: string, target: string): string {
   if (/list|ls|dir/.test(name)) return target ? t("列出 {0}", { 0: target }) : t("列出目录")
   if (/grep|rg|search|find|glob/.test(name)) return target ? t("搜索 {0}", { 0: target }) : t("搜索内容")
   if (/write|create/.test(name)) return target ? t("创建 {0}", { 0: target }) : t("创建文件")
-  // 说明：（移动/重命名是常见动作，行标题不该退回成 move_files 这样的裸工具名）。
+  // user:“移动文件”+（移动/重命名是常见动作，行标题不该退回成 move_files 这样的裸工具名）。
   if (/move|rename/.test(name)) return target ? t("移动 {0}", { 0: target }) : t("移动文件")
   if (/edit|patch|apply/.test(name)) return target ? t("编辑 {0}", { 0: target }) : t("编辑文件")
   if (/fetch|browser|http/.test(name)) return target ? t("获取网页 {0}", { 0: target }) : t("获取网页")
@@ -3272,7 +3323,7 @@ function compactionAccessibleLabel(part: MessagePart): string {
 }
 
 function artifactPath(artifact: { uri?: string; path?: string; artifact_id?: string; metadata?: Record<string, unknown> }): string {
-  // 说明：(路径解析统一交给 artifactSource：附件库的绝对存储
+  // user:“多媒体图片全部加载失败”+(路径解析统一交给 artifactSource：附件库的绝对存储
   // 路径、没有项目上下文时的相对路径都有兜底通道，不再解析成空串让人只看到"取不到"。)
   return artifactSourcePath(artifact, { projectId: props.projectId, workRoot: props.workRoot })
 }
@@ -3287,7 +3338,8 @@ function imageSrc(artifact: { uri?: string; path?: string; artifact_id?: string;
 
 /**
  * 结构化结果才换容器：结果本身是 JSON 对象/数组时才认，散文与日志继续走原文。
- * 说明：(只有真的带 title+url 的结果才转胶囊，避免把普通文本硬拆成卡片。)
+ * user:“联网搜索/知识库 → 胶囊式列表，内部横向流式排列多个结果胶囊（Favicon + 截断标题），
+ * 点击跳转原文”+(只有真的带 title+url 的结果才转胶囊，避免把普通文本硬拆成卡片。)
  */
 function parsedToolJson(part: MessagePart): unknown {
   const raw = displayToolResult(part)
@@ -3318,7 +3370,7 @@ function searchPills(part: MessagePart): Array<{ title: string; url: string; sni
   return results
 }
 
-/** 说明：(扁平 JSON 才转键值胶囊。) */
+/** user:“API/状态查询 → 胶囊式，键值对横向紧凑展示入参摘要与状态徽章”+(扁平 JSON 才转键值胶囊。) */
 function kvEntries(part: MessagePart): Array<{ key: string; value: string }> {
   const value = parsedToolJson(part)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return []
@@ -3355,7 +3407,8 @@ function isMediaArtifact(artifact: ToolArtifact): boolean {
 }
 
 /**
- * 说明：(读文件行的图片/音视频/PDF 直接挂在标题下面，
+ * user:“当过程行触发文件读取且 MIME 类型属于多媒体时，在过程行标题下方直接挂载内联预览区，
+ * 无需用户二次点击展开即可直观确认上下文”+(读文件行的图片/音视频/PDF 直接挂在标题下面，
  * 不再藏在展开体里；地址解析与灯箱都复用既有通道，坏图走徽章降级。)
  */
 function mediaFilesOf(part: MessagePart): Array<{ path: string; name?: string; mime?: string; sizeLabel?: string; url?: string; error?: boolean }> {
@@ -3436,7 +3489,7 @@ async function verifyReportPaths(): Promise<void> {
         method: 'GET',
         path: `/projects/${encodeURIComponent(projectId)}/files/exists?path=${encodeURIComponent(reference)}`,
       })
-      // 说明：(存在性要在任意文件类型上成立；读取正文接口
+      // user:“成果登记处登记胶囊”+(存在性要在任意文件类型上成立；读取正文接口
       // 对二进制返回 422，会把图片、PDF、Office 误判成不存在)。
       let exists = false
       if (response.status >= 200 && response.status < 300) {
@@ -3523,6 +3576,9 @@ const messageArtifacts = computed<Array<ToolArtifact & { artifact_id?: string }>
   return merged
 })
 
+const artifactLoads = new Map<string, Promise<boolean>>()
+let artifactViewUnmounted = false
+
 async function loadArtifactSource(
   artifact: { uri?: string; path?: string; artifact_id?: string; availability?: string; metadata?: Record<string, unknown> },
   force = false,
@@ -3537,22 +3593,29 @@ async function loadArtifactSource(
     artifactLoadFailed[key] = true
     return false
   }
-  try {
-    const response = await props.transport.request<TransportHttpResponse>({ kind: 'http', method: 'GET', path })
-    if (response.status < 200 || response.status >= 300) {
-      artifactLoadFailed[key] = true
+  const pending = artifactLoads.get(key)
+  if (pending) return pending
+  const task = (async () => {
+    try {
+      const response = await props.transport.request<TransportHttpResponse>({ kind: 'http', method: 'GET', path })
+      if (artifactViewUnmounted) return false
+      if (response.status < 200 || response.status >= 300) {
+        artifactLoadFailed[key] = true
+        return false
+      }
+      if (artifactUrls[key]) URL.revokeObjectURL(artifactUrls[key]!)
+      artifactUrls[key] = URL.createObjectURL(new Blob([Uint8Array.from(response.body)], {
+        type: response.headers['content-type'] || 'application/octet-stream',
+      }))
+      artifactLoadFailed[key] = false
+      return true
+    } catch {
+      if (!artifactViewUnmounted) artifactLoadFailed[key] = true
       return false
     }
-    artifactUrls[key] = URL.createObjectURL(new Blob([Uint8Array.from(response.body)], {
-      type: response.headers['content-type'] || 'application/octet-stream',
-    }))
-    artifactLoadFailed[key] = false
-    return true
-  } catch {
-    // 取不到不等于内容丢了：durable 副本仍在，这里只标记失败让界面给出重试。
-    artifactLoadFailed[key] = true
-    return false
-  }
+  })()
+  artifactLoads.set(key, task)
+  try { return await task } finally { artifactLoads.delete(key) }
 }
 
 /** 引用条目的重试入口：清掉失败标记后强制再取一次。 */
@@ -3564,17 +3627,34 @@ function retryArtifactSource(artifact: Parameters<typeof loadArtifactSource>[0])
 
 // 图片按需取字节：进入视口（或所在过程卡被展开后）才去取，不再在消息变化时把整条
 // 消息的图片一次性拉一遍。没有 IntersectionObserver 的环境（测试/老宿主）退回立即取。
-const pendingImageLoads = new Map<Element, ToolArtifact & { artifact_id?: string }>()
+const pendingImageLoads = new Map<Element, ToolArtifact[]>()
+const mediaPreviewElements = new Map<string, Element>()
 let imageObserver: IntersectionObserver | null = null
 
-function registerImageCard(
+function registerMediaPreview(
   element: Element | { $el?: Element } | null | undefined,
-  artifact: ToolArtifact & { artifact_id?: string },
+  part: MessagePart,
 ): void {
   const target = element instanceof Element ? element : element?.$el
+  const previous = mediaPreviewElements.get(part.id)
+  if (previous && previous !== target) {
+    imageObserver?.unobserve(previous)
+    pendingImageLoads.delete(previous)
+    mediaPreviewElements.delete(part.id)
+  }
   if (!target) return
+  mediaPreviewElements.set(part.id, target)
+  // Only fetch the five displayed cells, and never restart a failed download
+  // on a reactive render. The fallback cell is a deliberate retry action.
+  const artifacts = (part.artifacts || []).filter(isMediaArtifact).slice(0, 5).filter(artifact => {
+    const key = artifactKey(artifact)
+    return key && isImageArtifact(artifact) && !inlineImageDataUrl(artifact)
+      && !artifactUrls[key] && !artifactLoadFailed[key] && !artifactLoads.has(key)
+  })
+  if (!artifacts.length) return
+  const load = (items: ToolArtifact[]) => { for (const item of items) void loadArtifactSource(item) }
   if (typeof IntersectionObserver === 'undefined') {
-    void loadArtifactSource(artifact)
+    load(artifacts)
     return
   }
   if (!imageObserver) {
@@ -3585,11 +3665,11 @@ function registerImageCard(
         imageObserver?.unobserve(observed)
         const pending = pendingImageLoads.get(observed)
         pendingImageLoads.delete(observed)
-        if (pending) void loadArtifactSource(pending)
+        if (pending) load(pending)
       }
     }, { rootMargin: '240px' })
   }
-  pendingImageLoads.set(target, artifact)
+  pendingImageLoads.set(target, artifacts)
   imageObserver.observe(target)
 }
 
@@ -3638,8 +3718,10 @@ function collectLibraryFiledPaths(parts: MessagePart[]): Set<string> {
 }
 
 // 之前这里在消息变化时把整条消息的图片一次性取一遍；被换成引用的图片按需取
-// （见 registerImageCard），这条广播不再需要。
+// （见 registerMediaPreview），这条广播不再需要。
 onBeforeUnmount(() => {
+  artifactViewUnmounted = true
+  mediaPreviewElements.clear()
   imageObserver?.disconnect()
   imageObserver = null
   pendingImageLoads.clear()
@@ -4670,15 +4752,14 @@ function formatSeconds(ms: number): string {
   return String(Math.max(1, Math.round(ms / 1000)))
 }
 
-function processBarStatus(msg: CoreMessage): 'loading' | 'success' | 'error' {
+function processBarStatus(msg: CoreMessage): SundayStatusKind {
+  if (props.turnStatus === 'paused' && isActiveTurnMessage(msg)) return 'paused'
   if (isLiveMessage(msg)) return 'loading'
   const parts = processParts(msg)
-  const hasError = parts.some(p => p.status === 'error')
-  if (hasError) return 'error'
+  if (parts.some(p => p.status === 'error')) return 'error'
   if (answerContent(msg)) return 'success'
   const allDone = parts.every(p => p.status === 'completed' || p.status === 'error' || p.partType === 'text')
-  if (allDone) return 'success'
-  return 'loading'
+  return allDone ? 'success' : 'notice'
 }
 
 // ── Context tools ──
@@ -4719,6 +4800,7 @@ function formatContextSummary(c: ContextCounts): string {
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--orange) 35%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--theme-main-text);
   background: color-mix(in srgb, var(--orange) 9%, transparent);
   font-size: 12px;
@@ -4742,6 +4824,7 @@ function formatContextSummary(c: ContextCounts): string {
   height: 4px;
   overflow: hidden;
   border-radius: var(--radius-sm);
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
@@ -4750,6 +4833,7 @@ function formatContextSummary(c: ContextCounts): string {
   inset: 0 auto 0 0;
   width: 36%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--theme-control-background);
   animation: mobile-turn-progress-sweep 1.4s ease-out infinite alternate;
 }
@@ -4806,7 +4890,7 @@ function formatContextSummary(c: ContextCounts): string {
   padding-left: 0;
 }
 
-/* 说明：(步骤计数与折叠箭头
+/* user:“那个 xx 步和折叠的标识符号，右对齐，同时不要被挤到”+(步骤计数与折叠箭头
    都贴住右侧，各自占一列 max-content，长标题只能挤压中间那列，不能把它们挤没。) */
 .process-group-count {
   grid-area: meta;
@@ -4865,6 +4949,7 @@ function formatContextSummary(c: ContextCounts): string {
   margin: 4px 0 0;
   padding: 8px 10px;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-sunken-background, transparent) 88%, transparent);
   color: color-mix(in srgb, var(--theme-main-text, #fff) 78%, transparent);
   font-family: var(--font-mono);
@@ -4888,6 +4973,7 @@ function formatContextSummary(c: ContextCounts): string {
   border: 1px solid color-mix(in srgb, var(--green) 36%, transparent);
   border-top-color: var(--green);
   border-radius: 50%;
+  corner-shape: round;
   animation: checklist-box-spin 1.2s linear infinite;
 }
 @keyframes checklist-box-spin { to { transform: rotate(360deg); } }
@@ -4906,6 +4992,7 @@ function formatContextSummary(c: ContextCounts): string {
 .tool-image-card {
   margin: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 18%, transparent);
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) 6%, transparent);
@@ -4959,6 +5046,7 @@ function formatContextSummary(c: ContextCounts): string {
   margin-top: 2px;
   border: 0;
   border-radius: var(--radius-sm, 6px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #f2efeb) var(--alpha-hover), transparent);
   color: inherit;
   padding: 3px 8px;
@@ -4985,6 +5073,7 @@ function formatContextSummary(c: ContextCounts): string {
   max-width: 92vw;
   max-height: 92vh;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   box-shadow: 0 18px 60px rgba(0, 0, 0, .55);
   user-select: none;
 }
@@ -4998,6 +5087,7 @@ function formatContextSummary(c: ContextCounts): string {
   width: 36px;
   height: 36px;
   border-radius: 50%;
+  corner-shape: round;
   border: 1px solid rgba(255, 255, 255, .25);
   background: rgba(255, 255, 255, .12);
   color: #fff;
@@ -5006,3 +5096,12 @@ function formatContextSummary(c: ContextCounts): string {
 }
 </style>
 
+
+<style scoped>
+.personal-approval-receipt { max-width: min(100%,320px); color:color-mix(in srgb,var(--theme-main-text) 75%,transparent); font-size:12px; line-height:1.5; margin-top:6px; }
+.personal-approval-receipt summary { display:flex; align-items:center; gap:8px; min-height:36px; cursor:pointer; border-radius:var(--radius); padding:6px 10px; background:color-mix(in srgb,var(--theme-main-text) 4%,transparent); }
+.personal-approval-receipt summary span:first-child { flex:none; font-weight:600; }
+.personal-approval-receipt summary span:last-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0; }
+.personal-approval-receipt[open] summary span:last-child { white-space:normal; overflow-wrap:anywhere; }
+.personal-approval-receipt p { overflow-wrap:anywhere; margin:6px 10px; }
+</style>

@@ -1,7 +1,7 @@
 """Composer command execution, including controlled context compaction."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 import hashlib
@@ -53,7 +53,7 @@ async def handle_command_execute_operation(
         if isinstance(item, dict) and normalize_command_name(item.get("name"))
     }
     definition = catalog.get(command)
-    # 说明：(已撤回或冲突的动态命令不能落到旧 actions 的同名处理器)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(已撤回或冲突的动态命令不能落到旧 actions 的同名处理器)。
     plugin_context = getattr(context.operations, "plugin_context", None)
     owned_commands = plugin_context.service("command_extensions") if plugin_context is not None else None
     if definition is None and owned_commands is not None and command in owned_commands.known_names:
@@ -185,7 +185,7 @@ async def _execute_live_command_action(
     on_event: Callable[[dict[str, Any]], Any] | None = None,
     prefer_operation: bool = False,
 ) -> dict[str, Any]:
-    # 说明：(目录已选择受管命令时必须走其令牌与租约检查，不能被旧 actions 同名处理器抢占)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(目录已选择受管命令时必须走其令牌与租约检查，不能被旧 actions 同名处理器抢占)。
     if command in actions and not prefer_operation:
         return await execute_command_action(
             command=command,

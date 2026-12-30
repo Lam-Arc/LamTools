@@ -4,7 +4,7 @@ import MessageView from '../src/components/MessageView.vue'
 import type { CoreMessage } from '../src/types'
 import { createFakeTransport } from './fake-transport'
 
-// 说明：(跨会话只读时问题选项及键盘提交不可操作)。
+// user:“确保视觉、功能和交互不退化”+(跨会话只读时问题选项及键盘提交不可操作)。
 describe('read-only question messages', () => {
   it('blocks question selection and submission until decisions are enabled', async () => {
     const msg: CoreMessage = { id: 'question', role: 'assistant', content: '', timestamp: '', parts: [{

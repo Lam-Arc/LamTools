@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import MaterialsView from '../src/components/MaterialsView.vue'
 
 /**
- * 说明：(资料库只给滚进视野的卡片取封面)。
- * 说明：
+ * user:“把这个做成按需加载”+(资料库只给滚进视野的卡片取封面)。
+ * user:“当库这种资源消耗极大的页面分屏哪怕处于隐藏状态，也在不停的消耗资源”
  * +(分屏用 v-show 保活，隐藏的库页不能继续跟着成果信号重载)。
  */
 
@@ -123,4 +123,71 @@ describe('MaterialsView lazy thumbnails', () => {
 
     wrapper.unmount()
   })
+
+  it('refreshes only the changed cover after artifact content is updated', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+    let counter = 0
+    const revoked = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => `blob:thumb-${++counter}`), revokeObjectURL: revoked }))
+    const artifacts = imageArtifacts(2)
+    Object.assign(artifacts[0], { updated_at: 'before' })
+    const { wrapper, request } = setup(artifacts)
+    try {
+      await settle()
+      const cards = wrapper.findAll('[data-material]')
+      const observer = FakeIntersectionObserver.instances.find(item => item.observed.includes(cards[0].element))!
+      observer.emit(cards[0].element, true)
+      observer.emit(cards[1].element, true)
+      await settle()
+      expect(request).toHaveBeenCalledTimes(2)
+      Object.assign(artifacts[0], { updated_at: 'after' })
+      await wrapper.setProps({ artifactSignal: { method: 'artifact.changed', payload: { artifact_id: 'a0' } } })
+      await wait(500)
+      await settle()
+      const revised = wrapper.findAll('[data-material]')
+      expect(observer.observed).toContain(revised[0].element)
+      expect(observer.observed).not.toContain(revised[1].element)
+      expect(revoked).toHaveBeenCalledTimes(1)
+      observer.emit(revised[0].element, true)
+      await settle()
+      expect(request).toHaveBeenCalledTimes(3)
+      const sent = request.mock.calls[2][0] as unknown as { path: string; cache: string }
+      expect(sent.path).toContain('a0')
+      expect(sent.cache).toBe('no-cache')
+    } finally { wrapper.unmount() }
+  })
+
+  it('does not publish an older thumbnail request after a newer version arrives', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+    const create = vi.fn(() => 'blob:new')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() }))
+    const artifacts = imageArtifacts(1)
+    Object.assign(artifacts[0], { updated_at: 'before' })
+    const { wrapper, request } = setup(artifacts)
+    let finishOld!: (value: { status: number; headers: Record<string, string>; body: Uint8Array }) => void
+    request.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+    try {
+      await settle()
+      const card = wrapper.get('[data-material]').element
+      const observer = FakeIntersectionObserver.instances.find(item => item.observed.includes(card))!
+      observer.emit(card, true)
+      await settle()
+      Object.assign(artifacts[0], { updated_at: 'after' })
+      await wrapper.setProps({ artifactSignal: { method: 'artifact.changed', payload: { artifact_id: 'a0' } } })
+      await wait(500)
+      await settle()
+      const revised = wrapper.get('[data-material]').element
+      expect(observer.observed).toContain(revised)
+      observer.emit(revised, true)
+      await settle()
+      expect(create).toHaveBeenCalledTimes(1)
+      finishOld({ status: 200, headers: { 'content-type': 'image/jpeg' }, body: new Uint8Array([9]) })
+      await settle()
+      expect(create).toHaveBeenCalledTimes(1)
+    } finally {
+      finishOld?.({ status: 404, headers: {}, body: new Uint8Array() })
+      wrapper.unmount()
+    }
+  })
+
 })

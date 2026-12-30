@@ -6,7 +6,7 @@ describe('gallery button and dialog specimens', () => {
   it('compares production button variants and respects the disabled setting', async () => {
     const wrapper = mount(Gallery)
     await wrapper.get('input[aria-label="搜索组件"]').setValue('SundayButton')
-    // 说明：(普通操作只显示四种语义和实际动作)。
+    // user:“UI 请按语义整理并展示”+(普通操作只显示四种语义和实际动作)。
     expect(wrapper.findAll('[data-button-role]').map(button => button.text())).toEqual(['保存', '取消', '刷新', '删除'])
     expect(wrapper.find('.preview .btn--ghost').exists()).toBe(false)
     await wrapper.get('input[aria-label="主题材质"]').setValue(true)

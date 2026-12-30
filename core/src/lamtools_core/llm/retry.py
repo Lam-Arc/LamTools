@@ -54,7 +54,7 @@ def classify_model_error(exc: Exception) -> str:
     remains only as a fallback for untyped errors (audit 10 S2).
     """
     name = type(exc).__name__
-    if name in {"InvalidURL", "UnsupportedProtocol", "ApiKeyValidationError"}:
+    if name in {"InvalidURL", "UnsupportedProtocol", "ApiKeyValidationError", "LocalModelUnavailableError"}:
         return "fatal"
     # A key carrying non-ASCII characters makes the HTTP header unencodable, so
     # the request fails locally before any network round-trip. Retrying a

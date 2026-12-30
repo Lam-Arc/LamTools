@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CommandPalette from '../src/components/CommandPalette.vue'
 
-// 说明：(多个输入区的补全菜单独立滚动，并准确标识上下文建议)。
+// user:“确保视觉、功能和交互不退化”+(多个输入区的补全菜单独立滚动，并准确标识上下文建议)。
 describe('command palette isolation', () => {
   const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
   afterEach(() => { if (originalScroll) Object.defineProperty(Element.prototype, 'scrollIntoView', originalScroll); else delete (Element.prototype as any).scrollIntoView; vi.restoreAllMocks(); document.body.innerHTML = '' })

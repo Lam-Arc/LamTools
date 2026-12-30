@@ -29,7 +29,7 @@ vi.mock('../src/split/native', () => ({
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => undefined) }))
 vi.mock('@/helpers/openUrl', () => ({ openExternalUrl: vi.fn() }))
 
-// 说明：
+// user:“当浏览器标签没有地址（tab.resource 为空、尚未创建 webview）时，在 pane 内渲染一张首页而不是空白”+
 // (这里钉的就是这条时序：首页出现 ⇔ 这个标签没有活着的网页；所以“没有 create 调用、也没有 bounds 下发”
 //  本身就是“pane 内没有网页残留”的可断言证据)。
 
@@ -182,7 +182,7 @@ describe('中央输入栏', () => {
 })
 
 describe('可选组件', () => {
-  // 说明：(搜索框下方显示同一批应用与插件入口，点击执行宿主动作)。
+  // user:“新标签页这里下方加上那几个浏览器项”+(搜索框下方显示同一批应用与插件入口，点击执行宿主动作)。
   it('shows assigned Browser shortcuts below search and runs the shared actions', async () => {
     const apps = [
       { id: 'arrange', label: '定时任务', icon: CalendarClock, action: vi.fn() },

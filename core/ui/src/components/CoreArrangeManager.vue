@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 
 import { t } from '@/i18n/index.ts'
-// 说明：(任务设置和历史标签使用共享键盘导航)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(任务设置和历史标签使用共享键盘导航)。
 import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -18,7 +18,7 @@ import {
   RotateCw,
   Sunrise,
   Trash2,
-  type LucideIcon,
+  type LucideIcon
 } from 'lucide-vue-next'
 import type { CoreArrangeJob } from '@/durable/types.ts'
 import { createDurableApi, type CoreDurableRequest } from '@/durable/api.ts'
@@ -114,6 +114,7 @@ const formEventType = ref('')
 const formMaxRuns = ref<number | undefined>(undefined)
 const formSubmitting = ref(false)
 const formWorkRoot = ref('')
+const originalScheduleDraft = ref('')
 const availableModels = ref<Array<{ id: string; display_name: string }>>([])
 const defaultModelId = ref('')
 const availableSessions = ref<Array<{ id: string; title: string }>>([])
@@ -123,6 +124,8 @@ const loadingSessions = ref(false)
 /* ---- 运行记录 ---- */
 const occurrences = ref<Record<string, Array<{ id: string; status: string; scheduled_at: string; started_at?: string | null; completed_at?: string | null; attempt_count: number; last_error?: string }>>>({})
 const historyLoading = ref(false)
+const historyError = ref('')
+let historyGeneration = 0
 
 /* ---- UiSelect 选项 ---- */
 const scheduleTypeOptions = [
@@ -135,14 +138,31 @@ const scheduleTypeOptions = [
 const modelOptions = computed(() =>
   availableModels.value.map(m => ({ value: m.id, label: m.display_name })),
 )
-const threadOptions = computed(() => [
-  { value: '', get label() { return t("每次新建") } },
-  ...availableSessions.value.map(s => ({ value: s.id, label: s.title || s.id.slice(0, 8) })),
-])
+const threadOptions = computed(() => {
+  const newSession = { value: '', get label() { return t("每次新建") } }
+  const options = availableSessions.value.map(s => ({ value: s.id, label: s.title || s.id.slice(0, 8) }))
+  if (view.value !== 'edit' || !editingJob.value) return [newSession, ...options]
+  // arrange.update changes the strategy, not the stored thread_id/work_root.
+  // The original fixed session can be kept (or restored if it still exists),
+  // and switching to fresh sessions is supported. Other targets are not.
+  const boundId = editingJob.value.thread_id
+  const bound = options.find(option => option.value === boundId)
+  const existing = bound || (editingJob.value.session_strategy === 'fixed' && boundId
+    ? { value: boundId, label: boundId }
+    : undefined)
+  return existing ? [newSession, existing] : [newSession]
+})
+const boundSessionUnconfirmed = computed(() => view.value === 'edit'
+  && editingJob.value?.session_strategy === 'fixed'
+  && !loadingSessions.value
+  && !availableSessions.value.some(session => session.id === editingJob.value?.thread_id))
 const projectOptions = computed(() => {
   const opts = availableProjects.value.map(p => ({ value: p.work_root, label: p.name }))
   if (props.workRoot && !availableProjects.value.some(p => p.work_root === props.workRoot)) {
     opts.unshift({ value: props.workRoot, get label() { return t("当前项目") } })
+  }
+  if (view.value === 'edit' && formWorkRoot.value && !opts.some(option => option.value === formWorkRoot.value)) {
+    opts.unshift({ value: formWorkRoot.value, label: formWorkRoot.value })
   }
   return opts
 })
@@ -173,31 +193,34 @@ async function loadModels() {
   } catch (e) { console.error('loadModels:', e) }
 }
 
+let sessionLoadGeneration = 0
 async function loadSessions(workRoot: string) {
-  if (!workRoot) {
-    availableSessions.value = []
-    return
-  }
-  loadingSessions.value = true
+  const generation = ++sessionLoadGeneration
+  availableSessions.value = []
+  loadingSessions.value = Boolean(workRoot)
+  if (!workRoot) return
   try {
     const result = await props.requestRpc('project.list') as { projects?: Array<{ id: string; work_root: string }> }
     const project = (result.projects || []).find(p => p.work_root === workRoot)
+    if (generation !== sessionLoadGeneration) return
     if (project) {
       const sessions = await props.requestRpc('project.sessions.list', { project_id: project.id }) as { sessions?: Array<{ id: string; title: string }> }
-      availableSessions.value = sessions.sessions || []
-    } else {
-      availableSessions.value = []
+      if (generation === sessionLoadGeneration) availableSessions.value = sessions.sessions || []
     }
   } catch (e) { console.error('loadSessions:', e) }
-  finally { loadingSessions.value = false }
+  finally { if (generation === sessionLoadGeneration) loadingSessions.value = false }
 }
 
-// 项目切换是用户动作：换项目就放弃已选的固定会话并重拉会话列表。
-// 编辑回填不走这里，避免把已恢复的固定会话清掉。
+// Project binding is chosen during creation; it cannot be changed by arrange.update.
 function onProjectChange(value: string) {
+  if (view.value !== 'create') return
   formWorkRoot.value = value
   formSessionKey.value = ''
   loadSessions(value)
+}
+
+function onSessionChange(value: string) {
+  if (threadOptions.value.some(option => option.value === value)) formSessionKey.value = value
 }
 
 /* ---- 列表数据 ---- */
@@ -242,6 +265,7 @@ function openCreateForm(prefill?: { title: string; instruction: string; time: st
   formEverySeconds.value = 3600
   formEventType.value = ''
   formMaxRuns.value = undefined
+  originalScheduleDraft.value = ''
   formWorkRoot.value = props.workRoot || ''
   error.value = ''
   view.value = 'create'
@@ -256,6 +280,13 @@ function applyTemplate(template: ArrangeTemplate) {
 
 function parseTriggerIntoForm(job: CoreArrangeJob) {
   const trigger = job.trigger || {}
+  // Editing another job must never inherit the previous form's time values.
+  formDate.value = ''
+  formTime.value = '09:00'
+  formDay.value = 1
+  formTimezone.value = 'Asia/Shanghai'
+  formEverySeconds.value = 3600
+  formEventType.value = ''
   if (trigger.type === 'calendar') {
     if (trigger.frequency === 'daily') {
       formScheduleType.value = 'daily'
@@ -268,6 +299,22 @@ function parseTriggerIntoForm(job: CoreArrangeJob) {
     formTimezone.value = typeof trigger.timezone === 'string' ? trigger.timezone : 'Asia/Shanghai'
   } else if (trigger.type === 'once') {
     formScheduleType.value = 'once'
+    if (typeof trigger.date === 'string' && typeof trigger.time === 'string' && typeof trigger.timezone === 'string') {
+      // Preserve the original wall-clock intent, including an IANA timezone
+      // and DST adjustments made by the backend, not the viewer's local zone.
+      formDate.value = trigger.date
+      formTime.value = trigger.time.slice(0, 5)
+      formTimezone.value = trigger.timezone
+    } else {
+      // A one-time job created via the API may only have its UTC instant.
+      const timestamp = Date.parse(String(trigger.run_at || trigger.local_at || ''))
+      if (Number.isFinite(timestamp)) {
+        const utc = new Date(timestamp).toISOString()
+        formDate.value = utc.slice(0, 10)
+        formTime.value = utc.slice(11, 16)
+        formTimezone.value = 'UTC'
+      }
+    }
   } else if (trigger.type === 'interval') {
     formScheduleType.value = 'interval'
     formEverySeconds.value = typeof trigger.every_seconds === 'number' ? trigger.every_seconds : 3600
@@ -288,6 +335,7 @@ function openEditForm(job: CoreArrangeJob) {
   // 旧任务可能没绑模型：编辑时带出当前默认模型，保存即写回明确模型。
   formModelId.value = job.model_id || defaultModelId.value
   parseTriggerIntoForm(job)
+  originalScheduleDraft.value = JSON.stringify(buildTrigger())
   hasSchedule.value = true
   formWorkRoot.value = (job.work_root || props.workRoot || '')
   error.value = ''
@@ -372,16 +420,19 @@ async function submitForm() {
       filter.value = 'all'
       goList()
     } else if (editingJob.value) {
-      let updated = await durable.editArrangeJob(editingJob.value.id, {
+      const trigger = buildTrigger()
+      const scheduleDraft = JSON.stringify(trigger)
+      const title = formTitle.value.trim()
+      const updated = await durable.editArrangeJob(editingJob.value.id, {
         instruction: formInstruction.value.trim(),
-        trigger: buildTrigger(),
+        // Even an equivalent rebuilt trigger can reset an interval's next
+        // occurrence or disturb a queued event. Leave untouched schedules alone.
+        ...(scheduleDraft !== originalScheduleDraft.value ? { trigger } : {}),
+        ...(title && title !== (editingJob.value.title || '') ? { title } : {}),
         session_strategy: formSessionKey.value ? 'fixed' : 'new',
         model_id: formModelId.value || undefined,
       })
-      const title = formTitle.value.trim()
-      if (title && title !== (editingJob.value.title || '')) {
-        updated = await durable.renameArrangeJob(editingJob.value.id, title)
-      }
+      originalScheduleDraft.value = scheduleDraft
       editingJob.value = updated
       jobs.value = jobs.value.map(item => item.id === updated.id ? updated : item)
     }
@@ -412,12 +463,18 @@ async function changeStatus(job: CoreArrangeJob, action: 'pause' | 'resume' | 'c
 async function openHistoryTab() {
   formTab.value = 'history'
   if (view.value === 'edit' && editingJob.value) {
+    const jobId = editingJob.value.id
+    const generation = ++historyGeneration
     historyLoading.value = true
+    historyError.value = ''
     try {
-      const items = await durable.listArrangeOccurrences(editingJob.value.id)
-      occurrences.value = { ...occurrences.value, [editingJob.value.id]: items }
-    } catch { /* 记录加载失败不阻塞页面 */ }
-    finally { historyLoading.value = false }
+      const items = await durable.listArrangeOccurrences(jobId)
+      if (generation === historyGeneration) occurrences.value = { ...occurrences.value, [jobId]: items }
+    } catch (cause) {
+      if (generation === historyGeneration) historyError.value = cause instanceof Error ? cause.message : t("读取运行记录失败")
+    } finally {
+      if (generation === historyGeneration) historyLoading.value = false
+    }
   }
 }
 
@@ -482,9 +539,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   <div class="arrange-view" :class="{ 'arrange-view--mobile': mobile, 'arrange-view--band': bandActions }" :aria-busy="loading && view === 'list'">
     <main class="arrange-page full-area-column">
       <div class="arrange-local-header">
-        <!-- 说明：(任务首页由底栏切换，进入内页才显示返回)。 -->
+        <!-- user:“不需要的入口该删就删，M 的 UI 你全权负责做主”+(任务首页由底栏切换，进入内页才显示返回)。 -->
         <div class="arrange-mobile-head">
-          <!-- 说明：(任务标签用独立页眉，表单可点返回，列表交给标签栏关闭)。 -->
+          <!-- user:“做全，然后都做完之后公式化审一遍UI”+(任务标签用独立页眉，表单可点返回，列表交给标签栏关闭)。 -->
           <button v-if="view !== 'list' || (!mobile && bandActions)" class="arrange-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
             <ArrowLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
           </button>
@@ -546,7 +603,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
       <!-- 列表 -->
       <template v-if="view === 'list'">
-        <!-- 说明：(定时任务的模板、任务卡与提示使用共享页面样式)。 -->
+        <!-- user:“这个组内的 UI 设计与风格”+(定时任务的模板、任务卡与提示使用共享页面样式)。 -->
         <p v-if="schedulerNotice" class="arrange-notice sunday-page-status" role="status">
           <SundayStatusMark kind="notice" :size="18" />
           <span>{{ schedulerNotice }}</span>
@@ -555,9 +612,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         <p v-if="loading" class="arrange-loading" role="status"><SundayStatus kind="loading">{{ t("正在读取定时任务…") }}</SundayStatus></p>
 
         <div v-else-if="error" class="arrange-error sunday-page-status sunday-page-status--error" role="alert">
-          <SundayStatusMark kind="error" :size="18" />
-          <span>{{ error }}</span><ErrorFeedback area="Automation" :error="error" />
+          <SundayStatus kind="error">{{ error }}</SundayStatus>
           <button class="btn btn--secondary btn--sm" type="button" @click="loadJobs">{{ t("重试") }}</button>
+          <ErrorFeedback area="Automation" :error="error" />
         </div>
 
         <template v-else>
@@ -720,19 +777,20 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                     class="meta-select"
                     :model-value="formWorkRoot"
                     :options="projectOptions"
+                    :disabled="view === 'edit'"
                     direction="up"
                     :aria-label="t('项目')"
                     @update:model-value="onProjectChange"
                   />
-                  <input v-else v-model="formWorkRoot" class="meta-input" :placeholder="t('项目目录')" :aria-label="t('项目目录')" />
+                  <input v-else v-model="formWorkRoot" :readonly="view === 'edit'" class="meta-input" :placeholder="t('项目目录')" :aria-label="t('项目目录')" />
                   <UiSelect
                     class="meta-select"
                     :model-value="formSessionKey"
                     :options="threadOptions"
                     direction="up"
                     :aria-label="t('会话')"
-                    :disabled="loadingSessions"
-                    @update:model-value="formSessionKey = $event"
+                    :disabled="loadingSessions || (view === 'edit' && threadOptions.length === 1)"
+                    @update:model-value="onSessionChange"
                   />
                 </div>
                 <UiSelect
@@ -747,10 +805,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 />
               </div>
             </div>
+            <p v-if="view === 'edit'" class="binding-note">{{ boundSessionUnconfirmed ? t("原固定会话未确认，可保留绑定或改为每次新建") : t("已创建任务的项目与固定会话不可更换") }}</p>
           </div>
 
           <div v-if="error" class="form-error" role="alert">{{ error }}</div>
-          <!-- 说明：(桌面表单的主按钮放在字段末尾，填完即可提交)。 -->
+          <!-- user:“桌面端的通用 UI 也公式化过一遍”+(桌面表单的主按钮放在字段末尾，填完即可提交)。 -->
           <footer v-if="view === 'create' && !mobile" class="arrange-create-actions">
             <button
               class="primary-button"
@@ -764,6 +823,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         <div v-else class="history-panel">
           <p v-if="view === 'create'" class="tab-empty">{{ t("任务创建后，这里会显示每次运行的时间与结果。") }}</p>
           <p v-else-if="historyLoading" class="tab-empty" role="status"><SundayStatus kind="loading">{{ t("读取运行记录…") }}</SundayStatus></p>
+          <div v-else-if="historyError" class="arrange-error sunday-page-status sunday-page-status--error" role="alert">
+            <SundayStatus kind="error">{{ historyError }}</SundayStatus>
+            <button class="btn btn--secondary btn--sm" type="button" @click="openHistoryTab">{{ t("重试") }}</button>
+          </div>
           <p v-else-if="!currentOccurrences || currentOccurrences.length === 0" class="tab-empty"><SundayStatus kind="empty">{{ t("还没有运行记录。") }}</SundayStatus></p>
           <template v-else>
             <div v-for="occ in currentOccurrences" :key="occ.id" class="history-item">
@@ -779,10 +842,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   </div>
 </template>
 
-<!-- 说明：(与任务页面共用按钮配方)。 -->
+<!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(与任务页面共用按钮配方)。 -->
 <style scoped src="../styles/full-area-buttons.css"></style>
 <style scoped>
-/* 说明：(按页面实际宽度调整布局，宽窗口中的窄分屏也能独立折叠)。 */
+/* user:“专门对小屏或者说分屏状态做一下适配”+(按页面实际宽度调整布局，宽窗口中的窄分屏也能独立折叠)。 */
 
 /* ── 整版界面：内容落在与会话同一条轴线上（full-area-column） ── */
 .arrange-view {
@@ -819,6 +882,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   margin-top: 2px;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 68%, transparent);
   cursor: pointer;
@@ -893,12 +957,14 @@ button { font: inherit; }
 
 .card-foot { display: flex; align-items: center; gap: var(--space-3); margin-top: 2px; min-width: 0; }
 .status-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; flex: 0 0 auto; }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .schedule-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background);
   color: var(--text);
   font-size: 12px;
@@ -929,7 +995,7 @@ button { font: inherit; }
 .template-schedule { font-size: 12px; color: color-mix(in srgb, var(--text) 55%, transparent); }
 
 /* ---- 新建 / 编辑 ---- */
-.form-shell { display: grid; gap: var(--space-4); }
+.form-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .form-heading h2 { margin: 0 0 2px; font-size: 17px; font-weight: 700; }
 .form-heading p { margin: 0; font-size: 12.5px; color: color-mix(in srgb, var(--text) 62%, transparent); }
 
@@ -939,12 +1005,14 @@ button { font: inherit; }
   justify-self: start;
   padding: 2px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 .form-tabs button {
   padding: 4px var(--space-3);
   border: 0;
   border-radius: calc(var(--radius-sm) - 2px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 65%, transparent);
   font-size: 12.5px;
@@ -965,6 +1033,7 @@ button { font: inherit; }
   padding: 7px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -982,6 +1051,7 @@ button { font: inherit; }
   padding: 10px var(--space-3);
   border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 65%, transparent);
   font-size: 13px;
@@ -998,11 +1068,12 @@ button { font: inherit; }
   padding: 6px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
 }
 .schedule-row input[type='date'], .schedule-row input[type='time'], .schedule-row input[type='number'] { width: 120px; padding: 5px var(--space-2); font-size: 12.5px; }
-.schedule-row input[type='text'], .schedule-row input:not([type]) { flex: 1 1 140px; padding: 5px var(--space-2); font-size: 12.5px; }
+.schedule-row input[type='text'], .schedule-row input:not([type]) { min-width: 0; flex: 1 1 140px; padding: 5px var(--space-2); font-size: 12.5px; }
 .schedule-join { font-size: 12.5px; color: color-mix(in srgb, var(--theme-composer-text) 55%, transparent); flex: 0 0 auto; }
 .schedule-select { flex: 0 0 auto; }
 .schedule-row input.schedule-timezone { flex: 0 0 auto; width: 120px; }
@@ -1015,6 +1086,7 @@ button { font: inherit; }
   margin-left: auto;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-composer-text) 55%, transparent);
   cursor: pointer;
@@ -1031,6 +1103,7 @@ button { font: inherit; }
   flex-direction: column;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
 }
@@ -1063,9 +1136,11 @@ button { font: inherit; }
   min-height: 28px;
   border: 0;
   background: transparent;
+  color: var(--theme-composer-text);
   font-size: 12.5px;
 }
 .meta-input { flex: 1 1 120px; border: 0; background: transparent; font-size: 12.5px; }
+.binding-note { margin: var(--space-1) 0 0; font-size: 12.5px; color: color-mix(in srgb, var(--text) 65%, transparent); }
 
 /* 历史 */
 .history-panel { display: grid; }
@@ -1091,7 +1166,7 @@ button:disabled { cursor: default; opacity: .5; }
   .arrange-view--band .arrange-mobile-head {
     display: none;
   }
-  /* 说明：(桌面任务页把标题、主要操作和状态筛选放在不同的视觉位置)。 */
+  /* user:“公式化审一遍UI”+(桌面任务页把标题、主要操作和状态筛选放在不同的视觉位置)。 */
   .arrange-view:not(.arrange-view--band, .arrange-view--mobile) .arrange-local-header {
     display: flex;
     align-items: center;

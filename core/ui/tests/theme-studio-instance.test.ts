@@ -15,7 +15,7 @@ import {
 import { STUDIO_PREVIEW_STYLE_ID } from '../src/themeStudio/runtime.ts'
 
 /**
- * 说明：“模板之上允许单个实例覆盖”+
+ * user:“写好清单，逐项打勾”“模板之上允许单个实例覆盖”+
  * (模板改一处影响全部；实例只改这一条消息或这一个会话。
  *  实例规则排在模板之后靠书写顺序取胜，校验不许指向没登记的模板，
  *  编辑器点中某一条时只能写这一条，不许悄悄改到模板上。)
@@ -128,7 +128,7 @@ describe('实例级覆盖的工作台行为', () => {
 
     node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     await flushPromises()
-    // 说明：默认模板作用域。
+    // user:“我编辑了一个会话行，所有的会话行都会被应用成一样的东西”+默认模板作用域。
     expect(wrapper.get('[data-studio-scope]').getComponent(UiSelect).props('modelValue')).toBe('base')
     await wrapper.get('[data-studio-field="color"]').setValue('#123456')
     await flushPromises()

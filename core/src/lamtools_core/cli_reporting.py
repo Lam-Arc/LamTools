@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-# 说明：(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
+# user:“审查后端大文件并拆分”+(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
 
 
 def _build_summary(

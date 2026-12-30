@@ -1,4 +1,4 @@
-"""说明：(显式声明的原始上传沿用原插件认证和操作归属)。"""
+"""user:“继续”+(显式声明的原始上传沿用原插件认证和操作归属)。"""
 import asyncio
 import re
 
@@ -69,7 +69,7 @@ class VerifiedUpload:
                 try:
                     while not pull.done():
                         await asyncio.wait((pull,), timeout=0.2)
-                        # 说明：(空闲请求也检查原令牌和操作声明，撤回后停止读取)。
+                        # user:“继续”+(空闲请求也检查原令牌和操作声明，撤回后停止读取)。
                         await self._check()
                     try:
                         chunk = pull.result()
@@ -104,7 +104,7 @@ class VerifiedUpload:
                     await self._source.aclose()
                 finally:
                     self._buffer = b""
-            # 说明：(并发关闭共用同一回收任务，容量等待实际接收清理后释放)。
+            # user:“继续”+(并发关闭共用同一回收任务，容量等待实际接收清理后释放)。
             self._close_task = asyncio.create_task(close_owned(), name="plugin-upload-source-close")
         async def join_close():
             await asyncio.shield(self._close_task)
@@ -133,7 +133,7 @@ async def dispatch_upload(host_provider, catalog_provider, plugin, name, request
         return remote_response(404, {"error": "Upload method is not declared"})
     entry = next(item for item in manifest.raw["http"]["uploads"] if item["name"] == name)
     kind = entry.get("resource")
-    # 说明：(读取上传体前阻止无资源准入的别名)。
+    # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(读取上传体前阻止无资源准入的别名)。
     operation = next(route.operation for route in read_http_routes(manifest) if route.method == "POST" and route.path == path)
     if resource_guarded_operation(manifest, operation, admitted=("uploads", kind) if kind is not None else None):
         return remote_response(403, {"error": "route operation requires resource admission"})
@@ -148,7 +148,7 @@ async def dispatch_upload(host_provider, catalog_provider, plugin, name, request
         resource_id = values[0]
         try:
             resource_check = resource_admission(host, plugin, kind, resource_id)
-            # 说明：(授权先于读取上传内容，复用同一原资源权威)。
+            # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(授权先于读取上传内容，复用同一原资源权威)。
             await resource_check()
         except Exception:
             return remote_response(403, {"error": "Upload resource unavailable"})
@@ -169,7 +169,7 @@ async def dispatch_upload(host_provider, catalog_provider, plugin, name, request
         return remote_response(409, {"error": "Upload binding changed"})
     def valid():
         try:
-            # 说明：(在途上传也要确认应用仍使用同一宿主和操作目录)。
+            # user:“继续”+(在途上传也要确认应用仍使用同一宿主和操作目录)。
             return host_provider() is host and catalog_provider() is catalog and native_valid()
         except Exception:
             return False
@@ -187,7 +187,7 @@ async def dispatch_upload(host_provider, catalog_provider, plugin, name, request
         except (ValueError, TypeError, CapabilityError, UnicodeError, RecursionError):
             return 409, {"error": "Upload binding changed"}
     try:
-        # 说明：(仍经原插件路由、所有权和审批门禁分发，不接受任意操作名)。
+        # user:“继续”+(仍经原插件路由、所有权和审批门禁分发，不接受任意操作名)。
         upload_body = {"stream": stream, "size": size}
         if resource_check is not None:
             upload_body["resource_id"] = resource_id
@@ -197,7 +197,7 @@ async def dispatch_upload(host_provider, catalog_provider, plugin, name, request
             resource_checked=("uploads", kind) if resource_check is not None else None))
         consumed = False
         try:
-            # 说明：(处理器空闲未读取时仍检查撤回，等待其真实清理)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(处理器空闲未读取时仍检查撤回，等待其真实清理)。
             while not dispatch.done():
                 await asyncio.wait((dispatch,), timeout=0.2)
                 if not valid() and not dispatch.done():
@@ -224,7 +224,7 @@ async def dispatch_upload(host_provider, catalog_provider, plugin, name, request
         source = payload.get("payload")
         rejected_stream = callable(getattr(source, "__anext__", None)) and callable(getattr(source, "aclose", None))
         if rejected_stream:
-            # 说明：(任何提前拒绝之前都回收未声明的响应流)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(任何提前拒绝之前都回收未声明的响应流)。
             await finish_on_cancel(source.aclose(), name="plugin-upload-rejected-stream-close")
         if not valid():
             return remote_response(409, {"error": "Upload binding changed", "may_have_changed": True})

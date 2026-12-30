@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import CaptureEditor from '../src/pet/ui/CaptureEditor.vue'
 
-// 说明：(图片生成期间不能重复发送)。
+// user:“确保视觉、功能和交互不退化”+(图片生成期间不能重复发送)。
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 it('blocks duplicate sends while the image is being encoded', async () => {
   const context = { putImageData: vi.fn(), drawImage: vi.fn(), save: vi.fn(), translate: vi.fn(), restore: vi.fn() }

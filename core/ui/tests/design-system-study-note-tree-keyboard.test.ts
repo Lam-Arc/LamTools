@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import StudyNoteTree from '../src/study/StudyNoteTree.vue'
 
-// 说明：(笔记树支持方向键展开、浏览和回到父目录)。
+// user:“确保视觉、功能和交互不退化”+(笔记树支持方向键展开、浏览和回到父目录)。
 it('navigates and selects notes by keyboard', async () => {
   const onSelect = vi.fn()
   const tree = [{ id: 'folder', title: '课程', path: '课程', kind: 'folder', children: [{ id: 'note', title: '笔记', path: '课程/笔记.md', kind: 'note' }] }, { id: 'other', title: '其他', path: '其他.md', kind: 'note' }]

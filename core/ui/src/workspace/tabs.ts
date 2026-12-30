@@ -1,4 +1,4 @@
-// 说明：(标签集合只回答“谁在哪块区域、谁是活动标签”；
+// user:“内容标签区…同一 Area 排序、跨 Area 移动”+(标签集合只回答“谁在哪块区域、谁是活动标签”；
 // 空区收拢在这里显式处理，不依赖几何，也不销毁内容注册表里的 SurfaceRef)。
 
 import {
@@ -43,7 +43,7 @@ function detach(model: WorkspaceModel, surfaceId: SurfaceId): void {
   if (model.floatFocus === surfaceId) model.floatFocus = null
 }
 
-/** 说明：(加标签先摘掉别处的同一份，保证一个 Surface 只有一处落点)。 */
+/** user:“拖到标签栏 = 挪进去”+(加标签先摘掉别处的同一份，保证一个 Surface 只有一处落点)。 */
 export function addTab(model: WorkspaceModel, areaId: AreaId, surface: SurfaceRef, index?: number): WorkspaceModel {
   const clone = cloneModel(model)
   register(clone, surface)
@@ -56,7 +56,7 @@ export function addTab(model: WorkspaceModel, areaId: AreaId, surface: SurfaceRe
   return normalizeWorkspace(clone)
 }
 
-/** 说明：(最后一块区域保留空位——工作区永远有主区)。 */
+/** user:“关标签 = 空区自动收拢”+(最后一块区域保留空位——工作区永远有主区)。 */
 export function closeTab(model: WorkspaceModel, areaId: AreaId, surfaceId: SurfaceId): WorkspaceModel {
   const clone = cloneModel(model)
   const area = areasOf(clone).find(item => item.id === areaId)
@@ -72,7 +72,7 @@ export function closeTab(model: WorkspaceModel, areaId: AreaId, surfaceId: Surfa
   return normalizeWorkspace(clone)
 }
 
-/** 说明：(源区空了就收拢；移动本身不复制内容，只换位置)。 */
+/** user:“跨 Area 移动标签”+(源区空了就收拢；移动本身不复制内容，只换位置)。 */
 export function moveTab(
   model: WorkspaceModel,
   from: { areaId: AreaId; index: number },

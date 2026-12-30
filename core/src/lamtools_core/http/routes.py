@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from lamtools_core.export import ConversationExportService
 from lamtools_core.export.serializers import full_to_zip, handoff_to_json, transcript_to_jsonl, transcript_to_markdown, transcript_to_text
@@ -38,6 +38,7 @@ from ..app.plan_library import (
     write_project_text_file,
     list_plan_folders,
     move_plan,
+    plan_mutation_lease,
     rename_plan,
     scan_plan_library,
     set_plan_favorite,
@@ -67,6 +68,11 @@ from ..usage import (
 from ..app.runtime_permissions import merge_session_runtime_preferences
 
 logger = logging.getLogger(__name__)
+
+
+def _serialize_export_response(serializer: Callable[[Any], str], exported: Any, media_type: str) -> Response:
+    # Response also encodes the produced text as UTF-8; keep both steps off-loop.
+    return Response(serializer(exported), media_type=media_type)
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +122,7 @@ class MessageCreateRequest(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-# 说明：(写入助手展示
+# user:“入参：{ items: [{ kind, role:'assistant', parts:[...] }] }”+(写入助手展示
 # 内容的请求体；client_item_id 是幂等键，turn_id 只在调用方明确要挂到既有回合时给。
 class SessionItemsCreateRequest(BaseModel):
     items: list[dict[str, Any]] = Field(default_factory=list)
@@ -184,7 +190,7 @@ def create_core_router(
     project_store: CoreProjectStore | Callable[[], CoreProjectStore] | None = None,
     publish_event: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
     export_service: ConversationExportService | Callable[[], ConversationExportService] | None = None,
-    # 说明：(写入必须走真实 turn 的投影+广播路径，那条
+    # user:“新增 item 写入端点（推荐）”+(写入必须走真实 turn 的投影+广播路径，那条
     # 路径只有宿主进程拿得到，所以由宿主注入；没注入时端点明确报 503，绝不假装
     # 写入成功。)
     write_items: Callable[[str, SessionItemsCreateRequest], Awaitable[dict[str, Any]]] | None = None,
@@ -227,16 +233,20 @@ def create_core_router(
 
     router = APIRouter()
 
-    # 说明：(界面要能看到 Agent 正在操作电脑，
+    # user:“查一下 computer use 功能怎么做”+(界面要能看到 Agent 正在操作电脑，
     # 并且能随时暂停或结束，所以状态和控制各开一个只读入口)。
     @router.get("/computer-use/status")
     async def computer_use_status() -> dict[str, Any]:
         from lamtools_core.computer_use import session as computer_session
 
         active = computer_session.current()
-        # 说明：
+        # user:“结束并非结束回合，而是返回一个用户结束了你的computer use”+
         # (结束或失败的任务不再算 active：覆盖层和胶囊要立刻收掉。)
         snapshot = active.status() if active else None
+        if snapshot is not None and active is not None:
+            # Only the UI needs this trusted presentation hint; model tool results stay unchanged.
+            snapshot["presentation"] = active.presentation
+            snapshot["window_scoped"] = active.window_scoped_presentation()
         return {"active": snapshot is not None and snapshot["state"] in computer_session.ACTIVE_STATES,
                 "session": snapshot}
 
@@ -269,8 +279,182 @@ def create_core_router(
         snapshot = active.status()
         return {"active": snapshot["state"] in computer_session.ACTIVE_STATES, "session": snapshot}
 
-    # 说明：(覆盖层页面读标注状态，
+    # user:“AI 直接在屏幕上标记、绘制、互动：箭头、框选、高亮、涂鸦、文字…
+    # 用户能直接点击、圈选、批注，与 Agent 实时互动”+(覆盖层页面读标注状态，
     # 用户圈选提交走 control；能投递到会话就直接起一轮，投不进去就留在队列里)。
+    @router.get("/overlay/presets/realtime-captions")
+    async def desktop_realtime_captions(request: Request) -> StreamingResponse:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+
+        async def events():
+            async for event in TEXT_PRESETS.realtime_caption_updates():
+                if event is None:
+                    yield ": heartbeat\n\n"
+                else:
+                    yield "data: " + json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @router.get("/overlay/presets")
+    async def desktop_text_state(request: Request, response: Response) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+        response.headers["Cache-Control"] = "no-store"
+        result = TEXT_PRESETS.snapshot()
+        realtime = getattr(request.app.state, "local_realtime", None)
+        session = getattr(realtime, "session", None)
+        if session is not None and not session.error and "firstFrameReceivedAt" in session.telemetry:
+            # The badge follows an actual shared frame, not an optimistic UI
+            # toggle/startup, and tells the native overlay which screen to use.
+            monitor = dict(zip(("x", "y", "width", "height"), session.monitor)) if session.monitor else None
+            result["realtime_sharing"] = {"monitor": monitor}
+            if getattr(session, "subtitle_divider_ready", False):
+                from lamtools_core.config.realtime_preferences import realtime_subtitle_backdrop
+
+                result["realtime_sharing"].update(
+                    subtitle_divider=True, subtitle_session=session.id,
+                    subtitle_backdrop=realtime_subtitle_backdrop(),
+                    tool_busy=bool(getattr(getattr(getattr(session, "main_agent", None), "tools", None),
+                                           "active_calls", 0)),
+                )
+        return result
+
+    # user:“TTS x Interact 对于字幕，TTS，TTS 完成后，字幕再关闭 time=max（音频，长度补偿时间）”
+    # +(跨 WebView 的播放回执写入原字幕状态；不让模型猜时长或操作透明窗口)
+    @router.post("/overlay/presets/subtitle-playback")
+    async def desktop_subtitle_playback(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(status_code=415, detail="JSON playback event required")
+        try:
+            if payload.get("action") == "show" and payload.keys() == {"action", "playbackId", "text"}:
+                if not isinstance(payload["playbackId"], str):
+                    raise ValueError("需要本机播放的关联编号。")
+                return {"accepted": True, **TEXT_PRESETS.subtitle(payload["text"], playback_id=payload["playbackId"])}
+            if payload.get("action") == "ended" and payload.keys() == {"action", "playbackId", "reason", "at"}:
+                return {"accepted": TEXT_PRESETS.subtitle_playback_ended(
+                    payload["playbackId"], payload["reason"], payload["at"]
+                )}
+            action = payload.get("action")
+            required = {"action", "client", "generation", "playbackId", "at"}
+            if (action in ("cue", "completed", "detached") and
+                    payload.keys() == (required | {"text"} if action == "cue" else required)):
+                return {"accepted": TEXT_PRESETS.realtime_playback_event(
+                    payload["client"], payload["generation"], payload["playbackId"],
+                    action, payload["at"], text=payload.get("text"),
+                )}
+            raise ValueError("无法识别字幕播放事件。")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async def overlay_event_payload(request: Request) -> dict:
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(status_code=415, detail="JSON desktop audio event required")
+        body = await request.body()
+        if len(body) > 8_192:
+            raise HTTPException(status_code=413, detail="Desktop audio event too large")
+        try:
+            payload = await request.json()
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid desktop audio event") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Desktop audio event must be an object")
+        return payload
+
+    @router.post("/overlay/presets/subtitle-listening")
+    async def desktop_subtitle_listening(request: Request) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        payload = await overlay_event_payload(request)
+        try:
+            source = payload.pop("source", None)
+            if source is not None and (source != "realtime" or payload.get("kind") != "start"):
+                raise ValueError("Invalid desktop listening source")
+            realtime = getattr(request.app.state, "local_realtime", None)
+            session = getattr(realtime, "session", None)
+            allow_unbound = source == "realtime" and session is not None and not session.error
+            return TEXT_PRESETS.subtitle_listening(payload, allow_unbound=allow_unbound)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/overlay/presets/realtime-intro")
+    async def desktop_realtime_intro(request: Request) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        payload = await overlay_event_payload(request)
+        kind = payload.get("kind")
+        expected = {"kind", "session"} if kind == "cancel" else {"kind", "session", "locale"}
+        if payload.keys() != expected:
+            raise HTTPException(status_code=400, detail="Invalid realtime entrance event")
+        realtime = getattr(request.app.state, "local_realtime", None)
+        active = getattr(realtime, "session", None)
+        # Desktop confirms the first PCM frame; Core independently requires the
+        # first accepted screen sample in the same run. No model prewarm is required.
+        if kind == "ready" and (active is None or active.id != payload["session"]
+                                or active.error or not active.telemetry.get("firstFrameReceivedAt")):
+            return {"accepted": False}
+        try:
+            accepted = TEXT_PRESETS.realtime_intro(kind, payload["session"], payload.get("locale"))
+            # user:“让中间那个线常显可以吗？”+(就绪后分隔线跟随当前实时会话，
+            # 不跟着开场超时、听写或播报队列走。原有开场和音频不变。)
+            if active is not None and active.id == payload["session"]:
+                if kind == "ready" and accepted:
+                    active.subtitle_divider_ready = True
+                elif kind == "cancel":
+                    accepted = accepted or getattr(active, "subtitle_divider_ready", False)
+                    active.subtitle_divider_ready = False
+            return {"accepted": accepted}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/overlay/presets/subtitle-voice")
+    async def desktop_subtitle_voice(request: Request) -> dict[str, Any]:
+        from lamtools_core.overlay.text_presets import TEXT_PRESETS
+
+        payload = await overlay_event_payload(request)
+        if payload.keys() != {"client", "enabled"}:
+            raise HTTPException(status_code=400, detail="Invalid desktop subtitle voice event")
+        try:
+            return TEXT_PRESETS.subtitle_voice(payload["client"], payload["enabled"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # user:“直接合成就行，不需要等待标注显示动画结束”+(只接收桌面端当前画布的透明 PNG，不接收路径或脚本)
+    @router.post("/overlay/presets/layer/{canvas_id}")
+    async def desktop_canvas_layer(canvas_id: str, request: Request) -> dict[str, bool]:
+        from lamtools_core.overlay.text_presets import MAX_LAYER_BYTES, TEXT_PRESETS
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop text is local only")
+        if not re.fullmatch(r"[0-9a-f]{32}", canvas_id) or request.headers.get("content-type") != "image/png":
+            raise HTTPException(status_code=400, detail="Invalid canvas layer")
+        raw = bytearray()
+        async for part in request.stream():
+            if len(raw) + len(part) > MAX_LAYER_BYTES:
+                raise HTTPException(status_code=413, detail="Canvas layer too large")
+            raw.extend(part)
+        return {"accepted": TEXT_PRESETS.note_layer(canvas_id, bytes(raw))}
+
+    @router.get("/overlay/interactive")
+    async def desktop_interactive_state(request: Request, response: Response) -> dict[str, Any]:
+        from lamtools_core.overlay.interactive import snapshot
+
+        if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(status_code=403, detail="Desktop play is local only")
+        response.headers["Cache-Control"] = "no-store"
+        return {"interactive": snapshot()}
+
     @router.get("/overlay/state")
     async def overlay_state() -> dict[str, Any]:
         from lamtools_core.overlay import store as overlay_store
@@ -314,7 +498,7 @@ def create_core_router(
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             return {"ok": True, "removed": removed, **active.snapshot()}
         if action == "capture":
-            # 说明：(外部程序让交互层进框选态；
+            # user:“对外开放API，可外部调用批注功能”+(外部程序让交互层进框选态；
             # 页面取走请求后 snapshot 里的 capture_requested 会变回 false)。
             active.request_capture()
             return {"ok": True, **active.snapshot()}
@@ -323,7 +507,7 @@ def create_core_router(
             return {"ok": True, **active.snapshot()}
         raise HTTPException(status_code=400, detail=f"不支持的 action: {action}")
 
-    # 说明：
+    # user:“让 Agent Loop 能直接调用：打开/切换标签、快照、点击、输入、等待、截图”+
     # (Agent 的 browser 工具在 Core 进程里，网页在桌面宿主的子 webview 里；
     # 主窗口轮询取走待执行请求、用 Tauri 命令执行，再把结构化结果写回来)。
     @router.get("/browser/agent/pending")
@@ -373,11 +557,11 @@ def create_core_router(
             if mode == "transcript":
                 exported = await service.transcript(session_id)
                 if output_format == "markdown":
-                    return Response(transcript_to_markdown(exported), media_type="text/markdown")
+                    return await asyncio.to_thread(_serialize_export_response, transcript_to_markdown, exported, "text/markdown")
                 if output_format == "txt":
-                    return Response(transcript_to_text(exported), media_type="text/plain")
+                    return await asyncio.to_thread(_serialize_export_response, transcript_to_text, exported, "text/plain")
                 if output_format == "jsonl":
-                    return Response(transcript_to_jsonl(exported), media_type="application/x-ndjson")
+                    return await asyncio.to_thread(_serialize_export_response, transcript_to_jsonl, exported, "application/x-ndjson")
             elif mode == "full" and output_format == "zip":
                 stage = "load_full_archive"
                 exported = await service.full(session_id, operation_id=export_id)
@@ -405,7 +589,7 @@ def create_core_router(
                 )
                 return response
             if mode == "handoff":
-                return Response(handoff_to_json(exported), media_type="application/json")
+                return await asyncio.to_thread(_serialize_export_response, handoff_to_json, exported, "application/json")
             raise HTTPException(status_code=422, detail="Unsupported export mode or format")
         except LookupError as exc:
             if export_id is not None:
@@ -443,10 +627,22 @@ def create_core_router(
 
     @router.get("/sessions")
     async def list_sessions() -> list[dict[str, Any]]:
-        return [s.to_dict() for s in await _store_call(_session_store.list)]
+        sessions = await _store_call(_session_store.list)
+        rows = [session.to_dict() for session in sessions]
+        get_completion_ids = getattr(_session_store, "list_completion_ids", None)
+        if callable(get_completion_ids):
+            completed = [session.id for session in sessions if session.status in ("completed", "done")]
+            completions = await _store_call(get_completion_ids, completed)
+            for row in rows:
+                if completion_id := completions.get(row["id"]):
+                    row["completion_id"] = completion_id
+        return rows
 
     @router.post("/sessions", status_code=201)
     async def create_session(body: SessionCreateRequest) -> dict[str, Any]:
+        from lamtools_core.app.session_architecture import is_protagonist_session
+        if is_protagonist_session(body.id or ""):
+            raise HTTPException(status_code=409, detail="Sunday protagonist is created by Core")
         if _has_project_metadata(body.metadata):
             raise HTTPException(status_code=422, detail="Use the project session endpoint for project-owned sessions")
         record = build_session_record(
@@ -474,8 +670,17 @@ def create_core_router(
         existing = await _store_call(_session_store.get, session_id)
         if existing is None:
             raise HTTPException(status_code=404, detail="Session not found")
-        metadata = _validated_session_metadata(existing.metadata, body.metadata)
+        from lamtools_core.app.session_architecture import PROTAGONIST_TITLE, is_protagonist_session
+        if is_protagonist_session(session_id) and body.title is not None and body.title != PROTAGONIST_TITLE:
+            raise HTTPException(status_code=409, detail="Sunday protagonist has a fixed title")
         patch_method = getattr(_session_store, "patch", None)
+        # CoreDbSessionStore merges metadata inside its transaction. Passing
+        # the earlier full snapshot would replay unrelated settings from before
+        # another client could update them. Only legacy replace-style stores
+        # need the complete merged record here.
+        metadata = _validated_session_metadata(
+            existing.metadata, body.metadata, merge=patch_method is None,
+        )
         if patch_method is not None:
             record = await _store_call(
                 patch_method,
@@ -510,13 +715,38 @@ def create_core_router(
 
     @router.delete("/sessions/{session_id}", status_code=204)
     async def delete_session(session_id: str) -> Response:
-        record = await _store_call(_session_store.get, session_id)
+        from lamtools_core.app.session_architecture import is_protagonist_session
+        if is_protagonist_session(session_id):
+            raise HTTPException(status_code=409, detail="Sunday protagonist cannot be deleted")
+        from ..app.persistence_host import RevisionConflictError
+        from lamtools_core.runtime.desktop_lease import owned_desktop, stop_desktop
+        read_revision = getattr(_session_store, "get_readonly_revision", None)
+        if read_revision is not None:
+            current = await _store_call(read_revision, session_id)
+            if current is None:
+                raise HTTPException(status_code=404, detail="Session not found")
+            record, revision = current
+            delete_options = {"expected_revision": revision}
+        else:
+            record = await _store_call(_session_store.get, session_id)
+            delete_options = {}
         if record is None:
             raise HTTPException(status_code=404, detail="Session not found")
         if str(record.status).lower() in {"running", "waiting", "interrupting"}:
             raise HTTPException(status_code=409, detail="Stop the active session before deleting it")
-        if not await _store_call(_session_store.delete, session_id):
+        # Use the revision observed by the same status check: another client
+        # can start or edit this session before the delete transaction runs.
+        old_desktop = owned_desktop(session_id)
+        try:
+            deleted = await _store_call(_session_store.delete, session_id, **delete_options)
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail="Session changed; refresh before deleting") from exc
+        if not deleted:
             raise HTTPException(status_code=404, detail="Session not found")
+        await stop_desktop(old_desktop, "会话已删除")
+        runtime = getattr(_session_store, "_persistent_program_runtime", None)
+        if runtime is not None:
+            runtime.reset(session_id)
         return Response(status_code=204)
 
     @router.get("/sessions/{session_id}/messages")
@@ -528,7 +758,8 @@ def create_core_router(
         session_id: str,
         body: MessageCreateRequest,
     ) -> dict[str, Any]:
-        # 说明：(这里只写
+        # user:“把「写得进、看不见」这个陷阱堵上：若最终保留 POST /messages，
+        # 它要么改成写 items，要么返回明确提示（不要 201 静默成功）”+(这里只写
         # 对话记录表 messages，界面气泡永远读不到它。助手内容一律指到 items 端点，
         # 用户记录继续可写但回执里写明「界面不显示」。)
         if str(body.role).strip().lower() == "assistant":
@@ -560,7 +791,7 @@ def create_core_router(
         )
         return payload
 
-    # 说明：(写助手展示内容：core.items +
+    # user:“POST /api/core/sessions/{id}/items”+(写助手展示内容：core.items +
     # item_order 由真实 turn 的投影路径落库，live 通道广播同一套 runItem 事件，
     # 界面立即出气泡；不触发模型运行、不建 user turn、不写 messages 表。)
     @router.post("/sessions/{session_id}/items", status_code=201)
@@ -723,7 +954,7 @@ def create_core_router(
 
     @router.delete("/projects/{project_id}", status_code=204)
     async def delete_project(project_id: str, expected_revision: int | None = None) -> Response:
-        # 说明： pass the same revision to the existing store transaction.
+        # user:“审查这些工作树，合并进主线” + pass the same revision to the existing store transaction.
         if expected_revision is not None and expected_revision < 1:
             raise HTTPException(status_code=422, detail="Invalid project revision")
         try:
@@ -790,13 +1021,16 @@ def create_core_router(
         project = await store.get(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        root = Path(project.work_root)
+        return await asyncio.to_thread(_list_stage_files, store, project.work_root, path)
+
+    def _list_stage_files(store, work_root: str, path: str) -> dict[str, Any]:
+        root = Path(work_root)
         target = (root / path).resolve() if path else root
         try:
             target.relative_to(root)
         except ValueError:
             raise HTTPException(status_code=403, detail="Path escapes project root")
-        # 说明：(打开兜底项目文件列表时即恢复根目录。)
+        # user:“最好修复一下这个 bug”+(打开兜底项目文件列表时即恢复根目录。)
         try:
             store.restore_fallback_workspace(root)
         except OSError as exc:
@@ -824,7 +1058,7 @@ def create_core_router(
     async def project_file_exists(project_id: str, path: str) -> dict[str, bool]:
         """Existence check for the turn-outcome registry.
 
-        说明：(汇报文本里提到的二进制文件也要能进本轮产出，
+        user:“成果登记处登记胶囊”+(汇报文本里提到的二进制文件也要能进本轮产出，
         不能再用“能按 UTF-8 读出正文”当作存在性判断)。
         """
         if not path:
@@ -833,7 +1067,10 @@ def create_core_router(
         project = await store.get(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        root = Path(project.work_root).resolve()
+        return await asyncio.to_thread(_stage_file_exists, project.work_root, path)
+
+    def _stage_file_exists(work_root: str, path: str) -> dict[str, bool]:
+        root = Path(work_root).resolve()
         target = (root / path).resolve()
         try:
             target.relative_to(root)
@@ -875,7 +1112,10 @@ def create_core_router(
         project = await store.get(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        root = Path(project.work_root)
+        return await asyncio.to_thread(_read_stage_file_raw, project.work_root, path)
+
+    def _read_stage_file_raw(work_root: str, path: str):
+        root = Path(work_root)
         target = (root / path).resolve()
         try:
             target.relative_to(root)
@@ -920,11 +1160,12 @@ def create_core_router(
         project = await store.get(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        return {
+        # Reading every plan and walking nested folders can wait on slow disks.
+        return await asyncio.to_thread(lambda: {
             "dir": PLAN_LIBRARY_DIRNAME,
             "entries": scan_plan_library(project.work_root),
             "folders": list_plan_folders(project.work_root),
-        }
+        })
 
     @router.post("/projects/{project_id}/plan-library/files")
     async def create_plan_library_file(project_id: str, body: dict) -> dict[str, Any]:
@@ -984,7 +1225,7 @@ def create_core_router(
         try:
             entry = rename_plan(project.work_root, str(body.get("path") or ""), str(body.get("name") or ""))
         except PlanLibraryConflict as cause:
-            raise project_text_error(cause) from None
+            raise HTTPException(status_code=409, detail=str(cause)) from cause
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"entry": entry}
@@ -998,7 +1239,7 @@ def create_core_router(
         try:
             entry = move_plan(project.work_root, str(body.get("path") or ""), folder=str(body.get("folder") or ""))
         except PlanLibraryConflict as cause:
-            raise project_text_error(cause) from None
+            raise HTTPException(status_code=409, detail=str(cause)) from cause
         except PlanLibraryError as cause:
             raise HTTPException(status_code=400, detail=str(cause)) from cause
         return {"entry": entry}
@@ -1079,7 +1320,12 @@ def create_core_router(
         if not target.is_file():
             raise HTTPException(status_code=404, detail="File not found")
         try:
-            target.unlink()
+            with plan_mutation_lease(project.work_root):
+                target.unlink()
+        except PlanLibraryConflict as cause:
+            raise HTTPException(status_code=409, detail=str(cause)) from cause
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="File not found")
         except PermissionError:
             raise HTTPException(status_code=403, detail="Permission denied")
         return {"deleted": path}
@@ -1115,14 +1361,16 @@ def create_core_router(
         return entries
 
     @router.get("/browse-directory")
-    async def browse_directory(path: str = "") -> dict[str, Any]:
+    def browse_directory(path: str = "") -> dict[str, Any]:
+        # FastAPI runs synchronous endpoints in its worker pool. Keep drive
+        # discovery, path checks and directory enumeration off the Core loop.
         if not path:
             return _browse_root()
         from ..library.identity import normalize_path
 
-        # 说明：(目录选择器里输入的盘符也应定位实际磁盘根目录)。
+        # user:“修，如有类似问题都修”+(目录选择器里输入的盘符也应定位实际磁盘根目录)。
         try:
-            target = Path(await asyncio.to_thread(normalize_path, path))
+            target = Path(normalize_path(path))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not target.exists():
@@ -1571,20 +1819,20 @@ def _has_project_metadata(metadata: dict[str, Any]) -> bool:
     return "work_root" in metadata
 
 
-def _validated_session_metadata(existing: dict[str, Any], requested: dict[str, Any] | None) -> dict[str, Any] | None:
+def _validated_session_metadata(
+    existing: dict[str, Any], requested: dict[str, Any] | None, *, merge: bool = True,
+) -> dict[str, Any] | None:
     if requested is None:
         return None
+    metadata = dict(requested)
     work_root = existing.get("work_root")
     if not isinstance(work_root, str) or not work_root:
-        if _has_project_metadata(requested):
+        if _has_project_metadata(metadata):
             raise HTTPException(status_code=422, detail="Use the project session endpoint for project-owned sessions")
-        try:
-            return merge_session_runtime_preferences(existing, requested)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    metadata = dict(requested)
-    metadata["work_root"] = str(work_root)
+    elif "work_root" in metadata:
+        metadata["work_root"] = str(work_root)
     try:
-        return merge_session_runtime_preferences(existing, metadata)
+        validated = merge_session_runtime_preferences(existing, metadata)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return validated if merge else metadata

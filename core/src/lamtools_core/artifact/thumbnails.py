@@ -1,6 +1,7 @@
 """成果缩略图：把原图/原视频压成一枚几十 KB 的封面。
 
-说明：(资料库整面墙原来把每一份原图、每一段原视频都整份搬进渲染进程做封面，
+user:“桌面端出字卡卡的…手机端早就出现了回复桌面端还在一个字一个字出现”
++(资料库整面墙原来把每一份原图、每一段原视频都整份搬进渲染进程做封面，
 600 MB 媒体从机械盘读出来，直接拖住整条事件通道；改成服务端出小图后，
 界面只取几十 KB，原始媒体不再跨进程搬动)。
 """
@@ -30,6 +31,7 @@ _IMAGE_MAX_BYTES = 64 * 1024 * 1024
 _cache: "OrderedDict[str, tuple[str, bytes]]" = OrderedDict()
 _cache_bytes = 0
 _cache_lock = Lock()
+_inflight: dict[tuple[asyncio.AbstractEventLoop, str], asyncio.Task[tuple[str, bytes] | None]] = {}
 
 
 def _cache_key(source: Path, mtime_ns: int, size: int, edge: int) -> str:
@@ -147,11 +149,28 @@ async def build_thumbnail(
     cached = _cache_get(key)
     if cached is not None:
         return cached
-    rendered = await asyncio.to_thread(_render, source, mime_type, edge)
-    if rendered is None:
-        return None
-    _cache_put(key, rendered)
-    return rendered
+    # Several views can request the same uncached thumbnail concurrently.
+    # Share the decode, but let an individual HTTP request cancel independently.
+    flight_key = (asyncio.get_running_loop(), key)
+    task = _inflight.get(flight_key)
+    if task is None:
+        async def render_and_cache() -> tuple[str, bytes] | None:
+            rendered = await asyncio.to_thread(_render, source, mime_type, edge)
+            if rendered is not None:
+                _cache_put(key, rendered)
+            return rendered
+
+        task = asyncio.create_task(render_and_cache())
+        _inflight[flight_key] = task
+
+        def release(done: asyncio.Task) -> None:
+            if _inflight.get(flight_key) is done:
+                _inflight.pop(flight_key, None)
+            if not done.cancelled():
+                done.exception()
+
+        task.add_done_callback(release)
+    return await asyncio.shield(task)
 
 
 def clear_thumbnail_cache() -> None:

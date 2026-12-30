@@ -289,3 +289,120 @@ async def test_workflow_signal_cli_is_manifest_mounted(tmp_path: Path, monkeypat
             },
         )
     ]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", ["deny", "required", "allowed"])
+async def test_approval_resume_preserves_command_authority(tmp_path: Path, policy: str) -> None:
+    from lamtools_core.plugins.bundled.workflow.backend.runtime import WorkflowExecutionContext
+    workflow = _wait_workflow(kind="approval")
+    workflow.nodes[1].kind = "script"
+    workflow.nodes[1].config = {"script": "answer = 'ran'"}
+    checked = []
+    async def permission_service(operation, payload):
+        checked.append(operation)
+        return policy == "allowed"
+    def make_runner():
+        return WorkflowRunner(
+            snapshot_store=WorkflowSnapshotStore(root=tmp_path),
+            event_store=WorkflowRunEventStore(root=tmp_path),
+            permission_service=permission_service if policy in {"deny", "allowed"} else None,
+        )
+    context = WorkflowExecutionContext(
+        cwd=str(tmp_path),
+        permissions={"run_command": False} if policy == "deny" else {},
+        event_metadata={"permission_policy_required": True},
+    )
+    paused = await make_runner().run(workflow, thread_id="policy-thread", run_id="policy-run", execution_context=context)
+    assert paused.status == "paused"
+    result = await make_runner().signal(thread_id="policy-thread", run_id="policy-run", resume_token=paused.wait_descriptor["resume_token"], event_type="approval", decision="approve")
+    if policy == "allowed":
+        assert result.status == "completed" and result.output == "ran"
+        assert checked == ["run_command"]
+    else:
+        assert result.status == "failed"
+        assert result.node_states["after"].status == "error"
+        assert "permission" in result.node_states["after"].error or "blocked" in result.node_states["after"].error
+        assert not checked
+
+@pytest.mark.asyncio
+async def test_signal_never_replays_a_settled_skipped_node(tmp_path: Path) -> None:
+    calls = 0
+
+    class AgentRunner:
+        async def run(self, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                # The optional operation failed after its attempt began.
+                raise RuntimeError("optional operation failed")
+            return SimpleNamespace(message='{"answer":"continued"}')
+
+    workflow = _wait_workflow()
+    workflow.nodes.insert(0, WorkflowNode(
+        id="optional",
+        kind="agent",
+        config={"instruction": "optional operation", "on_error": {"strategy": "skip"}},
+        ports=[WorkflowPort(name="answer", direction="out")],
+    ))
+    agent = AgentRunner()
+    runner_kwargs = {
+        "sub_agent_runner": agent,
+        "snapshot_store": WorkflowSnapshotStore(root=tmp_path),
+        "event_store": WorkflowRunEventStore(root=tmp_path),
+    }
+    runner = WorkflowRunner(**runner_kwargs)
+    paused = await runner.run(workflow, thread_id="thread-skip", run_id="run-skip")
+    assert paused.status == "paused"
+    assert paused.node_states["optional"].status == "skipped"
+    assert paused.steps_remaining == sum(state.status not in {"done", "skipped", "error"} for state in paused.node_states.values())
+    assert calls == 1
+    original_skip = paused.node_states["optional"].to_dict()
+
+    # Resume through a new runner, as after a restart, using the real signal API.
+    restarted = WorkflowRunner(**runner_kwargs)
+    result = await restarted.signal(
+        thread_id="thread-skip", run_id="run-skip",
+        resume_token=paused.wait_descriptor["resume_token"],
+        event_type="review.completed", payload={"id": 1},
+    )
+    assert result.status == "completed"
+    assert result.node_states["optional"].to_dict() == original_skip
+    assert result.node_states["after"].status == "done"
+    assert calls == 2
+
+@pytest.mark.asyncio
+async def test_signal_respects_explicit_start_node_boundary(tmp_path: Path) -> None:
+    calls = 0
+
+    class AgentRunner:
+        async def run(self, **kwargs):
+            nonlocal calls
+            calls += 1
+            return SimpleNamespace(message='{"answer":"continued"}')
+
+    workflow = _wait_workflow()
+    workflow.nodes.insert(0, WorkflowNode(
+        id="prefix",
+        kind="agent",
+        config={"instruction": "must not execute when starting at wait"},
+        ports=[WorkflowPort(name="answer", direction="out")],
+    ))
+    runner_kwargs = {
+        "sub_agent_runner": AgentRunner(),
+        "snapshot_store": WorkflowSnapshotStore(root=tmp_path),
+        "event_store": WorkflowRunEventStore(root=tmp_path),
+    }
+    paused = await WorkflowRunner(**runner_kwargs).run(
+        workflow, start_node="wait", thread_id="thread-boundary", run_id="run-boundary",
+    )
+    assert paused.status == "paused"
+    assert paused.node_states["prefix"].status == "skipped"
+    assert calls == 0
+    result = await WorkflowRunner(**runner_kwargs).signal(
+        thread_id="thread-boundary", run_id="run-boundary",
+        resume_token=paused.wait_descriptor["resume_token"],
+        event_type="review.completed", payload={"id": 1},
+    )
+    assert result.status == "completed"
+    assert result.node_states["prefix"].status == "skipped"
+    assert calls == 1

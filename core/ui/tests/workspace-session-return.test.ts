@@ -6,7 +6,7 @@ import { createLamToolsRuntime } from '@/app/runtime'
 import { createWorkspace, serializeWorkspace } from '@/workspace'
 import type { LamToolsTransport, TransportRequest } from '@/transport'
 
-// 说明：(Agent 侧栏点选会话后主区回到对话，已有文件标签仍可打开)。
+// user:“中间消失了”+(Agent 侧栏点选会话后主区回到对话，已有文件标签仍可打开)。
 it('returns to the selected chat from a restored file tab in the Agent layout', async () => {
   const key = 'lamtools.core.ui:split-workspace'
   const saved = createWorkspace([{ id: 'files-7', kind: 'file', title: 'Files', fileView: 'files' }], 'files-7')

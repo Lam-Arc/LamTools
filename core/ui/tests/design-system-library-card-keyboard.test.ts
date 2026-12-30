@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import MemoryView from '../src/components/MemoryView.vue'
 import PlanLibraryView from '../src/components/PlanLibraryView.vue'
 
-// 说明：(菜单按钮的回车不应打开卡片，卡片自身仍可打开)。
+// user:“确保视觉、功能和交互不退化”+(菜单按钮的回车不应打开卡片，卡片自身仍可打开)。
 describe('library card keyboard interaction', () => {
   it('keeps memory menu activation separate from opening files and folders', async () => {
     const request = vi.fn(async (method: string) => {

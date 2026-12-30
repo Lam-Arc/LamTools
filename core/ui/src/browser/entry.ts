@@ -1,4 +1,4 @@
-// 说明：
+// user:“入口藏得深…会话里的链接可直接打开内置浏览器”+
 // (入口本身散在竖栏、右键菜单、命令面板与链接点击四处，但「能不能开、开到哪」只有这里一份实现：
 //  宿主启动时注册一个 opener，其余调用方只问 entry 能否用、失败原因是什么)。
 import { classifyLink, type LinkDecision } from './linkRouting'
@@ -20,9 +20,9 @@ export type BrowserEntryOpener = (target: { url: string; title?: string; reuse?:
 let opener: BrowserEntryOpener | null = null
 
 /**
- * 说明：
+ * user:“入口都要能在「浏览器不可用」时给出明确原因”+
  * (注册者退出时要注销，避免入口还亮着但已经没人能开)。
- * 说明：
+ * user:“清掉死导出 browserEntryOwner——零引用”+
  * (它只把注册者名字存起来给谁读？没有任何调用方。注册这件事只需要「有一个 opener」，
  *  所以 owner 参数和那份状态一起删掉，少一处没人读的历史字段)。
  */
@@ -52,7 +52,7 @@ export function browserEntryAvailability(): BrowserEntryAvailability {
 }
 
 /**
- * 说明：
+ * user:“右键菜单加「在内置浏览器中打开」（与现有「在系统浏览器打开」并存）”+
  * (分类规则与纯函数一致：非 http(s) 不开内置，直接返回理由而不是静默失败)。
  */
 export function openInBrowser(raw: string, title = ''): BrowserEntryResult {
@@ -80,7 +80,7 @@ export function openBrowserPane(): BrowserEntryResult {
 }
 
 /**
- * 说明：
+ * user:“命令面板：在当前页打开链接”+
  * (从一段文本里挑出第一个 http(s) 地址：命令面板不弹输入框，用户把链接复制到剪贴板后
  *  这条命令就能落在「当前这块浏览器屏」上，而不是又开一个标签)。
  */

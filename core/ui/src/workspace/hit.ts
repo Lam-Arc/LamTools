@@ -1,4 +1,4 @@
-// 说明：
+// user:“角柄 > 交叉点 > 边缘热区 > 标签栏 > 内容区；拖标签时改为标签栏优先”+
 // (命中只吃 compute 出来的几何，不碰 DOM：这样“拖到角上到底是分屏还是调比例”只有一个答案)。
 
 import type { WorkspaceGeometry } from './compute'
@@ -103,7 +103,7 @@ function findTabbar(geometry: WorkspaceGeometry, model: WorkspaceModel, point: P
 }
 
 /**
- * 说明：
+ * user:“拖拽的判定，应该只有中间区域是拖拽判定，偏靠角的那一块应该留给创建分屏的判定”+
  * (priority='tabbar-first' 给“拖标签”用：落在别人的标签栏上是要“挪进去”，不是再开一块屏)。
  */
 export function hitWorkspace(
@@ -152,7 +152,7 @@ export function hitWorkspace(
   return { kind: 'none' }
 }
 
-// 说明：(只把指针值就近归位，不改变比率模型；关掉就完全跟手)。
+// user:“吸附 25/50/75（Alt 关闭）”+(只把指针值就近归位，不改变比率模型；关掉就完全跟手)。
 export function snapRatio(ratio: number, opts: { stops?: number[]; tolerance?: number; snap?: boolean } = {}): number {
   const value = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : .5
   if (opts.snap === false) return value

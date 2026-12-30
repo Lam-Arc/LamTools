@@ -2,10 +2,10 @@
 import UiSelect from '@/components/UiSelect.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { ArrowDownToLine, ArrowUpFromLine, ArrowLeft, ClipboardPaste, Copy, Ellipsis, FileText, Folder, FolderOpen, ListChecks, PencilLine, RotateCcw, RotateCw, Save, Search, Share2, SlidersHorizontal, Star, Tag, Trash2, X } from 'lucide-vue-next'
+import { ArrowDownToLine, ArrowUpFromLine, ArrowLeft, ClipboardPaste, Copy, Ellipsis, FileText, Folder, FolderOpen, ListChecks, PencilLine, RotateCcw, RotateCw, Save, Search, Share2, SlidersHorizontal, Star, Tag, Trash2, X  } from 'lucide-vue-next'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import DocumentEditor from '@/components/DocumentEditor.vue'
-import type { FileOwner, FileProject, ProjectFileEntry, ProjectFileRef, ProjectRename, ProjectText, fileLibraryClient } from './client'
+import { projectCopyReceipts, type FileOwner, type FileProject, type ProjectActionResult, type ProjectFileEntry, type ProjectFileRef, type ProjectRename, type ProjectText, type fileLibraryClient } from './client'
 import type { ProjectVisit } from './recently-viewed'
 
 type FileClient = ReturnType<typeof fileLibraryClient>
@@ -184,7 +184,7 @@ const actionName = ref<'tag' | 'delete' | 'rename' | ''>('')
 const renameName = ref('')
 const renameError = ref('')
 const tag = ref('')
-const clipboard = shallowRef<{ owner: FileOwner; projectId: string; paths: string[] }>()
+const clipboard = shallowRef<{ owner: FileOwner; projectId: string; paths: string[]; retryDirectory?: string; unconfirmed?: string[] }>()
 const shareIds = new Map<string, string>()
 let press: ReturnType<typeof setTimeout> | undefined
 let startX = 0, startY = 0
@@ -203,6 +203,8 @@ const visible = computed(() => entries.value.filter(item =>
 ))
 const clipboardHere = computed(() => clipboard.value && clipboard.value.projectId === projectId.value
   && JSON.stringify(clipboard.value.owner) === JSON.stringify(owner.value))
+const canPaste = computed(() => clipboardHere.value && Boolean(clipboard.value?.paths.length)
+  && (clipboard.value?.retryDirectory === undefined || clipboard.value.retryDirectory === directory.value))
 
 const renameSelection = computed<ProjectFileRef | undefined>(() => !props.pickMode && selecting.value && selected.value.length === 1 && projectId.value
   ? { owner: owner.value, projectId: projectId.value, path: selected.value[0] } : undefined)
@@ -299,10 +301,43 @@ function activate(entry: ProjectFileEntry) {
   void openFile(entry)
 }
 
-async function applyAction(action: 'favorite' | 'tag' | 'delete' | 'copy') {
+async function pasteSelection() {
+  const snapshot = clipboard.value
+  if (!snapshot || busy.value || !canPaste.value) return
+  const target = directory.value
+  const run = generation
+  const root = projects.value.find(project => project.id === snapshot.projectId)?.work_root
+  busy.value = true
+  error.value = ''
+  message.value = ''
+  let result: ProjectActionResult | undefined, failure = ''
+  try {
+    try {
+      result = await props.client.action(snapshot.owner, snapshot.projectId, { action: 'copy', paths: snapshot.paths, directory: target })
+    } catch (cause) { failure = reason(cause) }
+    if (clipboard.value !== snapshot) return
+    // Refresh once: an existing partial target is not safe to copy again.
+    // If the view changed meanwhile, still retire confirmed receipts on the
+    // original clipboard, but don't use the new device's listing as evidence.
+    const shouldRefresh = clipboardHere.value && directory.value === target && generation === run
+    const refreshed = shouldRefresh && await list(target)
+    if (clipboard.value !== snapshot) return
+    const here = clipboardHere.value && directory.value === target
+    const { confirmed, retry, uncertain } = projectCopyReceipts(snapshot.paths, root, target, result, refreshed && here ? entries.value : undefined)
+    const unconfirmed = [...(snapshot.unconfirmed || []), ...uncertain]
+    clipboard.value = retry.length || unconfirmed.length ? { ...snapshot, paths: retry, retryDirectory: target, unconfirmed } : undefined
+    if (!here) return
+    const status = `已复制 ${confirmed.length} 项` + (retry.length ? `，${retry.length} 项未复制，可继续粘贴` : '')
+      + (uncertain.length ? `，${uncertain.length} 项未确认` : '')
+    if (failure || !refreshed) error.value = [status, failure, !refreshed ? error.value : ''].filter(Boolean).join('；')
+    else message.value = status
+  } finally { if (generation === run) busy.value = false }
+}
+
+async function applyAction(action: 'favorite' | 'tag' | 'delete') {
   if (busy.value || !projectId.value) return
-  const snapshot = action === 'copy' ? clipboard.value : { owner: owner.value, projectId: projectId.value, paths: [...selected.value] }
-  if (!snapshot?.paths.length || (action === 'copy' && !clipboardHere.value)) return
+  const snapshot = { owner: owner.value, projectId: projectId.value, paths: [...selected.value] }
+  if (!snapshot.paths.length) return
   if (action === 'delete' && actionName.value !== 'delete') return
   busy.value = true
   error.value = ''
@@ -310,13 +345,12 @@ async function applyAction(action: 'favorite' | 'tag' | 'delete' | 'copy') {
   try {
     const result = await props.client.action(snapshot.owner, snapshot.projectId, {
       action, paths: snapshot.paths, tag: tag.value,
-      directory: action === 'copy' ? directory.value : undefined, confirm: action === 'delete',
+      confirm: action === 'delete',
     })
     actionName.value = ''
     const status = '完成 ' + result.ok + ' 项' + (result.failed ? '，失败 ' + result.failed + ' 项' : '')
     if (result.ok) {
       leaveSelection()
-      if (action === 'copy' && !result.failed) clipboard.value = undefined
       await list(directory.value)
     }
     message.value = status
@@ -441,6 +475,8 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
     <main class="file-library-project__list">
       <p v-if="error" role="alert"><SundayStatus kind="error">{{ error }}</SundayStatus></p>
       <p v-else-if="message" role="status"><SundayStatus kind="notice">{{ message }}</SundayStatus></p>
+      <p v-if="clipboardHere && clipboard?.unconfirmed?.length" role="alert"><SundayStatus kind="error">复制结果未确认：{{ clipboard.unconfirmed.join('、') }}。请先核对目标目录「{{ clipboard.retryDirectory || '项目根目录' }}」，确认未复制后再选中相应文件。</SundayStatus></p>
+      <p v-if="clipboardHere && clipboard?.paths.length && clipboard.retryDirectory !== undefined && clipboard.retryDirectory !== directory" role="status">还有 {{ clipboard.paths.length }} 项未复制，请返回目标目录继续粘贴。</p>
       <p v-if="busy" role="status"><SundayStatus kind="loading">正在处理…</SundayStatus></p>
       <div v-if="current" class="file-library-project__editor">
         <DocumentEditor id-prefix="file-library-editor" :title="current.ref.path" v-model="draft" />
@@ -529,7 +565,7 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
       <div v-else class="file-library-project__search sunday-action-group">
         <Search :size="21" aria-hidden="true" />
         <input v-model="textFilter" type="search" placeholder="搜索当前文件夹" aria-label="搜索当前文件夹" />
-        <button v-if="clipboardHere" class="file-library-project__control" type="button" :disabled="busy" @click="applyAction('copy')">
+        <button v-if="canPaste" class="file-library-project__control" type="button" :disabled="busy" @click="pasteSelection">
           <ClipboardPaste :size="20" aria-hidden="true" />
           <span>粘贴</span>
         </button>
@@ -551,4 +587,167 @@ defineExpose({ hasUnsavedChanges: () => dirty.value, isBusy: () => busy.value &&
   </section>
 </template>
 
-<style scoped src="./mobile-file-list.css"></style>
+<style scoped>
+.file-library-project {
+  --file-library-row-height: 55px;
+  --file-library-type-icon-size: 24px;
+  --file-library-check-size: 19px;
+  /* Use the mobile Question choice palette (CoreQuestionGroup.vue). */
+  --file-library-choice-text: var(--theme-main-text, currentColor);
+  --file-library-choice-hairline: color-mix(in srgb, var(--file-library-choice-text) 10%, transparent);
+  position: relative; display: flex; flex: 1 1 auto; flex-direction: column;
+  gap: var(--space-2, 8px); min-height: 0; min-width: 0;
+  padding: var(--space-2, 8px) clamp(14px, 3.6vw, 26px) 0;
+}
+.file-library-project__bar {
+  position: relative; z-index: 3; flex: 0 0 auto; display: grid; align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: clamp(5px, 2vw, 12px); padding: var(--space-2, 8px) 0;
+}
+.file-library-project__folder-name {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  text-align: center; font-size: clamp(15px, 3.8vw, 18px); font-weight: 600; line-height: 1.3;
+}
+.file-library-project__bar button, .file-library-project__popup button,
+.file-library-project__dock button, .file-library-project__row {
+  cursor: pointer; color: inherit; font: inherit;
+}
+.file-library-project__back, .file-library-project__capsule, .file-library-project__search,
+.file-library-project__actions, .file-library-project__popup {
+  background: var(--theme-main-background, var(--panel)); border: 1px solid var(--theme-main-border, var(--line));
+}
+.file-library-project__popup { box-shadow: 0 4px 14px rgb(0 0 0 / .09); }
+.file-library-project__control {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; min-width: 44px; padding: 5px 4px;
+}
+.file-library-project__control > span {
+  font-size: 11px; font-weight: 500; line-height: 1.15; white-space: nowrap;
+  color: color-mix(in srgb, currentColor 75%, transparent);
+}
+.file-library-project__back { border-radius: 50%; width: 56px; height: 56px; flex: none; }
+.file-library-project__capsule {
+  display: flex; align-items: stretch; min-height: 56px; border-radius: 28px; padding-inline: 4px;
+}
+.file-library-project__capsule > button { min-width: clamp(44px, 13vw, 56px); }
+.file-library-project__capsule > button, .file-library-project__actions > button,
+.file-library-project__popup button, .file-library-project__search button {
+  background: transparent; border: 0; border-radius: 18px;
+}
+.file-library-project__capsule > button[aria-pressed="true"] { position: relative; isolation: isolate; }
+.file-library-project__capsule > button[aria-pressed="true"]::before {
+  content: ""; position: absolute; z-index: -1; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  width: 44px; height: 44px; border-radius: 50%; pointer-events: none;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.file-library-project__row[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--file-library-choice-text) 5.5%, transparent);
+  color: var(--file-library-choice-text);
+  border-radius: calc(var(--file-library-row-height) / 2);
+}
+.file-library-project__row[aria-pressed="true"]::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  border: 1px solid var(--file-library-choice-hairline); pointer-events: none;
+}
+.file-library-project__row[aria-pressed="true"].file-library-project__row--joins-before::before { border-block-start-color: transparent; }
+.file-library-project__row[aria-pressed="true"].file-library-project__row--joins-after::before { border-block-end-color: transparent; }
+.file-library-project__row[aria-pressed="true"].file-library-project__row--joins-before {
+  border-start-start-radius: 0; border-start-end-radius: 0;
+}
+.file-library-project__row[aria-pressed="true"].file-library-project__row--joins-after {
+  border-end-start-radius: 0; border-end-end-radius: 0;
+}
+.file-library-project__popup button:not(.file-library-project__control),
+.file-library-project__suggestions button { min-height: 44px; padding: 0 11px; }
+.file-library-project__popup {
+  position: absolute; z-index: 4; inset-inline-end: clamp(14px, 3.6vw, 26px); top: 78px;
+  max-width: calc(100% - 24px); border-radius: 14px; padding: 4px;
+}
+.file-library-project__location {
+  display: grid; gap: var(--space-2, 8px); width: min(235px, 70vw); padding: var(--space-3, 12px); --ui-select-layer: var(--z-toast, 800);
+}
+.file-library-project__location label { display: grid; gap: var(--space-1, 4px); min-width: 0; }
+.file-library-project__location :deep(.ui-select-trigger) { width: 100%; min-height: 42px; font: inherit; }
+.file-library-project__location > button { justify-self: end; }
+.file-library-project__list { min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; }
+.file-library-project__choose, .file-library-project__editor-actions > button { min-height: 54px; padding-inline: 12px; }
+.file-library-project__editor-actions { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+.file-library-project ul { margin: 0; padding: 0; list-style: none; }
+.file-library-project__row {
+  position: relative; width: 100%; display: grid;
+  grid-template-columns: var(--file-library-type-icon-size) minmax(0, 1fr); align-items: center;
+  gap: 10px; background: transparent; border: 0; min-height: var(--file-library-row-height);
+  padding-block: 7px; padding-inline-start: calc((var(--file-library-row-height) - var(--file-library-type-icon-size)) / 2);
+  text-align: start; font-size: 18px; line-height: 1.3; touch-action: pan-y;
+}
+/* Anchor the icon to the left end-cap; account for the two Lucide outlines' ink weight. */
+.file-library-project__type-icon { translate: -.13px -.05px; }
+.file-library-project__type-icon--folder { translate: .47px -.16px; }
+.file-library-project__entry-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-library-project__list li:not(:last-child) > .file-library-project__row::after {
+  content: ""; position: absolute; inset-inline: 24px; bottom: 0; height: 1px;
+  background: var(--theme-main-border, var(--line)); pointer-events: none;
+}
+.file-library-project__list li:not(:last-child) > .file-library-project__row:is(
+  .file-library-project__row--before-selected,
+  [aria-pressed="true"]:not(.file-library-project__row--joins-after)
+)::after { content: none; }
+.file-library-project__list li:not(:last-child) > .file-library-project__row--joins-after::after {
+  background: var(--file-library-choice-hairline);
+}
+.file-library-project__row--selectable {
+  grid-template-columns: var(--file-library-type-icon-size) minmax(0, 1fr) calc((var(--file-library-row-height) + var(--file-library-check-size)) / 2);
+}
+.file-library-project__mark {
+  position: absolute; inset-block-start: 50%;
+  /* Use the end-cap's radius to place this circle on the same centre. */
+  inset-inline-end: calc((var(--file-library-row-height) - var(--file-library-check-size)) / 2);
+  transform: translateY(-50%);
+  display: grid; place-items: center; box-sizing: border-box;
+  inline-size: var(--file-library-check-size); block-size: var(--file-library-check-size);
+  border: 1.5px solid var(--file-library-choice-hairline); border-radius: 50%;
+}
+.file-library-project__row[aria-pressed="true"] .file-library-project__mark {
+  border-color: var(--theme-control-solid, var(--file-library-choice-text));
+  background: var(--theme-control-solid, var(--file-library-choice-text));
+}
+.file-library-project__mark > i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--theme-control-text, var(--theme-main-background, #181817));
+}
+.file-library-project__editor { min-height: 250px; }
+.file-library-project__dock { position: relative; z-index: 2; flex: 0 0 auto; padding: var(--space-2, 8px) 0; }
+.file-library-project__search {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  border-radius: 28px; padding: 0 16px; min-height: 56px;
+}
+.file-library-project__search > svg { flex: 0 0 auto; }
+.file-library-project__search > input { background: transparent; border: 0; padding-block: 10px; flex: 1; min-width: 0; color: inherit; font: inherit; }
+.file-library-project__search > input::placeholder { color: color-mix(in srgb, currentColor 66%, transparent); }
+.file-library-project__search > .file-library-project__control { align-self: stretch; }
+.file-library-project__suggestions {
+  position: absolute; bottom: 100%; inset-inline: 0; border: 1px solid var(--theme-main-border, var(--line));
+  border-radius: 14px; background: var(--theme-main-background, var(--panel));
+}
+.file-library-project__suggestions button { width: 100%; text-align: start; overflow-wrap: anywhere; }
+.file-library-project__actions {
+  display: grid; grid-template-columns: minmax(28px, auto) repeat(5, minmax(0, 1fr));
+  align-items: stretch; gap: 2px; padding: 3px 8px; border-radius: 30px; min-height: 62px;
+}
+.file-library-project__actions--rename { grid-template-columns: minmax(28px, auto) repeat(6, minmax(0, 1fr)); }
+.file-library-project__actions > button { min-width: 0; min-height: 54px; }
+@media (max-width: 375px) {
+  .file-library-project__actions--rename { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .file-library-project__actions--rename > .file-library-project__count {
+    position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); overflow: hidden;
+  }
+}
+.file-library-project__count {
+  align-self: center; padding-inline: 5px; font-size: 11px; white-space: nowrap;
+  color: color-mix(in srgb, currentColor 75%, transparent);
+}
+.file-library-project button.file-library-project__danger { color: #ff626e; color: var(--theme-danger, #ff626e); }
+.file-library-project__danger > span { color: currentColor; }
+.file-library-project button:disabled { opacity: .48; cursor: default; }
+.file-library-project__actions--transfer { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+</style>

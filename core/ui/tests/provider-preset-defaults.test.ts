@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { inferKnownModel, providerPresetModelPayload, PROVIDER_PRESETS } from '@/data/provider-presets'
 
-// 说明：(所有预设和保存载荷校验半额输出与启用状态。)
+// user:“输出不要填最大输出，配置为最大输出的一半…仅启用常用模型”+(所有预设和保存载荷校验半额输出与启用状态。)
 it('ships half-output budgets and an enabled default in each nonempty preset', () => {
   for (const provider of PROVIDER_PRESETS) {
     const enabled = provider.models.filter(model => model.enabled !== false)
@@ -27,7 +27,7 @@ it('ships half-output budgets and an enabled default in each nonempty preset', (
   })
 })
 
-// 说明：(主流系列各用实际的版本 ID 核对上下文、输出、多模态和推理。)
+// user:“5.3 flash，呃 Gemini 的 3.8 和 4，Kimi 的那些”+(主流系列各用实际的版本 ID 核对上下文、输出、多模态和推理。)
 it.each([
   ['z-ai/glm-5.3-flash', '', 1_048_576, 65_536],
   ['models/gemini-3.8-flash', 'https://generativelanguage.googleapis.com/v1beta/openai/', 1_048_576, 32_768],
@@ -43,7 +43,7 @@ it.each([
   })
 })
 
-// 说明：(用模型 ID 匹配常见网关包装，并保留有区别的版本。)
+// user:“最好别看命名，去看 iD”+(用模型 ID 匹配常见网关包装，并保留有区别的版本。)
 it('recognizes canonical model IDs and gateway wrappers without matching display names', () => {
   for (const id of ['DeepSeek4.1flash', 'DeepSeek-V4.1 flash', 'deepseek-ai/DeepSeek-V4.1-Flash', 'gateway/deepseek-v4.1-flash:free']) {
     expect(inferKnownModel(id)).toMatchObject({ contextWindow: 1_000_000, maxOutputTokens: 192_000, extra: { capability: 'multimodal' } })

@@ -2,7 +2,8 @@
 /**
  * 桌宠头顶的交互气泡：单卡 + 胶囊。
  *
- * 说明：
+ * user:"多请求时，依旧只显示一张卡，右上角显示几杠几，左上角显示来源：
+ * 项目-会话-子代理，几杠几左右加上箭头可切换"+
  * "小，小，小，小，能多小就多小，折叠为小圆，只显示待选择数量"+
  * "这个东西不要用玻璃样式，用纯黑和纯白"+
  * (卡片象牙白底黑字、折叠球黄底黑字、无模糊；展开态一张卡只显示当前一条请求：来源面包屑 +
@@ -17,7 +18,7 @@ const drafts = ref<Record<string, string>>({})
 
 const scale = computed(() => Math.max(0.1, props.runtime.overlay.width / Math.max(1, window.innerWidth)))
 const allBubbles = computed(() => props.runtime.bubbles.value.filter(bubble => !bubble.dismissed))
-// 说明：(审批/提问在主界面聚焦时让位给主界面；
+// user:"主窗口聚焦时不显示气泡"+(审批/提问在主界面聚焦时让位给主界面；
 //  回合结束这类被动通知是例外，否则任务跑完的时候用户在主界面里永远看不到提示。)
 const visible = computed(() => props.runtime.mainFocused.value
   ? allBubbles.value.filter(bubble => bubble.kind === 'notification')
@@ -35,7 +36,8 @@ const activeIndex = computed(() => {
 const active = computed<BubbleState | null>(() => visible.value[activeIndex.value] ?? null)
 const pendingCount = computed(() => visible.value.length)
 
-// 说明：
+// user:"这个5秒自动折叠，应该是我的鼠标离开了它再折叠。如果我的鼠标只要挪上去了，
+// 就重新计时啊！"+
 // (倒计时只在鼠标不在卡片上、也没有输入焦点时走：进入卡片/聚焦立刻清零，
 //  离开/失焦才重新开始 5 秒。鼠标悬停时永远不折叠。)
 const hovering = ref(false)
@@ -77,7 +79,7 @@ onBeforeUnmount(() => {
 watch(active, value => {
   if (!value || value.id === ui.activeId) return
   ui.activeId = value.id
-  // 说明：(任务完成按
+  // user:“当一个会话结束后，桌宠上面并没有触发通知”+(任务完成按
   //  config.bubbles.done 呈现：弹出直接展开卡片，标记先折叠成胶囊等用户点。)
   if (value.kind === 'notification') ui.expanded = value.expanded
 }, { immediate: true })
@@ -146,7 +148,7 @@ onBeforeUnmount(() => {
 })
 
 const position = computed(() => {
-  // 说明：(读取每帧计数，角色移动/被拖走时位置重算。)
+  // user:"气泡跟随桌宠走"+(读取每帧计数，角色移动/被拖走时位置重算。)
   void props.runtime.frameTick.value
   const bubble = active.value
   const world = props.runtime.world.value
@@ -162,7 +164,7 @@ const position = computed(() => {
   const petCssHeight = state ? state.rect.height / scaleValue : 0
   const width = Math.min(size.value.width, window.innerWidth - 16)
   const height = size.value.height
-  // 说明：
+  // user:"默认显示位置在桌宠左上方而不是正上方"+
   // (卡片右下角贴着宠物中线左侧 8px；左边放不下时翻到右上方。)
   const gap = 8
   const preferredLeft = anchorCssX - width - gap
@@ -252,13 +254,14 @@ const position = computed(() => {
   pointer-events: none;
 }
 
-/* 说明：(纯黑纯白、无模糊；卡片宽度 280，字号与内边距全部收紧。) */
+/* user:"能多小就多小"+(纯黑纯白、无模糊；卡片宽度 280，字号与内边距全部收紧。) */
 .pet-bubble {
   position: absolute;
   pointer-events: auto;
   box-sizing: border-box;
   padding: 6px 8px 8px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(0, 0, 0, 0.14);
   background: #f6f1e7;
   color: #111;
@@ -300,6 +303,7 @@ const position = computed(() => {
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: rgba(0, 0, 0, 0.68);
   font-size: 13px;
@@ -383,6 +387,7 @@ const position = computed(() => {
   padding: 2px 6px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: #111;
   font: inherit;
@@ -416,6 +421,7 @@ const position = computed(() => {
   padding: 5px 8px;
   border: 1px solid rgba(0, 0, 0, 0.18);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: #111;
   font: inherit;
@@ -432,6 +438,7 @@ const position = computed(() => {
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #111;
   color: #f6f1e7;
   font: inherit;
@@ -451,7 +458,7 @@ const position = computed(() => {
   line-height: 1.35;
 }
 
-/* 说明：(只显示待处理数量的小圆点。) */
+/* user:"折叠不要胶囊了，一个小圆即可"+(只显示待处理数量的小圆点。) */
 .pet-bubble-badge {
   position: absolute;
   pointer-events: auto;
@@ -464,6 +471,7 @@ const position = computed(() => {
   padding: 0;
   border: 1px solid rgba(0, 0, 0, 0.16);
   border-radius: 50%;
+  corner-shape: round;
   background: #f6f1e7;
   color: #000;
   font: inherit;

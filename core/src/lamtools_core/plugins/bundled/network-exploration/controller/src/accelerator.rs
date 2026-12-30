@@ -1,4 +1,4 @@
-// 说明：(照 FastGithub/Watt Toolkit：本地 HTTP CONNECT 代理，命中常用域名时用 DoH 选 IP 直连，TLS 原样透传)。
+// user:“本机加速层 你学习一下呗…它该抄就抄”+(照 FastGithub/Watt Toolkit：本地 HTTP CONNECT 代理，命中常用域名时用 DoH 选 IP 直连，TLS 原样透传)。
 use crate::state::Reply;
 use serde_json::{json, Value};
 use std::{
@@ -18,10 +18,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const DOH_TIMEOUT: Duration = Duration::from_secs(3);
 const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_CANDIDATES: usize = 8;
-// 说明：(只按连接结果做确定性分流：直连失败后记住域名，后续优先走线路)。
+// user:“加速和代理要不要改成智能进行，先想清楚加速和翻墙的原理”+(只按连接结果做确定性分流：直连失败后记住域名，后续优先走线路)。
 const PROXY_PREFERENCE_TTL: Duration = Duration::from_secs(30 * 60);
 const MAX_PROXY_PREFERENCES: usize = 512;
-// 说明：(实测国内网络会拦 Cloudflare/Google DoH，补上阿里与 DNSPod，多个 DoH 并发取答案)。
+// user:“那你试了吗？能连上吗？比如 mod n 网”+(实测国内网络会拦 Cloudflare/Google DoH，补上阿里与 DNSPod，多个 DoH 并发取答案)。
 const DOH_ENDPOINTS: &[&str] = &[
     "https://223.5.5.5/resolve",
     "https://doh.pub/dns-query",
@@ -59,7 +59,7 @@ impl Accelerator {
             "note": "常用域名用 DoH 选 IP 直连；直连失败后回退线路并记住该域名。"
         })
     }
-    // 说明：(运行中更新兜底线路，保留宿主与系统正在使用的监听端口)。
+    // user:“修”+(运行中更新兜底线路，保留宿主与系统正在使用的监听端口)。
     pub fn set_fallback(&mut self, port: Option<u16>) {
         *self.fallback_proxy.lock().unwrap() = port;
     }
@@ -78,11 +78,14 @@ impl Accelerator {
         let preferred = self.preferred.clone();
         let fallback = self.fallback_proxy.clone();
         let task = tokio::spawn(async move {
+            // user:“尤其是代理、加速和下载的关系”+(监听器退出时一并释放它持有的隧道)
+            let mut tunnels = JoinSet::new();
             loop {
+                while tunnels.try_join_next().is_some() {}
                 match listener.accept().await {
                     Ok((client, _)) => {
                         let fallback_proxy = *fallback.lock().unwrap();
-                        tokio::spawn(handle(client, fallback_proxy, preferred.clone()));
+                        tunnels.spawn(handle(client, fallback_proxy, preferred.clone()));
                     }
                     Err(_) => tokio::time::sleep(Duration::from_millis(80)).await,
                 }
@@ -213,7 +216,7 @@ async fn read_headers(client: &mut TcpStream) -> Option<(Vec<u8>, String, String
         }
     }
 }
-// 说明：(无订阅时普通 HTTP 也能直连；转发时转换请求地址并删除代理凭据)。
+// user:“修”+(无订阅时普通 HTTP 也能直连；转发时转换请求地址并删除代理凭据)。
 async fn forward_raw(mut client: TcpStream, header: Vec<u8>, fallback: Option<u16>) {
     if let Some(proxy_port) = fallback {
         if let Ok(mut upstream) = TcpStream::connect(("127.0.0.1", proxy_port)).await {
@@ -296,7 +299,7 @@ async fn forward_raw(mut client: TcpStream, header: Vec<u8>, fallback: Option<u1
         _ => respond(&mut client, "502 Bad Gateway").await,
     }
 }
-// 说明：(DNS 被污染时 TCP 能连上但 TLS 被重置，首包失败就改走已开启的线路)。
+// user:“那你试了吗？能连上吗？比如 mod n 网”+(DNS 被污染时 TCP 能连上但 TLS 被重置，首包失败就改走已开启的线路)。
 async fn relay_accelerated(
     client: &mut TcpStream,
     mut upstream: TcpStream,
@@ -534,7 +537,7 @@ mod tests {
 
     #[test]
     fn common_hosts_match_suffixes_but_not_lookalikes() {
-        // 说明：(照 FastGithub 的域名匹配：精确或子域名)。
+        // user:“本机加速层 你学习一下呗…它该抄就抄”+(照 FastGithub 的域名匹配：精确或子域名)。
         assert!(crate::engines::is_common_acceleration_host("github.com"));
         assert!(crate::engines::is_common_acceleration_host(
             "api.github.com"
@@ -552,7 +555,7 @@ mod tests {
     }
     #[test]
     fn rejects_resolver_answers_that_point_back_to_this_machine() {
-        // 说明：(实测路由器会把被拦域名解析到 127.0.0.1，必须过滤掉这些假地址)。
+        // user:“那你试了吗？能连上吗？比如 mod n 网”+(实测路由器会把被拦域名解析到 127.0.0.1，必须过滤掉这些假地址)。
         assert!(!usable_ip("127.0.0.1".parse().unwrap()));
         assert!(!usable_ip("127.8.8.8".parse().unwrap()));
         assert!(!usable_ip("0.0.0.0".parse().unwrap()));
@@ -565,7 +568,7 @@ mod tests {
     }
     #[test]
     fn proxy_preference_can_be_remembered_and_forgotten() {
-        // 说明：(回退成功的域名下次优先走线路；线路失败时忘掉，允许重新直连)。
+        // user:“加速和代理要不要改成智能进行”+(回退成功的域名下次优先走线路；线路失败时忘掉，允许重新直连)。
         let memory = Mutex::new(HashMap::new());
         assert!(!proxy_preferred(&memory, "github.com"));
         remember_proxy(&memory, "github.com");
@@ -591,7 +594,7 @@ mod tests {
         assert!(parse_authority("github.com:0").is_err());
         assert!(parse_authority("bad host:443").is_err());
     }
-    // 说明：(用真实回环连接验收 HTTP 直连与运行中更新兜底线路，不触碰系统设置)。
+    // user:“修”+(用真实回环连接验收 HTTP 直连与运行中更新兜底线路，不触碰系统设置)。
     #[tokio::test]
     async fn regression_http_without_subscription_reaches_origin() {
         let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();

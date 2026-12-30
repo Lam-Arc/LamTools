@@ -1,7 +1,7 @@
 """Guidance delivery to active and interrupted turns."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import json
 import uuid
@@ -16,7 +16,7 @@ from .context import CoreLiveContext, CoreLiveOperationOutcome
 
 
 async def _reference_input(db: Any, items: list[dict[str, Any]], thread_id: str) -> list[dict[str, Any]]:
-    # 说明：(先核对当前会话，事件保留可持久化地址，交给模型时按 ID 取图。)
+    # user:“比如图片，可以直传”+(先核对当前会话，事件保留可持久化地址，交给模型时按 ID 取图。)
     from ..core_db import CoreAttachment
     result = [dict(item) for item in items]
     text = input_items_text(items)
@@ -145,7 +145,7 @@ async def _submitted_receipt(
 ) -> dict[str, Any] | None:
     """Durable proof that this client message already became a turn or a queue item.
 
-    说明：(同一请求的重发、断线重连都读这条
+    user:“保证请求幂等，消息恰好提交一次”+(同一请求的重发、断线重连都读这条
     回执：已经开出去的回合/已经排上的条目不再写第二遍，也不会因为响应丢失而
     被当成新消息重复执行)。
     """
@@ -196,7 +196,8 @@ async def _deliver_as_next_user_turn(
 ) -> dict[str, Any]:
     """Turn guidance the run can no longer take into a real user message.
 
-    说明：(被结束边界拒掉的引导不是排队项、也不是伪造的内部引导事件：它走普通
+    user:“引导遇上结束阶段：当前回合正常结束，引导转为一条新的用户消息，自动开启
+    新回合”+(被结束边界拒掉的引导不是排队项、也不是伪造的内部引导事件：它走普通
     发送同一条链路（turn/start），落库的是一条真实用户消息、事件流与生命周期和
     手打一条消息完全一致。只有会话仍被别的回合占着（旧回合正在收尾、或回合被暂停）
     时，才落到队列，由占有会话的那个回合结束时自动发出)。
@@ -216,7 +217,7 @@ async def _deliver_as_next_user_turn(
         "thread_id": thread_id,
         "client_message_id": client_message_id,
         "input": [dict(item) for item in input_items if isinstance(item, dict)],
-        # 说明：(内部转新回合不消费响应快照，外层 steer 会按需自行装配，避免重复整库重装)。
+        # user:“修”+(内部转新回合不消费响应快照，外层 steer 会按需自行装配，避免重复整库重装)。
         "include_snapshot": False,
         **_forwarded_turn_params(params),
     }
@@ -287,7 +288,7 @@ async def _queue_refused_guidance(
         "client_message_id": client_message_id,
         "input": input_items,
         "mode": "next_turn",
-        # 说明：(内部回退排队只检查 queue_item，禁止白装整库快照)。
+        # user:“修”+(内部回退排队只检查 queue_item，禁止白装整库快照)。
         "include_snapshot": False,
         **_forwarded_turn_params(params),
     }
@@ -303,7 +304,7 @@ async def _queue_refused_guidance(
         return False
     response = getattr(outcome, "response", None) or {}
     result = response.get("result") if isinstance(response, dict) else None
-    # 说明：(队列重试即使条目已派发或移除，原接收凭据仍是成功交接的依据)。
+    # user:“全做”+(队列重试即使条目已派发或移除，原接收凭据仍是成功交接的依据)。
     if not isinstance(result, dict) or not (result.get("accepted") or result.get("queue_item")):
         return False
     state = None
@@ -415,7 +416,7 @@ async def handle_turn_steer_operation(
             # 直接命中注册表，一次条目表扫描都不需要。
             metadata_state = await context.persistence.load_metadata(db, thread_id)
             if not _is_active_turn(metadata_state, turn_id):
-                # 说明：(被点名的
+                # user:“回合已经结束：引导直接作为用户消息创建新回合”+(被点名的
                 # 回合已不在运行：整条会话没有别的活动回合就是"它已经结束"，还有
                 # 别的回合在跑才是真正的轮次不匹配。两者都由调用方改走普通发送)。
                 return ("turn_ended" if latest_active_turn_id(metadata_state) is None else "mismatch"), None
@@ -470,7 +471,8 @@ async def handle_turn_steer_operation(
         # past its end boundary (guidance already sealed), it has already ended,
         # or the id the client steered is no longer the active turn.
         #
-        # 说明：(绝不丢文本、也绝不伪造一条落库的引导事件：这段文字改走普通
+        # user:“引导遇上结束阶段：当前回合正常结束，引导转为一条新的用户消息，自动
+        # 开启新回合”+(绝不丢文本、也绝不伪造一条落库的引导事件：这段文字改走普通
         # 发送链路开新回合；会话仍被旧回合占着时排队，由旧回合收尾自动发出)。
         delivered = await _deliver_as_next_user_turn(
             context=context,
@@ -533,7 +535,8 @@ async def hand_off_pending_guidance(
 ) -> dict[str, Any]:
     """把没有被任何回合消费的引导投成一个新回合。
 
-    说明：(回合已经越过最终步：仍在登记表里的引导一律属于下一回合。这里把
+    user:“引导的回合归属，应由其所在 Step 的最终结果决定，而不是引导到达时的
+    回合状态”+(回合已经越过最终步：仍在登记表里的引导一律属于下一回合。这里把
     它们当作一条普通用户消息重新发送，并留下消费回执，恢复时不得再投一次)。
     """
     from .background import _logger
@@ -542,7 +545,7 @@ async def hand_off_pending_guidance(
     if not thread_id or context.session_factory is None or context.persistence is None:
         return empty
     try:
-        # 说明：(收尾也补写旧版消费回执，避免再次读取同一段历史)。
+        # user:“全修”+(收尾也补写旧版消费回执，避免再次读取同一段历史)。
         items = await pending_steering(
             context.session_factory, thread_id, turn_id=completed_turn_id,
             event_store=context.event_store, write_coordinator=context.persistence.write_coordinator,
@@ -564,7 +567,7 @@ async def hand_off_pending_guidance(
             input_items.append({"type": "text", "text": str(item["content"])})
     if not guidance_ids or not input_items:
         return {**empty, "guidance_ids": guidance_ids}
-    # 说明：(只转交结束回合的引导，并由接收操作随消息一起写入凭据)。
+    # user:“去找消息发送/引导/排队/分叉/编辑中最应优化/重构的地方”+(只转交结束回合的引导，并由接收操作随消息一起写入凭据)。
     delivered = await _deliver_as_next_user_turn(
         context=context,
         thread_id=thread_id,

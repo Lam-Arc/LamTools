@@ -1,4 +1,4 @@
-// 说明：(从两个真实桌面入口保存，自动推荐和手动选择均不能扩大启用集。)
+// user:“优选一些模型启用，其他默认不启用”+(从两个真实桌面入口保存，自动推荐和手动选择均不能扩大启用集。)
 import { afterEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { PROVIDER_PRESETS, presetWithDefaultModel } from '@/data/provider-presets'

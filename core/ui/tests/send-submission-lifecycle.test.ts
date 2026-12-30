@@ -5,7 +5,7 @@ import { CoreHistoryEditConflictError, CoreRequestAcceptanceUnknownError } from 
 import type { UseCoreLiveComposerControllerOptions } from '../src/composables/useCoreLiveComposerController'
 import type { CoreInputItem } from '../src/types'
 
-// 说明：(先证明异步发送固定参数、保护草稿，并让每条消息独立恢复)。
+// user:“做吧”+(先证明异步发送固定参数、保护草稿，并让每条消息独立恢复)。
 function deferred<T = void>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>(done => { resolve = done })
@@ -49,7 +49,7 @@ describe('submission lifecycle acceptance', () => {
     await s.controller.replaceMessage({ ...message, expectedRevision: 14 })
     expect(startTurn.mock.calls[1][3]).toMatchObject({ expected_revision: 14 })
   })
-  // 说明：(历史编辑固定会话和回合，即使正在切换或服务器忙也不能改走普通发送)。
+  // user:“全做”+(历史编辑固定会话和回合，即使正在切换或服务器忙也不能改走普通发送)。
   it('binds a historical edit to its source across session switches and refuses busy fallback', async () => {
     const gate = deferred<Record<string, unknown>>()
     const queueInput = vi.fn(async () => {})
@@ -227,7 +227,7 @@ describe('submission lifecycle acceptance', () => {
     expect(s.text.value).toBe('original')
   })
 
-  // 说明：(服务端说会话仍处于暂停时，发送应继续那个暂停回合，
+  // user:“修吧 让用户更易用”+(服务端说会话仍处于暂停时，发送应继续那个暂停回合，
   // 而不是把“有会话处于暂停”当失败丢回给用户)。
   it('continues the paused turn when a start is refused as paused', async () => {
     const resumeTurn = vi.fn(async () => {})

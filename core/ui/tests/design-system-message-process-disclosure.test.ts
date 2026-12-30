@@ -4,7 +4,7 @@ import MessageView from '../src/components/MessageView.vue'
 import type { CoreMessage } from '../src/types'
 import { createFakeTransport } from './fake-transport'
 
-// 说明：(历史过程摘要向辅助技术暴露真实展开状态)。
+// user:“确保视觉、功能和交互不退化”+(历史过程摘要向辅助技术暴露真实展开状态)。
 describe('message process disclosure', () => {
   it('exposes collapsed and expanded states as the parent updates the view', async () => {
     const msg: CoreMessage = { id: 'm', role: 'assistant', content: '完成', timestamp: '', parts: [

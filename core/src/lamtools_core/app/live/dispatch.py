@@ -1,9 +1,10 @@
 """Built-in live-operation registration; contains no operation implementation."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 from .approvals import handle_approval_respond_operation
+from ..delegations import handle_thread_delegations
 from .attachments import (
     handle_attachment_get_operation,
     handle_attachment_list_operation,
@@ -51,13 +52,14 @@ _CORE_LIVE_OPERATION_EXECUTORS = {
     "sync.start": handle_sync_start_operation,
     "thread.start": handle_thread_start_operation,
     "thread.read": handle_thread_read_operation,
-    "thread.writeReceipts": handle_thread_write_receipts_operation,  # 说明：(提供独立只读回执查询)。
+    "thread.delegations": handle_thread_delegations,
+    "thread.writeReceipts": handle_thread_write_receipts_operation,  # user:“全修”+(提供独立只读回执查询)。
     "thread.resume": handle_thread_resume_operation,
     "thread.history": handle_thread_history_operation,
     "thread.outline": handle_thread_outline_operation,
     "thread.pageAround": handle_thread_page_around_operation,
     "turn.start": handle_turn_start_operation,
-    # 说明：(历史编辑使用独立的原子替换操作)。
+    # user:“全做”+(历史编辑使用独立的原子替换操作)。
     "turn.replace": handle_turn_replace_operation,
     "turn.resume": handle_turn_resume_operation,
     "turn.pause": handle_turn_pause_operation,

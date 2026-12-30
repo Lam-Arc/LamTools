@@ -87,7 +87,7 @@ describe('AttachmentTray', () => {
     const wrapper = mountChatThread({ props: { messages } });
 
     expect(wrapper.text()).toContain('看附件');
-    // 说明：(附件以图标引用渲染，文件名在可访问名称与 tooltip 里)
+    // user:“气泡下方不要用行，用小图标可以吗”+(附件以图标引用渲染，文件名在可访问名称与 tooltip 里)
     const attachmentButton = wrapper.get('.reference-items .reference-item');
     expect(attachmentButton.attributes('aria-label')).toContain('note.md');
     expect(attachmentButton.attributes('title')).toContain('note.md');
@@ -95,7 +95,8 @@ describe('AttachmentTray', () => {
   });
 
   it('keeps upload order while stacking consecutive small files between media cards', () => {
-    // 说明：(媒体各占一列；连续小附件每 3 个叠一列，
+    // user:“比如说，我上传了一个附件图片，再上传了4个附件，再上传了一个视频，
+    // 再上传了一个附件，再上传了一个视频”+(媒体各占一列；连续小附件每 3 个叠一列，
     // 第 4 个另起一列但仍夹在原来的图片和视频之间)。
     const doc = (id: string): CoreAttachment => ({
       id, filename: `${id}.txt`, label: `${id}.txt`, mime_type: 'text/plain', size: 10,
@@ -132,7 +133,7 @@ describe('AttachmentTray', () => {
   });
 
   it('lets a lone pill keep its natural height until a media card shares the tray', () => {
-    // 说明：
+    // user:“假如输入框就只有一个胶囊呢，也要被叠到像是三行那么高的位置吗”+
     // (没有媒体时不撑高；有媒体时胶囊列才与媒体卡同高并居中)。
     const pillOnly = mountAttachmentTray({ props: { attachments: [uploaded] } })
     expect(pillOnly.find('.attachment-tray').classes()).not.toContain('attachment-tray--with-media')
@@ -173,7 +174,7 @@ describe('AttachmentTray', () => {
       },
     });
 
-    // 说明：(媒体条目直接铺大缩略图，不再显示文字胶囊)。
+    // user:“图片和视频附件以大缩略显示”+(媒体条目直接铺大缩略图，不再显示文字胶囊)。
     expect(wrapper.find('.attachment-entry--media').exists()).toBe(true);
     expect(wrapper.find('.attachment-pill').exists()).toBe(false);
     expect(wrapper.find('.attachment-preview--media').exists()).toBe(true);

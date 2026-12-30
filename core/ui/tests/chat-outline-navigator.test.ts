@@ -34,7 +34,7 @@ function message(id: string, role: CoreMessage['role'], content = id): CoreMessa
 }
 
 describe('ChatOutlineNavigator contracts', () => {
-  // 说明：
+  // user:“导航条应该独立，且内容为其让位，可以紧凑，但是不能重叠”+
   // (导航条右缘与正文左缘之间固定留 16px；留给它的通道 = 导航条 24 + 间距 16 + 贴边 4，
   //  正文留白至少这么宽——任一条被改窄都会重新压到文字上)。
   it('keeps a dedicated lane between the rail and the message column', () => {
@@ -60,7 +60,7 @@ describe('ChatOutlineNavigator contracts', () => {
       moveTo: vi.fn(),
       lineTo: vi.fn(),
       stroke: vi.fn(),
-      // 说明：(标记改画圆点后，渲染器走 arc/fill)。
+      // user:“可以从短横线换成圆点”+(标记改画圆点后，渲染器走 arc/fill)。
       arc: vi.fn(),
       fill: vi.fn(),
     })) as unknown as typeof HTMLCanvasElement.prototype.getContext
@@ -292,7 +292,7 @@ describe('ChatOutlineNavigator paging and catalog', () => {
 
     await vi.waitFor(() => expect(wrapper.find('[data-chat-outline-page-indicator]').exists()).toBe(true))
     expect(wrapper.get('[data-chat-outline-page-indicator]').text()).toBe('1/2')
-    // 说明：
+    // user:“上下键不是始终显示，有能往上翻再显示上键 能往下翻再显示下键”
     // (第一页没有上一页 → 上键不出现；还能往后翻 → 下键出现)
     expect(wrapper.find('[data-chat-outline-page-up]').exists()).toBe(false)
     expect(wrapper.find('[data-chat-outline-page-down]').exists()).toBe(true)

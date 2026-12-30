@@ -30,7 +30,7 @@ from .id_validation import validate_config_id
 from typing import Any
 
 from lamtools_core.config.root import (
-    core_config_dir, file_signatures, legacy_user_config_dir, ordered_jsonc_files, writable_config_source,
+    core_config_dir, legacy_user_config_dir, writable_config_source,
 )
 from lamtools_core.llm.profiles import load_jsonc
 
@@ -112,6 +112,7 @@ class ProviderConfig:
     extra: dict[str, Any] = field(default_factory=dict)  # free-form extension
     notes: str = ""               # free-form notes/remarks (optional, user-facing)
     source_path: str = ""         # which file this came from (for debugging/UI)
+    source_file_revision: tuple[str, int, int, int] | None = field(default=None, repr=False, compare=False)
 
     def to_extra(self) -> dict[str, Any]:
         """Materialise canonical provider adapter customization.
@@ -157,12 +158,39 @@ def _repo_resource_providers_dir() -> Path:
     return Path(__file__).resolve().parent.parent.parent.parent / "config" / "resources" / PROVIDERS_SUBDIR
 
 
+def provider_file_revision(source: str | Path) -> tuple[str, int, int, int] | None:
+    """Cheap file identity; no credential content or fingerprint is retained."""
+    if not source:
+        return None
+    try:
+        path = Path(source).resolve()
+        stat = path.stat()
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return str(path), stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+
+def resolve_provider_identity(
+    providers: dict[str, ProviderConfig], provider_id: str, provider_name: str,
+) -> ProviderConfig | None:
+    """Resolve saved bindings by identity; names are only for id-less legacy records."""
+    if provider_id:
+        return providers.get(provider_id)
+    if not provider_name:
+        return None
+    if provider_name in providers:
+        return providers[provider_name]
+    matches = [provider for provider in providers.values()
+               if provider.name.casefold() == provider_name.casefold()]
+    return matches[0] if len(matches) == 1 else None
+
+
 class ProviderStore:
     """Discovers, parses, and writes per-provider jsonc definition files."""
 
     def __init__(self, *, explicit_roots: Iterable[str | Path] = ()) -> None:
         self._explicit_roots = tuple(Path(item).resolve() for item in explicit_roots)
-        self._cached_signature: tuple[tuple[str, int, int], ...] | None = None
+        self._cached_signature: tuple[tuple[str, int, int, int] | None, ...] | None = None
         self._cached_providers: dict[str, ProviderConfig] | None = None
 
     # -- discovery --------------------------------------------------------
@@ -175,38 +203,37 @@ class ProviderStore:
         """
         dirs: list[Path] = []
         builtin = _repo_resource_providers_dir()
-        if builtin.is_dir():
-            dirs.append(builtin)
+        dirs.append(builtin)
         legacy = legacy_user_config_dir() / PROVIDERS_SUBDIR
-        if legacy.is_dir() and legacy != core_config_dir() / PROVIDERS_SUBDIR:
+        if legacy != core_config_dir() / PROVIDERS_SUBDIR:
             dirs.append(legacy)
         unified = core_config_dir() / PROVIDERS_SUBDIR
-        if unified.is_dir():
-            dirs.append(unified)
+        dirs.append(unified)
         for root in self._explicit_roots:
             candidate = root / "config" / PROVIDERS_SUBDIR
-            if candidate.is_dir():
-                dirs.append(candidate)
+            dirs.append(candidate)
         if work_root:
             project_dir = Path(work_root).resolve() / ".lam" / "config" / PROVIDERS_SUBDIR
-            if project_dir.is_dir():
-                dirs.append(project_dir)
+            dirs.append(project_dir)
         return dirs
 
     def _candidate_files(self, work_root: str | None) -> list[Path]:
-        return ordered_jsonc_files(self._candidate_dirs(work_root))
+        from .change_notice import observe_config_directory_files
 
-    def _signature(self, work_root: str | None) -> tuple[tuple[str, int, int], ...]:
-        return file_signatures(self._candidate_files(work_root))
+        return observe_config_directory_files("provider", self._candidate_dirs(work_root))
 
     # -- parse -----------------------------------------------------------
 
     @staticmethod
     def _parse(path: Path) -> ProviderConfig | None:
+        revision = provider_file_revision(path)
         try:
             data = load_jsonc(path)
         except (OSError, ValueError):
             return None
+        if revision != provider_file_revision(path):
+            # Do not attach a newer file identity to an older parsed snapshot.
+            revision = None
         if not isinstance(data, dict):
             return None
         provider_id = str(data.get("id") or path.stem).strip()
@@ -238,6 +265,7 @@ class ProviderStore:
             extra=extra,
             notes=str(data.get("notes") or "").strip(),
             source_path=str(path),
+            source_file_revision=revision,
         )
 
     # -- async API -------------------------------------------------------
@@ -254,6 +282,10 @@ class ProviderStore:
 
     def get_by_id(self, record_id: str, *, work_root: str | None = None) -> ProviderConfig | None:
         return self._load_map(work_root).get(str(record_id or "").strip())
+
+    def resolve_model_provider(self, provider_id: str, provider_name: str, *,
+                               work_root: str | None = None) -> ProviderConfig | None:
+        return resolve_provider_identity(self._load_map(work_root), provider_id, provider_name)
 
     def get_sync(self, provider_ref: str, *, work_root: str | None = None) -> ProviderConfig | None:
         if not provider_ref:
@@ -282,22 +314,27 @@ class ProviderStore:
 
     def _load_map(self, work_root: str | None) -> dict[str, ProviderConfig]:
         files = self._candidate_files(work_root)
-        from .change_notice import observe_config_files
-
-        observe_config_files("provider", files)
-        sig = self._signature(work_root)
+        # Use the identities of the exact enumerated files. Atomic replacements
+        # can preserve both size and mtime, but not the live file identity.
+        sig = tuple(provider_file_revision(path) for path in files)
         if self._cached_signature == sig and self._cached_providers is not None:
             return self._cached_providers
         # Candidate files are ordered built-in → global → explicit → project,
         # so later entries override earlier ones on a per-id basis.
         providers: dict[str, ProviderConfig] = {}
-        for path in files:
+        stable = True
+        for path, revision in zip(files, sig):
             provider = self._parse(path)
             if provider is None:
+                if revision is None or revision != provider_file_revision(path):
+                    stable = False
                 continue
+            if revision is None or provider.source_file_revision != revision:
+                stable = False
             providers[provider.id] = provider
-        self._cached_signature = sig
-        self._cached_providers = providers
+        # An unstable parse is usable as a snapshot but must not pin the cache.
+        self._cached_signature = sig if stable else None
+        self._cached_providers = providers if stable else None
         return providers
 
     # -- write -----------------------------------------------------------

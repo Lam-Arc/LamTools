@@ -1,4 +1,4 @@
-// 说明：
+// user:“只对 http(s) 生效；本地文件引用仍走预览器/编辑器”+
 // (这里把「点一个链接到底该去哪」收敛成一份纯判定：内置浏览器 / 系统浏览器 / 本地文件 / 不接管。
 //  三个入口——Ctrl/Cmd+点击、右键菜单、命令面板——都读这同一份结论，不会各写一套规则)。
 export type LinkRoute = 'internal' | 'external' | 'local' | 'ignore'
@@ -20,7 +20,7 @@ const WINDOWS_PATH_RE = /^[a-z]:[\\/]/i
 const SCRIPT_SCHEME_RE = /^(?:javascript|data|vbscript):/i
 
 /**
- * 说明：(分类只认地址本身：相对锚点、脚本协议不接管，
+ * user:“只对 http(s) 生效”+(分类只认地址本身：相对锚点、脚本协议不接管，
  * 本地文件引用交给预览器/编辑器，其余协议交给系统)。
  */
 export function classifyLink(raw: string): LinkDecision {
@@ -49,7 +49,7 @@ export function opensInBrowser(raw: string): boolean {
 }
 
 /**
- * 说明：
+ * user:“Ctrl/Cmd + 点击链接直接进内置浏览器”+
  * (带修饰键才算「用户明确要求内置」；不带修饰键依旧是原来的系统浏览器行为，不改变旧习惯)。
  */
 export function wantsInternalBrowser(event: { ctrlKey?: boolean; metaKey?: boolean }): boolean {

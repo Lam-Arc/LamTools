@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import PluginRegionBlocks from '../src/components/PluginRegionBlocks.vue'
 
 const regions = (dangerous: boolean) => [{ plugin: 'demo', region: 'main', order: 0, blocks: [], actions: [{ id: 'run', title: '运行', operation: 'demo.run', dangerous }] }] as any
-// 说明：(区域关闭时撤销未完成授权，避免离开页面后继续操作)。
+// user:“确保视觉、功能和交互不退化”+(区域关闭时撤销未完成授权，避免离开页面后继续操作)。
 describe('plugin region consent lifecycle', () => {
   it('closes a pending dangerous-action confirmation without running it', async () => {
     const rpc = vi.fn(async () => ({}))

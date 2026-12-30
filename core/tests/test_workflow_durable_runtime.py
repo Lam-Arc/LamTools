@@ -217,6 +217,27 @@ async def test_resume_skips_completed_node_and_rejects_changed_revision(tmp_path
     assert "definition changed" in rejected.error
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("durable_journal", [False, True])
+async def test_step_budget_resume_keeps_input_and_workspace_identity(tmp_path: Path, durable_journal: bool) -> None:
+    workflow = _content_workflow(revision=1)
+    def make_runner():
+        return WorkflowRunner(
+            snapshot_store=WorkflowSnapshotStore(root=tmp_path),
+            event_store=WorkflowRunEventStore(root=tmp_path) if durable_journal else None,
+        )
+    args = dict(thread_id="step-thread", run_id="step-run", work_root=str(tmp_path), inputs={})
+    paused = await make_runner().run(workflow, max_steps=0, **args)
+    assert paused.status == "paused"
+    assert not paused.values.get("value.out")
+    for differing in ({"inputs": {"value": "other"}}, {"work_root": str(tmp_path / "other")}, {"single_node": "value"}):
+        rejected = await make_runner().run(workflow, **{**args, **differing})
+        assert rejected.status == "failed"
+    completed = await make_runner().run(workflow, **args)
+    assert completed.status == "completed"
+    assert completed.output == "old"
+
+
 def test_engine_policy_normalizes_new_and_legacy_shapes() -> None:
     legacy = NodeExecutionPolicy.from_config({"retries": 2, "timeout": 3})
     modern = NodeExecutionPolicy.from_config(
@@ -264,3 +285,28 @@ async def test_activation_run_fails_closed_when_revision_is_unavailable(tmp_path
     )
     assert response.status == "error"
     assert response.payload["error"] == "Workflow revision 7 is not available; current revision is 8"
+
+@pytest.mark.asyncio
+async def test_step_budget_progress_is_cumulative_across_runner_restarts(tmp_path: Path) -> None:
+    workflow = WorkflowDef(
+        id="wf-progress", name="progress", revision=1,
+        nodes=[WorkflowNode(id=f"n{i}", kind="content", ports=[WorkflowPort(name="out", direction="out", value=i)]) for i in range(4)],
+        output_port="n3.out",
+    )
+    emitted = []
+    args = dict(thread_id="progress-thread", run_id="progress-run", work_root=str(tmp_path))
+    for completed in range(1, 5):
+        runner = WorkflowRunner(snapshot_store=WorkflowSnapshotStore(root=tmp_path),
+                                event_store=WorkflowRunEventStore(root=tmp_path),
+                                emit=emitted.append, emit_lifecycle_events=True)
+        result = await runner.run(workflow, max_steps=1, **args)
+        assert result.status == ("completed" if completed == 4 else "paused"), result.error
+        assert sum(s.status == "done" for s in result.node_states.values()) == completed
+        assert result.steps_remaining == 4 - completed
+        stored = await WorkflowSnapshotStore(root=tmp_path).get(args["thread_id"], args["run_id"])
+        if completed < 4:
+            assert stored is not None and stored.steps_remaining == 4 - completed
+        else:
+            assert stored is None  # completed runs remove the resumable snapshot
+        progress = [event.payload for event in emitted if event.payload.get("status") == "progress"]
+        assert [(p["steps_completed"], p["steps_remaining"]) for p in progress] == [(i, 4-i) for i in range(1, completed + 1)]

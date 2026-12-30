@@ -1,13 +1,15 @@
 /**
  * 手机悬浮环的动作落地。
  *
- * 说明：(拉前台是原生侧做的；这里只负责
+ * user:“动作落地（v1 范围）：question / note / exclamation：把 Sunday 拉到前台，并把动作和
+ * 提示词前缀交给界面，界面把文字填进输入框（不自动发送）…chat：把 Sunday 拉到前台，打开当前
+ * 会话…switch：把 Sunday 拉到前台，打开会话选择器”+(拉前台是原生侧做的；这里只负责
  * 「界面该变成什么样」，所以每次动作都落到一个具体的界面动作上，没有第二个业务实现)。
  *
  * 为什么是一个安装函数而不是组件逻辑：宿主只发事件，界面才知道输入框在哪。桌面端没有这些
  * 事件，调用点用 mobile 守卫，桌面上这个模块永远不会被安装。
  */
-import { ref } from 'vue'
+import { ref, watch, type Ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
@@ -24,6 +26,7 @@ export interface OverlayActionHost {
   fillComposer(text: string): void
   /** 打开会话选择器。 */
   openSessions(): void
+  openChat(): void
 }
 
 /** 未指定提示词时的默认前缀，与桌宠配置里的默认模板一致。 */
@@ -31,6 +34,36 @@ const DEFAULT_PROMPTS: Record<string, string> = {
   question: '？',
   exclamation: '！',
   note: '记录',
+}
+
+/** Keep a Ping draft until a session exists; the workbench intentionally
+ * replaces sessionless composer text when the first session opens.
+ * Pending text stays in its originating workspace and is never submitted. */
+export function createOverlayDraftHandoff(options: {
+  sessionId: Ref<string | null>
+  composerText: Ref<string>
+  workspace: () => string
+  onDeferredReady: () => void
+}): (text: string) => void {
+  const pending = new Map<string, string>()
+  const append = (previous: string, text: string) => previous.trim() ? previous + ' ' + text : text
+  watch(options.sessionId, id => {
+    if (!id) return
+    const workspace = options.workspace()
+    const text = pending.get(workspace)
+    if (!text) return
+    pending.delete(workspace)
+    options.composerText.value = append(options.composerText.value, text)
+    options.onDeferredReady()
+  })
+  return text => {
+    if (!options.sessionId.value) {
+      const workspace = options.workspace()
+      pending.set(workspace, append(pending.get(workspace) ?? '', text))
+      return
+    }
+    options.composerText.value = append(options.composerText.value, text)
+  }
 }
 
 /**
@@ -104,11 +137,11 @@ export function applyOverlayAction(payload: unknown, host: OverlayActionHost): v
     case 'question':
     case 'exclamation':
     case 'note':
-      // 说明：(只填进输入框，用户自己按发送)。
+      // user:“不自动发送”+(只填进输入框，用户自己按发送)。
       host.fillComposer(text || DEFAULT_PROMPTS[action] || '')
       break
     case 'chat':
-      // 应用已经在当前会话上：拉前台那一步就够了。
+      host.openChat()
       break
     case 'switch':
       host.openSessions()
@@ -176,7 +209,7 @@ export async function installOverlayAction(host: OverlayActionHost): Promise<() 
     console.warn('[sunday] pip: cannot listen for the mode', error)
   }
 
-  // 说明：(宿主改了做法：启动早期
+  // user:“冷启动也要能拿到…如果拿不到就记录待处理，setup 后 emit”+(宿主改了做法：启动早期
   // emit 的事件没人听得到，所以它留在 Rust 侧，这里主动取一次，取到就当作刚发生)。
   try {
     applyPendingActions(await invoke<unknown>('overlay_take_pending'), host)

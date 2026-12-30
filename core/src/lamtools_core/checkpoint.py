@@ -489,7 +489,7 @@ class CoreCheckpointCoordinator:
                     created_at=now,
                 ))
                 runtime = await db.get(CoreRuntimeSession, fork_session_id)
-                # 说明：(分叉已直接写入权威历史表，随后的检查点也从同一来源捕获)。
+                # user:“修”+(分叉已直接写入权威历史表，随后的检查点也从同一来源捕获)。
                 fork_history_rows = list((await db.execute(
                     select(CoreHistoryEntry).where(CoreHistoryEntry.thread_id == fork_session_id)
                     .order_by(CoreHistoryEntry.seq.asc())
@@ -567,7 +567,7 @@ class CoreCheckpointCoordinator:
 
             runtime = await db.get(CoreRuntimeSession, target.session_id)
             runtime_payload = _runtime_payload(runtime)
-            # 说明：(按检查点分叉时，摘要必须来自该检查点，不能继承当前分支的未来内容)。
+            # user:“修”+(按检查点分叉时，摘要必须来自该检查点，不能继承当前分支的未来内容)。
             if isinstance(runtime_payload, dict):
                 runtime_payload["runtime_state_json"] = copy.deepcopy(dict(checkpoint.runtime_state_json or {}))
             boundary_history = await db.get(CoreCheckpointV2SessionHistory, target.id)
@@ -1123,7 +1123,7 @@ class CoreCheckpointConversationBackend:
         normalized_turn_id = str(turn_id or "").strip()
         if not normalized_turn_id:
             raise ValueError("turn_id is required")
-        # 说明：(在库内定位边界，避免读入尾部；后到的旧回合事件不得带进之后的回合)。
+        # user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(在库内定位边界，避免读入尾部；后到的旧回合事件不得带进之后的回合)。
         model = self.event_store.event_model
         in_session = model.thread_id == session_id
         in_turn = model.turn_id == normalized_turn_id
@@ -1195,7 +1195,8 @@ class CoreCheckpointConversationBackend:
     ) -> int | None:
         """History seq that ends the transcript before/inside ``turn_id``.
 
-        说明：(检查点不再需要自带历史副本：每条用户消息的 metadata.turn_id 就是锚点，
+        user:“我不是很早之前就决策说要把它取消掉 删掉了吗，没有任何必要保存完整历史”
+        +(检查点不再需要自带历史副本：每条用户消息的 metadata.turn_id 就是锚点，
         分叉/回退/编辑按它从权威历史表截断；返回 None 表示这是没有 turn_id 的旧数据。)
         """
         start = await db.scalar(
@@ -1264,7 +1265,7 @@ class CoreCheckpointConversationBackend:
                         ).order_by(CoreHistoryEntry.seq.asc())
                     )).all()
                     history = [dict(row or {}) for row in rows]
-                # 说明：(摘要只取边界对应状态，没有旧摘要时直接使用保留的原始历史)。
+                # user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(摘要只取边界对应状态，没有旧摘要时直接使用保留的原始历史)。
                 if include_turn and boundary_seq == last_event_seq:
                     runtime = await db.get(CoreRuntimeSession, session_id)
                     state = dict(runtime.runtime_state_json or {}) if runtime is not None else {}
@@ -1306,7 +1307,7 @@ class CoreCheckpointConversationBackend:
         include_history: bool = True,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
         """The history captured by the checkpoint sitting on ``boundary_seq``."""
-        # 说明：(一次读取同一边界的历史和摘要状态，禁止混用当前运行状态)。
+        # user:“修”+(一次读取同一边界的历史和摘要状态，禁止混用当前运行状态)。
         query = select(CoreCheckpointV2.runtime_state_json).join(CoreCheckpoint, CoreCheckpoint.id == CoreCheckpointV2.id)
         if include_history:
             query = query.add_columns(CoreCheckpointV2SessionHistory.history_json).join(
@@ -1335,7 +1336,7 @@ class CoreCheckpointConversationBackend:
         self, db: Any, session_id: str, runtime_state: dict[str, Any],
         history: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        # 说明：(所有恢复和分叉共用历史写入：同一事务内映射编号、压缩标记并替换权威历史表)。
+        # user:“修”+(所有恢复和分叉共用历史写入：同一事务内映射编号、压缩标记并替换权威历史表)。
         restored_state = rebase_compaction_history(runtime_state, history)
         await db.execute(delete(CoreHistoryEntry).where(CoreHistoryEntry.thread_id == session_id))
         for seq, message in enumerate(history, 1):
@@ -1562,7 +1563,7 @@ class CoreCheckpointConversationBackend:
             for message in list(runtime_payload["history_json"] or [])
             if isinstance(message, dict)
         ]
-        # 说明：(回退对话与压缩视图在同一事务中采用同一套新编号)。
+        # user:“修”+(回退对话与压缩视图在同一事务中采用同一套新编号)。
         runtime_payload["runtime_state_json"] = await self._replace_context_history(
             db, session_id, dict(runtime_payload["runtime_state_json"]), history,
         )
@@ -1583,7 +1584,7 @@ class CoreCheckpointConversationBackend:
             # Write the bounded projection as captured: replayed events alone
             # cannot rebuild the session header, so a rebuild here would drop
             # the session's title and project ownership.
-            # 说明：(历史回退可以降低消息游标，会话版本必须继续递增，旧编辑不能碰巧命中新分支)。
+            # user:“全修”+(历史回退可以降低消息游标，会话版本必须继续递增，旧编辑不能碰巧命中新分支)。
             row = await db.get(CoreThreadSnapshot, session_id)
             bounded_state = dict(projection["snapshot_json"])
             bounded_state["revision"] = max(int(bounded_state.get("revision") or 0), int(getattr(row, "revision", 0) or 0))
@@ -1634,7 +1635,7 @@ class CoreCheckpointConversationBackend:
             runtime.last_event_seq = int(runtime_payload.get("last_event_seq") or 0)
             runtime.updated_at = datetime.now()
         else:
-            # 说明：(恢复到无运行状态的边界时，也清空遗留历史，不能留下可被重新读出的旧分支)。
+            # user:“修”+(恢复到无运行状态的边界时，也清空遗留历史，不能留下可被重新读出的旧分支)。
             await db.execute(delete(CoreHistoryEntry).where(CoreHistoryEntry.thread_id == session_id))
             if runtime is not None:
                 await db.delete(runtime)
@@ -1685,7 +1686,7 @@ class CoreCheckpointConversationBackend:
         restored_state = dict(checkpoint.runtime_state_json or {})
         if boundary_history is not None:
             history = [dict(item) for item in list(boundary_history.history_json or []) if isinstance(item, dict)]
-            # 说明：(检查点恢复同样重新编号，必须同步映射摘要覆盖的消息)。
+            # user:“修”+(检查点恢复同样重新编号，必须同步映射摘要覆盖的消息)。
             restored_state = await self._replace_context_history(db, session_id, restored_state, history)
         else:
             history_rows = list((await db.execute(
@@ -1757,7 +1758,7 @@ class CoreCheckpointConversationBackend:
     ) -> None:
         history = [dict(item) for item in list(materialized.history_json or []) if isinstance(item, dict)]
         payload = dict(materialized.runtime_json or {}) if materialized.runtime_present else {}
-        # 说明：(旧版完整快照恢复也共用编号映射，避免相同缺陷从兼容路径复发)。
+        # user:“修”+(旧版完整快照恢复也共用编号映射，避免相同缺陷从兼容路径复发)。
         restored_state = await self._replace_context_history(
             db, session_id, dict(payload.get("runtime_state_json") or {}), history,
         )
@@ -1881,7 +1882,7 @@ class CoreCheckpointConversationBackend:
             title=resolved_title,
             fork_title_base=fork_title_base,
         )
-        # 说明：(同一次分叉的重试读原分叉凭据，后续从分叉再分叉时不继承凭据)。
+        # user:“全做”+(同一次分叉的重试读原分叉凭据，后续从分叉再分叉时不继承凭据)。
         metadata = projection["snapshot_json"]["session"]["metadata"]
         metadata.pop("fork_request", None)
         if options.get("fork_request"):
@@ -2178,7 +2179,7 @@ def register_checkpoint_operations(
             return await rollback_to_turn(request, session_id=session_id, turn_id=turn_id)
         return await restore_checkpoint(request)
 
-    # 说明：(检查点恢复/列表/创建不再
+    # user:“我不是很早之前就决策说要把它取消掉 删掉了吗”+(检查点恢复/列表/创建不再
     # 对外暴露；回退与分叉只按消息/回合锚点工作。)
     catalog.register("session.rollback", rollback_session)
     catalog.register("session.fork", fork_session)
@@ -2506,7 +2507,7 @@ async def _next_fork_title(
         base = fallback_base.strip() or "新会话"
 
     source_work_root = str(source_metadata.get("work_root") or "")
-    # 说明：(分叉标题编号只读项目里的标题字段)。
+    # user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(分叉标题编号只读项目里的标题字段)。
     header = CoreThreadSnapshot.snapshot_json["session"]
     title_query = select(header["title"].as_string())
     if source_work_root:
@@ -2521,7 +2522,7 @@ async def _next_fork_title(
     return f"{base}（{next_number}）", base
 
 
-# 说明：(迁移对话结构的会话 ID 时保留用户正文、工具参数和其他原始内容)。
+# user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(迁移对话结构的会话 ID 时保留用户正文、工具参数和其他原始内容)。
 _FORK_LITERAL_FIELDS = frozenset({"arguments", "content", "delta", "input", "output", "result", "text", "title", "summary"})
 
 
@@ -2571,7 +2572,7 @@ def _conversation_runtime_payload(
     """Return an idle runtime shell without claiming runtime restoration."""
     source_state = dict((runtime.runtime_state_json if runtime is not None else {}) or {})
     source_metadata = dict(source_state.get("metadata") or {})
-    # 说明：(保留当前设置，但摘要及上下文计量只能来自选中回合的历史状态)。
+    # user:“修”+(保留当前设置，但摘要及上下文计量只能来自选中回合的历史状态)。
     boundary_metadata = context_state.get("metadata") or {}
     for key in ("context_compaction", "context_usage_anchor", "runtime_context_metrics",
                 "runtime_context_reported", "movable_system_context", "_context_compaction_run_id"):

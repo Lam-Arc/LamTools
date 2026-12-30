@@ -1,7 +1,7 @@
 """Turn acceptance and explicit continuation of paused turns."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import asyncio
 import time as time_module
@@ -112,10 +112,19 @@ async def handle_turn_resume_operation(
         from lamtools_core.runtime_owner import LIVE_RUN_STATES, owner_is_live, read_owner
         if state is not None and state.status in LIVE_RUN_STATES and owner_is_live(read_owner(state.metadata)):
             raise ValueError("previous execution is still settling")
+        # The compact snapshot can contain only a turn's status/IDs. Recover
+        # its accepted input and settings from the durable acceptance event,
+        # rather than assuming the metadata projection retained the payload.
+        if any(key not in latest for key in ("input", "runtime_snapshot", "work_root")):
+            accepted = await context.persistence.find_turn_event(
+                db, thread_id=thread_id, turn_id=turn_id, method="turn/accepted",
+            )
+            if accepted is not None:
+                latest = {**accepted.payload, **latest}
         runtime_snapshot = overlay_runtime_permissions(
             latest.get("runtime_snapshot") or {}, resolved["runtime_snapshot"]
         )
-        # 说明：(暂停期间改的模式/
+        # user:“模式、权限、思考强度在下一步生效（即时生效）”+(暂停期间改的模式/
         # 思考/浅层在恢复后的下一步生效；模型保持暂停那一回合的值)。
         from ..composer_state import overlay_composer_controls
 
@@ -123,6 +132,9 @@ async def handle_turn_resume_operation(
             runtime_snapshot,
             resolved.get("session_metadata") or {},
         )
+        from ..session_architecture import is_protagonist_session
+        if is_protagonist_session(thread_id):
+            runtime_snapshot["active_mode"] = "work"
         if not registry.accept_run(thread_id, turn_id, turn_id=turn_id):
             raise ValueError("session has an active turn")
         claimed = turn_id
@@ -130,16 +142,19 @@ async def handle_turn_resume_operation(
         get_history = getattr(context.runtime_state_store, "get_history", None)
         history = await get_history(thread_id) if callable(get_history) else []
         original_committed = any(
-            row.get("role") in {"user", "system"}
-            and row.get("metadata", {}).get("turn_id") == turn_id
-            and row.get("metadata", {}).get("origin") != "turn_resume"
+            row.get("metadata", {}).get("turn_id") == turn_id
+            and (
+                row.get("role") == "user"
+                or (row.get("role") == "system" and row.get("metadata", {}).get("origin")
+                    in {"member_wake", "turn_resume"})
+            )
             for row in history
         )
         from ..queue_state import input_item_attachment_ids
         # Stop can win before the initial kernel input checkpoint. The accepted
         # input is already committed; use it as system continuation context then.
         original_input = (latest.get("input") or []) if not original_committed else []
-        # 说明：(恢复只携带尚未入历史的原任务；
+        # user:“把它作为一个引导信息发进去”+(恢复只携带尚未入历史的原任务；
         # 补充消息持久化为普通引导，由现有消费、去重和显示流程处理)。
         carry_input = original_input
         carry_text = ""
@@ -203,7 +218,7 @@ async def handle_turn_resume_operation(
             context=context, thread_id=thread_id, reason="turn_resumed"
         )
     if runtime_start is not None and params.get("skip_questions") is True:
-        # 说明：(跳过不落用户消息，但必须真的结束等待：
+        # user:“跳过等于 done 没问题吧？”+(跳过不落用户消息，但必须真的结束等待：
         # 关组与恢复在同一次动作里完成，否则界面说「已跳过」而回合仍停在暂停。)
         from .question_groups import close_pending_question_groups
         skip_store = context.runtime_state_store
@@ -223,7 +238,7 @@ async def handle_turn_resume_operation(
         return CoreLiveOperationOutcome(response=rpc_result(request_id, {
             "turn_id": event.turn_id, "events": [event.to_dict()],
         }))
-    # 说明：(恢复先记录执行再启动，快速结束的回合不能被迟到的启动镜像改回运行中)。
+    # user:“该修修，相关插件也要修”+(恢复先记录执行再启动，快速结束的回合不能被迟到的启动镜像改回运行中)。
     await _mirror_turn_started(
         context=context,
         thread_id=thread_id,
@@ -252,7 +267,7 @@ async def handle_turn_resume_operation(
 async def handle_turn_replace_operation(
     *, request_id: int | str | None, params: dict[str, Any], context: CoreLiveContext,
 ) -> CoreLiveOperationOutcome:
-    # 说明：(编辑使用独立请求，旧服务端无法把替换误当成普通发送)。
+    # user:“全做”+(编辑使用独立请求，旧服务端无法把替换误当成普通发送)。
     target = params.get("replace_turn_id")
     if not isinstance(target, str) or not target.strip():
         return CoreLiveOperationOutcome(response=rpc_error(
@@ -294,7 +309,12 @@ async def handle_turn_start_operation(
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id and input are required")
         )
-    # 说明：(失败收尾遇到暂时性数据库故障时，下次发送先补写终态，无需手动终止)。
+    # user:“手动终止后才能继续”+(失败收尾遇到暂时性数据库故障时，下次发送先补写终态，无需手动终止)。
+    from ..session_architecture import validate_live_role
+    try:
+        await validate_live_role(context, thread_id, params)
+    except ValueError as exc:
+        return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc)))
     from .terminal_repair_ledger import TerminalRepairDeferred, TerminalRepairObsolete
 
     repairs = context.host.pending_terminal_failures
@@ -332,7 +352,7 @@ async def handle_turn_start_operation(
     # Capture the session's initial permission state in the acceptance event.
     # Running toolboxes refresh these fields from the session before each tool
     # boundary, while the remaining runtime options stay turn-scoped.
-    # 说明：(历史替换校验前只读旧会话配置，缺省值初始化不能改变需要校验的版本)。
+    # user:“全修”+(历史替换校验前只读旧会话配置，缺省值初始化不能改变需要校验的版本)。
     async def replay_acceptance(accepted):
         result: dict[str, Any] = {"events": [accepted.to_dict()]}
         if _include_snapshot_param(params):
@@ -358,7 +378,7 @@ async def handle_turn_start_operation(
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc))
         )
-    # 说明：(显式参数
+    # user:“架构调整，输入框的信息作为‘输入参数组’按会话持久化保存”+(显式参数
     # 优先；CLI/自动回合没带模式、模型、档位时，从该会话自己的参数组补齐)。
     from ..composer_state import inherit_composer_params
 
@@ -368,7 +388,7 @@ async def handle_turn_start_operation(
     if accepted_mode is None and not turn_origin and raw_requested_mode is None:
         params.pop('active_mode', None)  # old abandoned draft modes must not become the default
     params, fixed_active_mode = _select_turn_active_mode(
-        params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=accepted_mode,
+        params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=accepted_mode, thread_id=thread_id,
     )
     if fixed_active_mode is not None:
         resolved["active_mode"] = fixed_active_mode
@@ -398,7 +418,7 @@ async def handle_turn_start_operation(
     async def _run_turn_acceptance(db: Any, *, use_atomic_append: bool = False):
         nonlocal run_claimed
         if run_claimed:
-            # 说明：(写事务回滚后重试，释放上一次还未提交的运行占位)。
+            # user:“全做”+(写事务回滚后重试，释放上一次还未提交的运行占位)。
             context.host.runtime_task_registry.release_run(thread_id, run_id=turn_id)
             run_claimed = False
         _w0 = time_module.perf_counter()
@@ -413,7 +433,7 @@ async def handle_turn_start_operation(
         if existing is not None:
             return ("existing", existing, None, None, None, False, [])
 
-        # 说明：(编辑只允许在打开编辑时看到的历史版本上截断；已接收的同一请求可查回执)。
+        # user:“全修”+(编辑只允许在打开编辑时看到的历史版本上截断；已接收的同一请求可查回执)。
         if replaced_turn_id:
             await context.persistence.assert_revision(db, thread_id, expected_revision)
         _w2 = time_module.perf_counter()
@@ -456,7 +476,7 @@ async def handle_turn_start_operation(
         current_mode = await context.persistence.first_accepted_mode(db, thread_id)
         if current_mode != accepted_mode and fixed_active_mode is not None:
             _, current_choice = _select_turn_active_mode(
-                params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=current_mode,
+                params=params, session_metadata=resolved.get("session_metadata") or {}, accepted_mode=current_mode, thread_id=thread_id,
             )
             if current_choice != fixed_active_mode:
                 return CoreLiveOperationOutcome(response=rpc_error(
@@ -487,7 +507,7 @@ async def handle_turn_start_operation(
             if replaced_turn_id:
                 from lamtools_core.checkpoint import CoreCheckpointConversationBackend, _require_inactive_session_in_db
 
-                # 说明：(回退和接收替换消息在同一个写事务中提交，任一步失败都保留原来历史)。
+                # user:“全做”+(回退和接收替换消息在同一个写事务中提交，任一步失败都保留原来历史)。
                 await _require_inactive_session_in_db(db, thread_id)
                 backend = CoreCheckpointConversationBackend(
                     context.session_factory,
@@ -524,7 +544,7 @@ async def handle_turn_start_operation(
                     **({"origin": turn_origin} if turn_origin else {}),
                     **({"replaces_turn_id": replaced_turn_id, "rollback_event_id": rollback_events[0].event_id}
                        if rollback_events else {}),
-                    # 说明：(引导转成新回合时，回合接收和转发凭据同一次提交)。
+                    # user:“去找消息发送/引导/排队/分叉/编辑中最应优化/重构的地方”+(引导转成新回合时，回合接收和转发凭据同一次提交)。
                     **({GUIDANCE_HANDOFF_IDS: list(guidance_handoff_ids)} if guidance_handoff_ids else {}),
                 },
                 user_payload_extra={
@@ -562,7 +582,7 @@ async def handle_turn_start_operation(
 
     try:
         if context.persistence.can_use_rust_write and not replaced_turn_id:
-            # 说明：(发送确认走 Rust 读池+单写事务，不再占着 Python SQLiteWriteCoordinator)。
+            # user:“实现，我需要最后可感觉到的体验优化”+(发送确认走 Rust 读池+单写事务，不再占着 Python SQLiteWriteCoordinator)。
             async with _turn_start_lock(context, thread_id):
                 async with context.session_factory() as read_db:
                     write_result = await _run_turn_acceptance(read_db, use_atomic_append=True)
@@ -696,7 +716,7 @@ async def handle_turn_start_operation(
         if include_snapshot:
             response_snapshot = failure_snapshot
     elif include_snapshot:
-        # 说明：(可选的完整响应快照装配放到事件广播与后台启动之后，
+        # user:“修”+(可选的完整响应快照装配放到事件广播与后台启动之后，
         # 避免慢快照把界面可见与任务开跑卡在“已写 running 但未通知”的窗口里)。
         response_snapshot = await _load_snapshot_outside_write_lock(context, thread_id)
     _logger.info("[live:handle_turn_start] dispatched background task thread_id=%s turn_id=%s model=%s",

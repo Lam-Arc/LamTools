@@ -11,7 +11,7 @@ import {
 } from '../src/transfer/received'
 
 /**
- * 说明：
+ * user:“接收列表：每条可「预览」（走 core/ui/src/preview/ 的统一链路）与「打开所在文件夹」”+
  * 按钮能不能点、点了会发生什么，都在这一层判定；不能预览时要说清楚为什么。
  */
 describe('received item actions', () => {

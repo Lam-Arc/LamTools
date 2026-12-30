@@ -70,7 +70,7 @@ async function select(id:string){
 }
 
 .mobile-context__sheet {
-  /* 说明：(横屏底部面板按内容限宽，背景仍挡住整屏)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(横屏底部面板按内容限宽，背景仍挡住整屏)。 */
   box-sizing: border-box;
   inline-size: min(100%, 560px);
   margin-inline: auto;
@@ -78,7 +78,7 @@ async function select(id:string){
   z-index: 1;
   max-height: 78vh;
   overflow-y: auto;
-  /* 说明：(这张面板在 .workspace-shell 之外，拿不到壳里定义的
+  /* user:“这里中间没有对齐，改一下”+(这张面板在 .workspace-shell 之外，拿不到壳里定义的
      --safe-area-bottom；整个 padding 简写会因为一个未定义变量被判无效、全部退成 0，
      标题于是贴着屏幕左缘被裁掉。这里给每个变量兜底，底部再多留一档避开系统手势条)。 */
   padding: var(--space-3) var(--space-4) calc(var(--space-5) + var(--safe-area-bottom, 0px));

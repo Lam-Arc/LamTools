@@ -18,7 +18,7 @@
                 <p>{{ t("项目作用域的元信息与 AGENTS.md 指令。") }}</p>
               </header>
 
-              <!-- 说明：(项目名称、会话与规则按同一页内分区整理)。 -->
+              <!-- user:“这个组内的 UI 设计与风格”+(项目名称、会话与规则按同一页内分区整理)。 -->
               <div class="settings-surface settings-surface--stack sunday-project-sheet">
                 <article class="setting-card">
                   <form class="core-project-rename" @submit.prevent="commitProjectName">
@@ -126,7 +126,7 @@ import { t } from '@/i18n/index.ts'
 import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
+import { Check, Copy  } from 'lucide-vue-next'
 import {
   type ThemeData,
 } from '@/helpers/theme.ts'
@@ -319,7 +319,7 @@ async function copySessionId(): Promise<void> {
   }, 1400)
 }
 
-// 说明：(多个页面使用同一主题映射)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(多个页面使用同一主题映射)。
 const settingsThemeStyle = computed(() => settingsThemeVars(props.theme))
 
 function onKeydown(e: KeyboardEvent) {
@@ -351,6 +351,7 @@ onUnmounted(() => {
   min-height: 36px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -429,6 +430,7 @@ onUnmounted(() => {
   margin-top: 10px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);

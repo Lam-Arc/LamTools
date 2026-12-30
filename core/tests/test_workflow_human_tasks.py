@@ -150,8 +150,9 @@ async def test_human_task_center_hydrates_workflow_metadata_from_store(tmp_path:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("restart", [False, True])
 async def test_human_task_complete_operation_returns_resumed_terminal_snapshot(
-    tmp_path: Path,
+    tmp_path: Path, restart: bool,
 ) -> None:
     snapshots = WorkflowSnapshotStore(root=tmp_path)
     events = WorkflowRunEventStore(root=tmp_path)
@@ -183,6 +184,8 @@ async def test_human_task_complete_operation_returns_resumed_terminal_snapshot(
         workflow, work_root=str(tmp_path), thread_id="approval-thread", run_id="approval-run"
     )
     assert paused.status == "paused"
+    if restart:
+        runner = WorkflowRunner(snapshot_store=WorkflowSnapshotStore(root=tmp_path), event_store=WorkflowRunEventStore(root=tmp_path))
     runtime = SimpleNamespace(runner=runner, store=None)
     context = PluginContext(work_root=tmp_path, services={"workflow": runtime})
 
@@ -257,7 +260,8 @@ async def test_human_task_center_scopes_projects_and_times_out_due_tasks(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_human_task_timeout_arrange_payload_is_stable_and_secret_free(tmp_path: Path) -> None:
+@pytest.mark.parametrize("derived_context", [False, True])
+async def test_human_task_timeout_arrange_payload_is_stable_and_secret_free(tmp_path: Path, derived_context: bool) -> None:
     calls: list[tuple[str, dict[str, Any]]] = []
     jobs: dict[str, dict[str, Any]] = {}
 
@@ -283,6 +287,9 @@ async def test_human_task_timeout_arrange_payload_is_stable_and_secret_free(tmp_
             raise AssertionError(f"unexpected operation: {name}")
 
     context = PluginContext(work_root=tmp_path, operation_catalog=Catalog())
+    if derived_context:
+        context = PluginContext(work_root=tmp_path, parent=context)
+        assert context.operation_catalog is None
     descriptor = {
         "node_id": "review",
         "deadline": "2026-01-01T00:00:05+00:00",

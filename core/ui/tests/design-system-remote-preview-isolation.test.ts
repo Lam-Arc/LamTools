@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import AccountShell from '../src/components/AccountShell.vue'
 
-// 说明：(设备连接展厅只调用隔离服务，不启动真实配对或修改剪贴板)。
+// user:“交互测试”+(设备连接展厅只调用隔离服务，不启动真实配对或修改剪贴板)。
 it('uses injected services for desktop ticket and copy operations', async () => {
   const realInvoke = vi.fn()
   ;(window as any).__TAURI_INTERNALS__ = { invoke: realInvoke }

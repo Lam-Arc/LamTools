@@ -36,6 +36,7 @@ export interface CoreDurableApi {
   updateArrangeJob(jobId: string, action: 'pause' | 'resume' | 'cancel'): Promise<CoreArrangeJob>
   renameArrangeJob(jobId: string, title: string): Promise<CoreArrangeJob>
   editArrangeJob(jobId: string, fields: {
+    title?: string
     instruction?: string
     trigger?: Record<string, unknown>
     session_strategy?: 'fixed' | 'new'
@@ -107,7 +108,7 @@ export function createDurableApi(request: CoreDurableRequest): CoreDurableApi {
         })
     },
     listArrangeOccurrences(jobId) {
-      return operation<{ occurrences?: CoreArrangeOccurrence[] }>('arrange.occurrence.list', { job_id: jobId })
+      return operation<{ occurrences?: CoreArrangeOccurrence[] }>('arrange.occurrence.list', { job_id: jobId, include_result: false })
         .then(result => result.occurrences ?? [])
     },
   }

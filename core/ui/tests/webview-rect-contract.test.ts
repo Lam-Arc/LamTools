@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { webviewBoundsArgs, type WebviewRectInput } from '../src/split/native'
 
-// 说明：
+// user:“矩形契约（唯一来源）：入参是布局算出的 contentRect（CSS px），
+// 这里只做 CSS px × dpr → 物理像素、整数化、最小 1px”+
 // (三档缩放 + 731×500 极端视口逐位断言；任何地方再乘一次 dpr 都会让这组数字对不上)。
 describe('webview rect contract (css px → physical px)', () => {
   const rect = { x: 100, y: 60, width: 800, height: 600 }
@@ -26,7 +27,7 @@ describe('webview rect contract (css px → physical px)', () => {
     })
   })
 
-  // 说明：(窄到 731、矮到 500 时一步取整都不能丢边，否则最后一列/最后一行会越界 1px)。
+  // user:“731×500 极端视口”+(窄到 731、矮到 500 时一步取整都不能丢边，否则最后一列/最后一行会越界 1px)。
   it('731×500 视口在三档 dpr 下都不丢边', () => {
     const narrow = { x: 0, y: 0, width: 731, height: 500 }
     expect(webviewBoundsArgs(input(narrow), 1.25)).toMatchObject({ x: 0, y: 0, width: 914, height: 625 })

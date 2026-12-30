@@ -1,4 +1,4 @@
-/* 说明：(Android 的导航和系统
+/* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(Android 的导航和系统
    边缘由实际宿主管理，不因旋转、Pad 或分屏跨过桌面断点就换成桌面窗口。
    仅 main-android.ts 引入；Desktop/Tauri 继续用原本的布局。) */
 
@@ -47,17 +47,4 @@
     calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px),
     var(--native-keyboard-inset, 0px)
   );
-}
-
-/* Vue Flow's default nodes can be shown by the workflow editor. Its circular
-   connection handles retain the vendor's intended shape. */
-.vue-flow__node-default, .vue-flow__node-input, .vue-flow__node-output {
-  corner-shape: var(--sunday-g2-corner, superellipse(2));
-}
-
-/* A remote viewer uses one dark visual surface, independent of the workbench
-   palette. The decoded picture can remain transparent between system bars. */
-.sunday-remote-desktop {
-  --remote-surface-background: var(--viewer-bg);
-  --remote-system-bars-background: var(--viewer-bg);
 }

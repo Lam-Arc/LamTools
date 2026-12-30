@@ -1,4 +1,4 @@
-"""说明：(协议与连接由命令服务独立管理)。"""
+"""user:“把 MCP 从 toolbox 里面拿出去，通过 command 运行”+(协议与连接由命令服务独立管理)。"""
 from __future__ import annotations
 
 import asyncio
@@ -95,7 +95,7 @@ class MCPCommandService:
         await self._ensure_loaded()
         tool = self.registry.resolve(name)
         if tool is None:
-            # 说明：(运行工具时也返回所属服务器的启动失败原因)。
+            # user:“MCP 列表空”+(运行工具时也返回所属服务器的启动失败原因)。
             failure = error_for(name)
             if failure:
                 raise ValueError(failure)
@@ -123,7 +123,7 @@ class MCPCommandService:
                  and (self.allowed_tools is None or tool.function_name in self.allowed_tools)]
         if action == "servers":
             result = {"servers": sorted({t.server for t in tools})}
-            # 说明：(将启动失败展示给模型，而不是只返回空列表)。
+            # user:“MCP 列表空”+(将启动失败展示给模型，而不是只返回空列表)。
             errors = getattr(self.registry, "load_errors", {})
             if errors:
                 result["errors"] = dict(errors)

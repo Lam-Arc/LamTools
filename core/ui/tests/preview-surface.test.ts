@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import PreviewSurface from '../src/preview/PreviewSurface.vue'
 import type { PreviewDocument } from '../src/preview/resolve'
 
-// 说明：
+// user:“除了Office类，别的都把它修好”+
 // (表面按类型分派：图片/音视频/PDF/文本各自有原生查看器，只有「转换出来的 HTML」还用 iframe；
 //  三态判定仍然只有一份，unsupported 仍是说明 + 出口)。
 const URL_BASE = 'http://127.0.0.1:52341/api/core/files/read-reference?path=a&inline=1'

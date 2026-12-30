@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { expect, it } from 'vitest'
 
-// 说明：(用生产组件的本地示例走一遍桌面首次配对；截图只使用展厅假码)。
+// user:“UI一起改”+(用生产组件的本地示例走一遍桌面首次配对；截图只使用展厅假码)。
 it('lays out the actual desktop pairing component at normal and narrow widths', async () => {
   const server = await createServer({
     configFile: 'vite.config.design-system.ts',

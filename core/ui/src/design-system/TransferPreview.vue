@@ -11,7 +11,7 @@ const file = { path: 'C:/example/报告.pdf', name: '示例报告.pdf', size: 40
 let cancelled = false
 const resumed = ref(false)
 
-// 说明：(示例状态保存在内存，操作不访问真实设备、文件或配对信息)。
+// user:“交互测试”+(示例状态保存在内存，操作不访问真实设备、文件或配对信息)。
 async function invoke(command: string): Promise<unknown> {
   switch (command) {
     case 'p2p_devices':

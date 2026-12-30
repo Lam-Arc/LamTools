@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 说明：
+ * user:“Office走分屏路径，自动打开分屏或为已有分屏增加标签页”+
  * (验收四条：① 分屏收着的时候点文档也要把它亮出来；② 已经有分屏时，文档标签落进分屏，
  *  不会顶掉主区里的会话；③ 已经有同类标签就复用那块屏，不无限开新屏；
  *  ④ 灯箱遇到只有分屏能渲染的文档时，直接交接过去而不是停在“看不了”。)
@@ -41,7 +41,7 @@ describe('office files open in the split pane', () => {
     expect(tab, '文档没有拿到标签页').not.toBeNull()
     expect(tab!.kind).toBe('preview')
     expect(workspace.state.hidden).toBe(false)
-    // 说明：(没有辅助分屏时要向右新开，而不是落进主区)。
+    // user:“出现分屏是直接把 agent 区给占了”+(没有辅助分屏时要向右新开，而不是落进主区)。
     expect(paneOf(workspace, tab!.id)).not.toBe('main')
     expect(workspace.state.mainTab ?? null).toBeNull()
     expect(paneOf(workspace, 'agent-main')).toBe('main')

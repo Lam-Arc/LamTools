@@ -1,4 +1,4 @@
-// 说明：(资料展厅操作使用独立内存，不打开、上传或删除实际文件)。
+// user:“交互测试”+(资料展厅操作使用独立内存，不打开、上传或删除实际文件)。
 export function createMaterialsPreviewData(onUpdate?: (item: { tags: string[]; rating: number }) => void) {
   const createItem = (id: string, name: string, folder = '', tags: string[] = []) => ({
     artifact_id: id, name, path: `workspace://${name}`, uri: `workspace://${name}`, kind: 'file', role: 'deliverable', mime_type: 'text/plain', favorite: false, deleted: false, folder, updated_at: '2026-01-01', tags, rating: 0,
@@ -11,7 +11,7 @@ export function createMaterialsPreviewData(onUpdate?: (item: { tags: string[]; r
   ]
   let uploads = 0
   async function rpc(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-    // 说明：(展厅也走资料库续页接口，上传后的示例仍能在后续页找到)。
+    // user:“检修”+(展厅也走资料库续页接口，上传后的示例仍能在后续页找到)。
     if (method === 'artifact.list') {
       const start = typeof params.cursor === 'string'
         ? items.findIndex(item => item.artifact_id === params.cursor) + 1

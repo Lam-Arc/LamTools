@@ -313,13 +313,13 @@ class CoreAppSnapshotProjector:
         existing = turns.get(turn_id) if isinstance(turns, dict) else None
         terminal = {"completed", "failed", "cancelled", "skipped"}
         if not isinstance(existing, dict) or str(existing.get("status") or "") in terminal:
-            # 说明：(引导事件绝不允许凭空造出一个
+            # user:“旧回合错误显示运行中”+(引导事件绝不允许凭空造出一个
             # 「运行中」的回合：投影里没有这个回合、或它已经有终态时，这条追加输入
             # 不改变任何状态，更不能把 last_seq 顶到最新、让界面把旧回合当成当前的
             # 活动回合去继续引导)。
             return
         turn = self._turn(state, turn_id)
-        # 说明：(引导是追加输入，不得覆盖原任务；
+        # user:“把它作为一个引导信息发进去”+(引导是追加输入，不得覆盖原任务；
         # 早停后重启仍须能分别恢复原任务与未消费的引导)。
         turn.update({key: value for key, value in payload.items()
                      if key not in {"status", "input", "runtime_input"}})
@@ -418,7 +418,7 @@ class CoreAppSnapshotProjector:
         ]
 
     def _apply_queue_reordered(self, state: dict[str, Any], event: AppEventEnvelope) -> None:
-        # 说明：(重排序事件携带拖拽后的完整顺序：
+        # user:“排队项可拖拽上下移动重新排序”+(重排序事件携带拖拽后的完整顺序：
         #   给点名的排队条目写 position 并重排快照列表；没被点名的条目（并发新排队）
         #   必须清掉旧 position，分发与托盘排序才会把它按 seq 垫在已定位条目之后)。
         payload = dict(event.payload or {})
@@ -902,7 +902,8 @@ class SqlAlchemyThreadSnapshotStore:
     async def _load_active_plan(self, db: AsyncSession, thread_id: str) -> dict[str, Any] | None:
         """The thread's durable checklist, read straight from the runtime row.
 
-        说明：(checklist 与轮次解耦：快照每次读取都带上
+        user:“重启之后想要继续，往往需要发一条用户指令，这样就会让以前的 checklist
+        消失吗？我认为这是不对的”+(checklist 与轮次解耦：快照每次读取都带上
         runtime 会话行里的权威 task_plan，前端在消息流扫描落空（历史窗口裁剪/
         重启后新指令）时兜底显示，卡不再消失)。
 
@@ -1027,7 +1028,7 @@ class SqlAlchemyThreadSnapshotStore:
         """
         rust_db = self._can_use_rust(db)
         if rust_db is not None:
-            # 说明：(会话切换的分页、条目预算、决策池与计划在 Rust 单次调用内完成，并命中 64 槽位元数据缓存)。
+            # user:“加载/切换/多会话多 agent 同时读写”+(会话切换的分页、条目预算、决策池与计划在 Rust 单次调用内完成，并命中 64 槽位元数据缓存)。
             res = await rust_db.call(
                 "load_snapshot_page",
                 {
@@ -1174,7 +1175,7 @@ class SqlAlchemyThreadSnapshotStore:
             core = {}
             state["core"] = core
         model = self.item_model
-        # 说明：(瘦身条目剥离 payload 后，Python 回退路径优先按 item_type 列精准命中)
+        # user:“继续”+(瘦身条目剥离 payload 后，Python 回退路径优先按 item_type 列精准命中)
         type_filter = (
             (model.item_type == text_marker) | model.item_json.like(f'%"{text_marker}"%')
             if hasattr(model, "item_type")
@@ -1313,7 +1314,7 @@ class SqlAlchemyThreadSnapshotStore:
         """
         budget = max(1, int(item_byte_budget))
         model = self.item_model
-        # 说明：(分页字节预算优先采用 _body_ref.byte_len，并在读取时从事件流批量水合瘦身条目)
+        # user:“继续”+(分页字节预算优先采用 _body_ref.byte_len，并在读取时从事件流批量水合瘦身条目)
         size_expr = func.coalesce(
             func.cast(func.json_extract(model.item_json, "$._body_ref.byte_len"), Integer),
             func.length(model.item_json),
@@ -1358,7 +1359,7 @@ class SqlAlchemyThreadSnapshotStore:
     async def _hydrate_body_refs(
         self, db: AsyncSession, thread_id: str, items: dict[str, Any]
     ) -> None:
-        # 说明：(Python 回退读取路径从 core_app_events 批量重建含 _body_ref 的瘦身条目)
+        # user:“继续”+(Python 回退读取路径从 core_app_events 批量重建含 _body_ref 的瘦身条目)
         if not items or self.event_model is None:
             return
         ref_targets: list[tuple[str, str]] = []
@@ -1430,7 +1431,7 @@ class SqlAlchemyThreadSnapshotStore:
     async def _hydrate_split_artifacts(
         self, db: AsyncSession, thread_id: str, state: dict[str, Any]
     ) -> None:
-        # 说明：(Python 读取兜底：回填拆分存盘的 core.artifacts)
+        # user:“嗯”+(Python 读取兜底：回填拆分存盘的 core.artifacts)
         if not await self._has_auxiliary_table(db, "core_thread_snapshot_artifacts"):
             return
         rows = (
@@ -1461,7 +1462,7 @@ class SqlAlchemyThreadSnapshotStore:
     async def _hydrate_split_turns(
         self, db: AsyncSession, thread_id: str, state: dict[str, Any]
     ) -> None:
-        # 说明：(Python 读取兜底：回填拆分存盘的 turns / core.turns)
+        # user:“嗯”+(Python 读取兜底：回填拆分存盘的 turns / core.turns)
         if not await self._has_auxiliary_table(db, "core_thread_snapshot_turns"):
             return
         rows = (
@@ -1499,7 +1500,7 @@ class SqlAlchemyThreadSnapshotStore:
     async def _hydrate_resource_usage(self, db: AsyncSession, state: dict[str, Any], thread_id: str) -> None:
         """Recover per-call usage from the journal for pre-history snapshots only."""
         core = state.get("core")
-        # 说明：(版本 2 才回填 context_metrics；
+        # user:“不应该有任何理由出现暂无上下文”+(版本 2 才回填 context_metrics；
         # 版本 1 的旧会话要再走一遍，才能把漏掉的上下文占用补回来。)
         if not isinstance(core, dict) or self.event_model is None:
             return
@@ -1551,7 +1552,7 @@ class SqlAlchemyThreadSnapshotStore:
         seq_map: dict[str, int] = {}
         order = list(core.get("item_order") or [])
         order_set = set(order)
-        # 说明：(这份全量 item 索引扫描只
+        # user:“发送耗时原则上不应随历史会话长度显著增长”+(这份全量 item 索引扫描只
         # 为两件事：修复 item_order 里漏掉的条目、给快照还没见过的新条目按 seq 定位
         # 插入点。批次里没有新条目时两件都不需要，而扫描本身是 O(会话条目数)——
         # 2400 条时每次写入白扫 13ms。一次 COUNT 就能替代“要不要修复”的判断。
@@ -1751,7 +1752,7 @@ class SqlAlchemyThreadSnapshotStore:
         event_revision = max((int(event.revision or 0) for event in events), default=0)
         state["revision"] = max(prior_revision, event_revision, len(events))
         await db.execute(delete(self.item_model).where(self.item_model.thread_id == thread_id))
-        # 说明：(全量重建时，拆表里的旧回合必须一起清掉；否则被回退
+        # user:“修吧 让用户更易用”+(全量重建时，拆表里的旧回合必须一起清掉；否则被回退
         # 的暂停回合会在下次读元数据时复活，服务端一直以为会话还暂停着，用户每次发送
         # 都得到“有会话处于暂停”)。成果表仍留给读时合并，修补只在拆表里的旧库。
         await self._clear_split_projection_rows(db, thread_id, include_artifacts=False)
@@ -1783,7 +1784,7 @@ class SqlAlchemyThreadSnapshotStore:
             row = self.snapshot_model(thread_id=thread_id)
             db.add(row)
         await db.execute(delete(self.item_model).where(self.item_model.thread_id == thread_id))
-        # 说明：(全量重建/回退/恢复写快照时，拆表里的旧回合与旧成果
+        # user:“修吧 让用户更易用”+(全量重建/回退/恢复写快照时，拆表里的旧回合与旧成果
         # 必须一起清掉；否则被回退的暂停回合会在下次读元数据时复活，服务端一直以为
         # 会话还暂停着，用户每次发送都得到“有会话处于暂停”)。
         await self._clear_split_projection_rows(db, thread_id)
@@ -2026,7 +2027,7 @@ def _merge_resource_usage_turns(
 ) -> None:
     """Copy the journal-derived usage facts onto the stored turns.
 
-    说明：(上下文占用与 usage 同出一份
+    user:“不应该有任何理由出现暂无上下文”+(上下文占用与 usage 同出一份
     runtime.metrics；回填时漏掉 context_metrics，资源卡就会退化成“暂无上下文”)。
     """
     turns = core.get("turns")
@@ -2048,7 +2049,8 @@ def _merge_resource_usage_turns(
 def _report_missing_context_metrics(thread_id: str, turn_id: str, turn: Any) -> None:
     """A turn with usage but no context pressure is a defect, never an empty state.
 
-    说明：(资源卡只读 turn.context_metrics；缺失时界面只能显示“暂无上下文”，
+    user:“不应该有任何理由出现暂无上下文，以后遇到这个记得在日志内报错”
+    +(资源卡只读 turn.context_metrics；缺失时界面只能显示“暂无上下文”，
     没有任何可追的证据。把会话、回合、模型和已有的 usage 键写进错误日志)。
     """
     if not isinstance(turn, dict):

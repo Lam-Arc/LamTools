@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import CoreExecutionControls from '../src/components/CoreExecutionControls.vue'
 
-// 说明：(运行状态禁用输入控件时，已打开的选项不能继续修改设置)。
+// user:“确保视觉、功能和交互不退化”+(运行状态禁用输入控件时，已打开的选项不能继续修改设置)。
 describe('execution controls disabled while open', () => {
   const props = { modelValue: 'a', modelOptions: [{ value: 'a', label: '示例 A' }, { value: 'b', label: '示例 B' }], thinkingMode: 'high', thinkingModeOptions: [{ value: 'high' as const, label: '高' }], activeMode: 'normal', modeOptions: [{ value: 'normal', label: '标准' }], permissionPreset: 'ask' }
   it('closes an open permission menu when disabled', async () => {

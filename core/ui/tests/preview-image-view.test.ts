@@ -13,7 +13,7 @@ import {
   zoomAtCenter,
 } from '../src/preview/imageView'
 
-// 说明：
+// user:“灯箱应该配套缩放UI，支持Ctrl滚轮…默认大小自适应，左键可拖动”+
 // (缩放/拖动全部落在这几个纯函数上：不测 DOM 也能证明“装得下、拖不飞、光标锚点不跑”)。
 describe('preview image view math', () => {
   const image = { width: 1600, height: 1000 }

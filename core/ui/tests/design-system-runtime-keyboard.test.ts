@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(运行模式和权限菜单可通过键盘完整操作并恢复焦点)。
+// user:“确保视觉、功能和交互不退化”+(运行模式和权限菜单可通过键盘完整操作并恢复焦点)。
 describe('runtime menu keyboard', () => {
   it('navigates both levels, selects options and returns focus', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

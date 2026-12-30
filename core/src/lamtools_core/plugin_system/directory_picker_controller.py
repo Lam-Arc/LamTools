@@ -1,4 +1,4 @@
-"""说明：(目录控制器只包装真实项目内browse能力)。"""
+"""user:“第二阶段结束后 就继续开展第三阶段”+(目录控制器只包装真实项目内browse能力)。"""
 import asyncio
 from pathlib import Path
 
@@ -52,7 +52,7 @@ class PluginDirectoryPickerController:
         try:
             self._check()
             try:
-                # 说明：(原browse在线程执行，取消后等待真实扫描或目录创建结算)。
+                # user:“复用原宿主权威”+(原browse在线程执行，取消后等待真实扫描或目录创建结算)。
                 result = await finish_on_cancel(asyncio.to_thread(getattr(self._picker, method), *args, **kwargs),
                                                 name='directory-picker-' + method)
             except DirectoryPickerError as error:

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import SundaySegmented from '../src/components/SundaySegmented.vue'
 import WorkflowQueuePanel from '../../src/lamtools_core/plugins/bundled/workflow/ui/WorkflowQueuePanel.vue'
 
-// 说明：(队列标签支持键盘切换且只保留一个 Tab 入口)。
+// user:“确保视觉、功能和交互不退化”+(队列标签支持键盘切换且只保留一个 Tab 入口)。
 describe('workflow queue tabs', () => {
   it('switches, focuses and wraps with arrow and boundary keys', async () => {
     const wrapper = mount(WorkflowQueuePanel, { attachTo: document.body })
@@ -24,7 +24,7 @@ describe('workflow queue tabs', () => {
   })
 })
 
-// 说明：(扩展共享导航后原有分段单选仍可操作)。
+// user:“确保视觉、功能和交互不退化”+(扩展共享导航后原有分段单选仍可操作)。
 it('preserves radio group keyboard selection', async () => {
   const wrapper = mount(SundaySegmented, { attachTo: document.body, props: { modelValue: 'a', label: '选项', options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }] } })
   const buttons = wrapper.findAll('[role="radio"]')

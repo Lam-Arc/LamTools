@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(真实浏览器检查消息在深浅主题下的呈现和展开)。
+// user:“确保视觉、功能和交互不退化”+(真实浏览器检查消息在深浅主题下的呈现和展开)。
 describe('message gallery browser', () => {
   it('shows user and assistant messages and expands a long message in both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

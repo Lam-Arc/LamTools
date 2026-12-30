@@ -48,6 +48,7 @@
       "event"
     ],
     "callers": [
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue",
       "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SettingsView.vue"
     ],
     "previewCallers": [
@@ -92,7 +93,8 @@
       "event"
     ],
     "callers": [
-      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue"
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue",
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyWorkspaceView.vue"
     ],
     "previewCallers": []
   },
@@ -159,11 +161,26 @@
       "event"
     ],
     "callers": [
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue",
       "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SettingsView.vue"
     ],
     "previewCallers": [
       "core/ui/src/design-system/NetworkProxyPreview.vue"
     ]
+  },
+  {
+    "path": "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyWorkspaceView.vue",
+    "name": "ProxyWorkspaceView",
+    "signals": [
+      "button",
+      "switch",
+      "select",
+      "event"
+    ],
+    "callers": [
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkApp.vue"
+    ],
+    "previewCallers": []
   },
   {
     "path": "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/QuickPanel.vue",
@@ -215,6 +232,19 @@
     "previewCallers": [
       "core/ui/src/design-system/Gallery.vue"
     ]
+  },
+  {
+    "path": "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SubscriptionJobStatus.vue",
+    "name": "SubscriptionJobStatus",
+    "signals": [
+      "button",
+      "event"
+    ],
+    "callers": [
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue",
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyWorkspaceView.vue"
+    ],
+    "previewCallers": []
   },
   {
     "path": "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TrafficDonut.vue",
@@ -648,8 +678,7 @@
       "button",
       "dialog",
       "event",
-      "grid",
-      "flex"
+      "grid"
     ],
     "callers": [
       "core/ui/src/core-app/AndroidApp.vue"
@@ -665,8 +694,6 @@
       "event",
       "grid",
       "flex",
-      "animation",
-      "reduced-motion",
       "tokens"
     ],
     "callers": [
@@ -860,6 +887,7 @@
     "name": "ComposerBar",
     "signals": [
       "event",
+      "flex",
       "tokens"
     ],
     "callers": [
@@ -868,6 +896,27 @@
       "core/ui/src/components/WorkspaceShell.vue",
       "core/ui/src/index.ts",
       "core/ui/src/pet/ui/SessionCard.vue"
+    ],
+    "previewCallers": [
+      "core/ui/src/design-system/ComposerPreview.vue"
+    ]
+  },
+  {
+    "path": "core/ui/src/components/ComposerDictation.vue",
+    "name": "ComposerDictation",
+    "signals": [
+      "button",
+      "dialog",
+      "event",
+      "grid",
+      "flex",
+      "animation",
+      "reduced-motion",
+      "theme",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/app/LamToolsApp.vue"
     ],
     "previewCallers": [
       "core/ui/src/design-system/ComposerPreview.vue"
@@ -1252,6 +1301,7 @@
     ],
     "callers": [
       "core/ui/src/components/CoreExecutionControls.vue",
+      "core/ui/src/components/RealtimeModeEntry.vue",
       "core/ui/src/index.ts"
     ],
     "previewCallers": []
@@ -1534,8 +1584,6 @@
       "core/ui/src/components/CoreAppPage.vue",
       "core/ui/src/components/CoreProjectSettings.vue",
       "core/ui/src/components/CoreSubAgentEditor.vue",
-      "core/ui/src/components/OnboardingWizard.vue",
-      "core/ui/src/data/providerSetup.ts",
       "core/ui/src/index.ts"
     ],
     "previewCallers": [
@@ -1955,14 +2003,136 @@
     "previewCallers": []
   },
   {
-    "path": "core/ui/src/components/DeviceConnectionCard.vue",
-    "name": "DeviceConnectionCard",
+    "path": "core/ui/src/components/CustomSystemPromptCard.vue",
+    "name": "CustomSystemPromptCard",
     "signals": [
+      "button",
+      "switch",
+      "event",
+      "flex",
+      "theme",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreSettings.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/DesktopInboxFolder.vue",
+    "name": "DesktopInboxFolder",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "theme"
+    ],
+    "callers": [],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/DesktopLocalAcquisition.vue",
+    "name": "DesktopLocalAcquisition",
+    "signals": [
+      "button",
+      "checkbox",
+      "select",
+      "event",
+      "grid",
+      "flex",
+      "animation",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreModelCatalog.vue",
+      "core/ui/src/components/DesktopLocalLibrary.vue",
+      "core/ui/src/components/DesktopLocalModels.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/DesktopLocalHub.vue",
+    "name": "DesktopLocalHub",
+    "signals": [
+      "button",
+      "switch",
+      "select",
+      "event",
+      "grid",
+      "flex"
+    ],
+    "callers": [
+      "core/ui/src/components/DesktopLocalModels.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/DesktopLocalLibrary.vue",
+    "name": "DesktopLocalLibrary",
+    "signals": [
+      "button",
+      "event",
       "grid",
       "flex",
       "theme"
     ],
     "callers": [
+      "core/ui/src/components/DesktopLocalModels.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/DesktopLocalModels.vue",
+    "name": "DesktopLocalModels",
+    "signals": [
+      "button",
+      "switch",
+      "select",
+      "event",
+      "grid",
+      "flex",
+      "animation",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreModelCatalog.vue",
+      "core/ui/src/components/OnboardingWizard.vue"
+    ],
+    "previewCallers": [
+      "core/ui/src/design-system/Gallery.vue"
+    ]
+  },
+  {
+    "path": "core/ui/src/components/DeviceConnectionCard.vue",
+    "name": "DeviceConnectionCard",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/RemoteConnectionPanel.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/DevicePairingSheet.vue",
+    "name": "DevicePairingSheet",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/AndroidRemoteConnect.vue",
       "core/ui/src/components/RemoteConnectionPanel.vue"
     ],
     "previewCallers": []
@@ -2003,6 +2173,19 @@
     "previewCallers": []
   },
   {
+    "path": "core/ui/src/components/DownloadJoinReceipt.vue",
+    "name": "DownloadJoinReceipt",
+    "signals": [
+      "button",
+      "event"
+    ],
+    "callers": [
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue",
+      "core/ui/src/components/DesktopLocalModels.vue"
+    ],
+    "previewCallers": []
+  },
+  {
     "path": "core/ui/src/components/FbTreeItem.vue",
     "name": "FbTreeItem",
     "signals": [
@@ -2031,6 +2214,24 @@
     ],
     "previewCallers": [
       "core/ui/src/design-system/Gallery.vue"
+    ]
+  },
+  {
+    "path": "core/ui/src/components/FirstRunChecklist.vue",
+    "name": "FirstRunChecklist",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "animation",
+      "reduced-motion",
+      "theme",
+      "tokens"
+    ],
+    "callers": [],
+    "previewCallers": [
+      "core/ui/src/design-system/FirstRunPreview.vue"
     ]
   },
   {
@@ -2271,6 +2472,19 @@
     ]
   },
   {
+    "path": "core/ui/src/components/LocalFilesHome.vue",
+    "name": "LocalFilesHome",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "theme"
+    ],
+    "callers": [],
+    "previewCallers": []
+  },
+  {
     "path": "core/ui/src/components/LocalFilesView.vue",
     "name": "LocalFilesView",
     "signals": [
@@ -2287,6 +2501,18 @@
     ],
     "callers": [
       "core/ui/src/components/LibraryHomeView.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/ManagedDownloads.vue",
+    "name": "ManagedDownloads",
+    "signals": [
+      "button",
+      "event"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreSplitPluginPage.vue"
     ],
     "previewCallers": []
   },
@@ -2479,6 +2705,23 @@
     ],
     "callers": [
       "core/ui/src/app/LamToolsApp.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/OnboardingVoiceSetup.vue",
+    "name": "OnboardingVoiceSetup",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "animation",
+      "reduced-motion",
+      "theme",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/components/OnboardingWizard.vue"
     ],
     "previewCallers": []
   },
@@ -2822,6 +3065,26 @@
     "previewCallers": []
   },
   {
+    "path": "core/ui/src/components/RealtimeModeEntry.vue",
+    "name": "RealtimeModeEntry",
+    "signals": [
+      "button",
+      "switch",
+      "dialog",
+      "event",
+      "grid",
+      "flex",
+      "animation",
+      "reduced-motion",
+      "theme",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/app/LamToolsApp.vue"
+    ],
+    "previewCallers": []
+  },
+  {
     "path": "core/ui/src/components/ReferenceItems.vue",
     "name": "ReferenceItems",
     "signals": [
@@ -2845,6 +3108,7 @@
     "signals": [
       "button",
       "checkbox",
+      "switch",
       "dialog",
       "event",
       "grid",
@@ -2867,8 +3131,6 @@
       "event",
       "grid",
       "flex",
-      "animation",
-      "reduced-motion",
       "theme"
     ],
     "callers": [
@@ -2977,6 +3239,25 @@
       "core/ui/src/components/SundayRemoteDesktop.vue"
     ],
     "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/ReplyReader.vue",
+    "name": "ReplyReader",
+    "signals": [
+      "button",
+      "select",
+      "event",
+      "flex",
+      "animation",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/MessageView.vue"
+    ],
+    "previewCallers": [
+      "core/ui/src/design-system/Gallery.vue"
+    ]
   },
   {
     "path": "core/ui/src/components/RightSidebarChecklist.vue",
@@ -3248,6 +3529,43 @@
     "previewCallers": []
   },
   {
+    "path": "core/ui/src/components/settings/SpeechRecognitionSettings.vue",
+    "name": "SpeechRecognitionSettings",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreSettings.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/settings/SpeechSynthesisSettings.vue",
+    "name": "SpeechSynthesisSettings",
+    "signals": [
+      "button",
+      "switch",
+      "select",
+      "event",
+      "grid",
+      "flex",
+      "reduced-motion",
+      "theme",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreSettings.vue"
+    ],
+    "previewCallers": [
+      "core/ui/src/design-system/Gallery.vue"
+    ]
+  },
+  {
     "path": "core/ui/src/components/SettingsDraftDialog.vue",
     "name": "SettingsDraftDialog",
     "signals": [],
@@ -3297,6 +3615,7 @@
     "signals": [],
     "callers": [
       "core/ui/src/components/CoreUpdateCard.vue",
+      "core/ui/src/components/DesktopLocalModels.vue",
       "core/ui/src/components/PluginRegionBlocks.vue",
       "core/ui/src/components/RightSidebarWidgetRenderer.vue",
       "core/ui/src/components/TransferPanel.vue"
@@ -3358,11 +3677,13 @@
       "event"
     ],
     "callers": [
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue",
       "core/ui/src/components/CoreBubbleAppearance.vue",
       "core/ui/src/components/CoreGeneralEditor.vue",
       "core/ui/src/components/CoreModelCatalog.vue",
       "core/ui/src/components/CorePluginSystemEditor.vue",
       "core/ui/src/components/CoreSettings.vue",
+      "core/ui/src/components/DesktopLocalModels.vue",
       "core/ui/src/components/RemoteFileTransfer.vue",
       "core/ui/src/components/RemoteSessionControls.vue",
       "core/ui/src/components/ThemeEditor.vue"
@@ -3370,6 +3691,142 @@
     "previewCallers": [
       "core/ui/src/design-system/Gallery.vue"
     ]
+  },
+  {
+    "path": "core/ui/src/components/SundayStatus.vue",
+    "name": "SundayStatus",
+    "signals": [
+      "flex"
+    ],
+    "callers": [
+      "core/ui/src/components/ArtifactPanel.vue",
+      "core/ui/src/components/BrowserHomeView.vue",
+      "core/ui/src/components/ChatOutlineNavigator.vue",
+      "core/ui/src/components/ChatThread.vue",
+      "core/ui/src/components/CoreArrangeManager.vue",
+      "core/ui/src/components/CoreAuxiliaryChat.vue",
+      "core/ui/src/components/CoreGeneralEditor.vue",
+      "core/ui/src/components/CoreHooksEditor.vue",
+      "core/ui/src/components/CoreImageGenEditor.vue",
+      "core/ui/src/components/CoreLoadToolsEditor.vue",
+      "core/ui/src/components/CoreModelCatalog.vue",
+      "core/ui/src/components/CoreModelThinkingMenu.vue",
+      "core/ui/src/components/CorePingEditor.vue",
+      "core/ui/src/components/CoreProjectPicker.vue",
+      "core/ui/src/components/CoreProjectSettings.vue",
+      "core/ui/src/components/CoreQuestionGroup.vue",
+      "core/ui/src/components/CoreResourceStats.vue",
+      "core/ui/src/components/CoreRuntimeMenu.vue",
+      "core/ui/src/components/CoreSettings.vue",
+      "core/ui/src/components/CoreSplitBrowser.vue",
+      "core/ui/src/components/CoreSplitContent.vue",
+      "core/ui/src/components/CoreSplitFileTree.vue",
+      "core/ui/src/components/CoreSplitPluginPage.vue",
+      "core/ui/src/components/CoreSplitPreview.vue",
+      "core/ui/src/components/CoreSplitTextEditor.vue",
+      "core/ui/src/components/CoreSubAgentPanel.vue",
+      "core/ui/src/components/CoreSubAgentView.vue",
+      "core/ui/src/components/CoreWebSearchEditor.vue",
+      "core/ui/src/components/CoreWorkspaceTabDrawer.vue",
+      "core/ui/src/components/DevicePairingSheet.vue",
+      "core/ui/src/components/LibraryNotesView.vue",
+      "core/ui/src/components/LocalFilesView.vue",
+      "core/ui/src/components/PluginModeHost.vue",
+      "core/ui/src/components/RemoteConnectionPanel.vue",
+      "core/ui/src/components/RemoteDesktopView.vue",
+      "core/ui/src/components/RemoteFileTransfer.vue",
+      "core/ui/src/components/RemoteSessionControls.vue",
+      "core/ui/src/components/RightSidebarChecklist.vue",
+      "core/ui/src/components/RightSidebarModule.vue",
+      "core/ui/src/components/RightSidebarProcesses.vue",
+      "core/ui/src/components/RightSidebarWidgetRenderer.vue",
+      "core/ui/src/components/SearchShell.vue",
+      "core/ui/src/components/SendToDeviceMenu.vue",
+      "core/ui/src/components/TransferPanel.vue",
+      "core/ui/src/components/UiSelect.vue",
+      "core/ui/src/components/WikiView.vue",
+      "core/ui/src/file-library/DeviceFileTransfer.vue",
+      "core/ui/src/file-library/DeviceFiles.vue",
+      "core/ui/src/file-library/ProjectFiles.vue",
+      "core/ui/src/file-library/ReceiveToLibrary.vue",
+      "core/ui/src/preview/PreviewImageViewer.vue",
+      "core/ui/src/preview/PreviewMediaPlayer.vue",
+      "core/ui/src/preview/PreviewPdfViewer.vue",
+      "core/ui/src/preview/PreviewSurface.vue",
+      "core/ui/src/preview/PreviewTextViewer.vue",
+      "core/ui/src/study/NotesManager.vue",
+      "core/ui/src/study/SelectionAssistant.vue",
+      "core/ui/src/study/StudyGraph.vue",
+      "core/ui/src/study/StudyNoteRelationGraph.vue",
+      "core/ui/src/study/StudyNoteTree.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/SundayStatusMark.vue",
+    "name": "SundayStatusMark",
+    "signals": [
+      "event",
+      "animation",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/app/LamToolsApp.vue",
+      "core/ui/src/components/AndroidRemoteDevices.vue",
+      "core/ui/src/components/ArtifactPanel.vue",
+      "core/ui/src/components/CoreAppPage.vue",
+      "core/ui/src/components/CoreArrangeManager.vue",
+      "core/ui/src/components/CoreAuxiliaryChat.vue",
+      "core/ui/src/components/CoreGeneralEditor.vue",
+      "core/ui/src/components/CoreGoalStrip.vue",
+      "core/ui/src/components/CoreImageGenEditor.vue",
+      "core/ui/src/components/CoreLoadToolsEditor.vue",
+      "core/ui/src/components/CorePluginSystemEditor.vue",
+      "core/ui/src/components/CoreQueuedInputTray.vue",
+      "core/ui/src/components/CoreSettings.vue",
+      "core/ui/src/components/CoreSplitBrowser.vue",
+      "core/ui/src/components/CoreSplitContent.vue",
+      "core/ui/src/components/CoreSplitFileTree.vue",
+      "core/ui/src/components/CoreSplitPluginPage.vue",
+      "core/ui/src/components/CoreSplitPreview.vue",
+      "core/ui/src/components/CoreSplitTextEditor.vue",
+      "core/ui/src/components/CoreSubAgentDialog.vue",
+      "core/ui/src/components/CoreSubAgentPanel.vue",
+      "core/ui/src/components/CoreSubAgentView.vue",
+      "core/ui/src/components/CoreSubmissionStatus.vue",
+      "core/ui/src/components/CoreToastHost.vue",
+      "core/ui/src/components/CoreWebSearchEditor.vue",
+      "core/ui/src/components/DirectCallView.vue",
+      "core/ui/src/components/LibraryNotesView.vue",
+      "core/ui/src/components/LocalFilesView.vue",
+      "core/ui/src/components/MaterialsView.vue",
+      "core/ui/src/components/MemoryView.vue",
+      "core/ui/src/components/MessageView.vue",
+      "core/ui/src/components/MobileChatList.vue",
+      "core/ui/src/components/PlanLibraryView.vue",
+      "core/ui/src/components/PluginMarket.vue",
+      "core/ui/src/components/RemoteConnectionPanel.vue",
+      "core/ui/src/components/RemoteConnectionProgress.vue",
+      "core/ui/src/components/RightSidebarChecklist.vue",
+      "core/ui/src/components/RightSidebarRag.vue",
+      "core/ui/src/components/RightSidebarRuntimeStatus.vue",
+      "core/ui/src/components/RuntimeChecklistCard.vue",
+      "core/ui/src/components/SearchShell.vue",
+      "core/ui/src/components/SessionSidebar.vue",
+      "core/ui/src/components/SundayStatus.vue",
+      "core/ui/src/components/TransferPanel.vue",
+      "core/ui/src/preview/PreviewImageViewer.vue",
+      "core/ui/src/preview/PreviewMediaPlayer.vue",
+      "core/ui/src/preview/PreviewPdfViewer.vue",
+      "core/ui/src/preview/PreviewSurface.vue",
+      "core/ui/src/preview/PreviewTextViewer.vue",
+      "core/ui/src/study/NotesManager.vue",
+      "core/ui/src/study/StudyNoteRelationGraph.vue",
+      "core/ui/src/study/StudySidebar.vue",
+      "core/ui/src/study/StudyView.vue"
+    ],
+    "previewCallers": []
   },
   {
     "path": "core/ui/src/components/SundaySwitch.vue",
@@ -3391,11 +3848,16 @@
       "core/ui/src/components/CorePluginSystemEditor.vue",
       "core/ui/src/components/CoreSettings.vue",
       "core/ui/src/components/CoreSkillsEditor.vue",
+      "core/ui/src/components/CustomSystemPromptCard.vue",
+      "core/ui/src/components/DesktopLocalHub.vue",
+      "core/ui/src/components/DesktopLocalModels.vue",
       "core/ui/src/components/OnboardingWizard.vue",
+      "core/ui/src/components/RealtimeModeEntry.vue",
+      "core/ui/src/components/RemoteConnectionPanel.vue",
       "core/ui/src/components/RemoteSessionControls.vue",
       "core/ui/src/components/ThemeStudio.vue",
       "core/ui/src/components/settings/MessageStreamSettings.vue",
-      "core/ui/src/tray/TrayPanel.vue"
+      "core/ui/src/components/settings/SpeechSynthesisSettings.vue"
     ],
     "previewCallers": [
       "core/ui/src/design-system/Gallery.vue"
@@ -3543,6 +4005,7 @@
       "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/HomeView.vue",
       "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/NetworkSettings.vue",
       "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyView.vue",
+      "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/ProxyWorkspaceView.vue",
       "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/QuickPanel.vue",
       "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/SecurityView.vue",
       "core/src/lamtools_core/plugins/bundled/network-exploration/ui/src/TransferView.vue",
@@ -3562,6 +4025,7 @@
       "core/ui/src/components/CoreSkillsEditor.vue",
       "core/ui/src/components/CoreSubAgentEditor.vue",
       "core/ui/src/components/CoreWebSearchEditor.vue",
+      "core/ui/src/components/DesktopLocalModels.vue",
       "core/ui/src/components/DirectCallView.vue",
       "core/ui/src/components/LibraryHomeView.vue",
       "core/ui/src/components/LibraryNotesView.vue",
@@ -3574,6 +4038,7 @@
       "core/ui/src/components/ThemeAreaEditor.vue",
       "core/ui/src/components/ThemeStudio.vue",
       "core/ui/src/components/settings/MessageStreamSettings.vue",
+      "core/ui/src/components/settings/SpeechSynthesisSettings.vue",
       "core/ui/src/index.ts",
       "core/ui/src/pet/ui/CaptureEditor.vue",
       "core/ui/src/pet/ui/PetPreview.vue",
@@ -3593,6 +4058,24 @@
     ],
     "callers": [
       "core/ui/src/components/MessageView.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/VoiceWorkshop.vue",
+    "name": "VoiceWorkshop",
+    "signals": [
+      "button",
+      "dialog",
+      "event",
+      "grid",
+      "flex",
+      "reduced-motion",
+      "theme",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/components/settings/SpeechSynthesisSettings.vue"
     ],
     "previewCallers": []
   },
@@ -3745,6 +4228,20 @@
     "previewCallers": [
       "core/ui/src/design-system/Gallery.vue"
     ]
+  },
+  {
+    "path": "core/ui/src/design-system/FirstRunPreview.vue",
+    "name": "FirstRunPreview",
+    "signals": [
+      "button",
+      "checkbox",
+      "event",
+      "grid",
+      "flex",
+      "tokens"
+    ],
+    "callers": [],
+    "previewCallers": []
   },
   {
     "path": "core/ui/src/design-system/Gallery.vue",
@@ -4067,6 +4564,17 @@
     "previewCallers": []
   },
   {
+    "path": "core/ui/src/file-library/DownloadList.vue",
+    "name": "DownloadList",
+    "signals": [
+      "button",
+      "event",
+      "grid"
+    ],
+    "callers": [],
+    "previewCallers": []
+  },
+  {
     "path": "core/ui/src/file-library/ProjectFiles.vue",
     "name": "ProjectFiles",
     "signals": [
@@ -4104,6 +4612,7 @@
     "name": "FluentFileIcon",
     "signals": [],
     "callers": [
+      "core/ui/src/components/LocalFilesHome.vue",
       "core/ui/src/components/LocalFilesView.vue"
     ],
     "previewCallers": []
@@ -4409,6 +4918,7 @@
     "callers": [
       "core/ui/src/components/CoreSplitPreview.vue",
       "core/ui/src/components/LocalFilesView.vue",
+      "core/ui/src/file-library/DownloadList.vue",
       "core/ui/src/preview/PreviewSurface.vue"
     ],
     "previewCallers": []
@@ -4655,11 +5165,7 @@
     "signals": [
       "button",
       "switch",
-      "event",
-      "grid",
-      "flex",
-      "theme",
-      "tokens"
+      "event"
     ],
     "callers": [
       "core/desktop/src/tray.ts"

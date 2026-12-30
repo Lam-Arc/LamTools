@@ -29,6 +29,7 @@ from .persistence_host import RevisionConflictError
 from .queue_state import effective_thread_status
 from .rust_db import RustDbError
 from .session_autotitle import is_default_title
+from .session_architecture import PROTAGONIST_TITLE, is_protagonist_session, is_protagonist_project
 from .snapshot_store import CoreAppSnapshotProjector, prune_orphan_turns, slim_registry_inline_images
 from .runtime_permissions import (
     load_global_runtime_controls,
@@ -98,11 +99,11 @@ class CoreDbSessionStore:
 
     def _remember_runtime_preferences(self, session: SessionRecord) -> None:
         self._runtime_preferences_by_session[session.id] = session_runtime_preferences(
-            session.metadata
+            session.metadata, global_controls={"permission_preset": "ask"}
         )
 
     async def _publish_sync_changes(self, change_ids: list[str]) -> None:
-        # 说明：(通知失败不能覆盖已经提交的会话写入结果)。
+        # user:“错误发生在宿主自己的写入/同步路径上”+(通知失败不能覆盖已经提交的会话写入结果)。
         from .sync_notifications import publish_committed_changes
         await publish_committed_changes(self._sync_journal, self._sync_publisher, change_ids)
 
@@ -126,9 +127,11 @@ class CoreDbSessionStore:
         return self._is_visible(str(row.thread_id), _session_metadata(row.snapshot_json))
 
     async def create(self, session: SessionRecord) -> SessionRecord:
-        # 说明：”+(来源项目和只读权限在创建时绑定，切换主区项目不会串到辅助会话)。
+        # user:“做成真正的“主聊天助手””+(来源项目和只读权限在创建时绑定，切换主区项目不会串到辅助会话)。
         from .auxiliary_chat import bind_auxiliary_session
         await bind_auxiliary_session(self, session)
+        if is_protagonist_session(session.id):
+            raise ValueError("Sunday protagonist is created by Core")
         db = self._db_provider()
         if not self._is_visible(session.id, session.metadata):
             raise ValueError("Session owner plugin is disabled or unavailable")
@@ -140,9 +143,12 @@ class CoreDbSessionStore:
             project_exists = False
             if requested_root:
                 async with db.session_factory() as connection:
-                    project_exists = await connection.scalar(
+                    project_id = await connection.scalar(
                         select(CoreProject.id).where(CoreProject.work_root == requested_root)
-                    ) is not None
+                    )
+                    if project_id and is_protagonist_project(project_id):
+                        raise ValueError("Sunday home has exactly one conversation")
+                    project_exists = project_id is not None
             if not project_exists:
                 await db.project_store.ensure_fallback_project(
                     self._fallback_work_root,
@@ -251,7 +257,7 @@ class CoreDbSessionStore:
         # Future legacy imports remain readable until explicit maintenance;
         # settings changes must not silently alter their established base.
         if "runtime_preferences" not in record.metadata:
-            record.metadata = with_session_runtime_preferences(record.metadata, global_controls={})
+            record.metadata = with_session_runtime_preferences(record.metadata, global_controls={"permission_preset": "ask"})
         self._remember_runtime_preferences(record)
         return record
 
@@ -260,8 +266,8 @@ class CoreDbSessionStore:
         return result[0] if result is not None else None
 
     async def get_readonly_revision(self, session_id: str) -> tuple[SessionRecord, int] | None:
-        # 说明：(插件只读查询沿用会话可见性，不补写旧权限偏好，不刷新运行权限缓存)。
-        # 说明：(元数据和修订必须来自同一行读取，禁止拿旧元数据配新修订覆盖并发修改)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(插件只读查询沿用会话可见性，不补写旧权限偏好，不刷新运行权限缓存)。
+        # user:“继续，把 2 阶段都做完”+(元数据和修订必须来自同一行读取，禁止拿旧元数据配新修订覆盖并发修改)。
         db = self._db_provider()
         async with db.session_factory() as connection:
             row = await connection.get(CoreThreadSnapshot, session_id)
@@ -274,7 +280,7 @@ class CoreDbSessionStore:
         return record, revision
 
     async def scan_readonly(self, *, after_id: str = "", scan_limit: int = 1000):
-        # 说明：(分页查询限制数据库扫描，隐藏行只供宿主推进内部游标，不能公开元数据或触发旧数据写回)。
+        # user:“继续，把 2 阶段都做完”+(分页查询限制数据库扫描，隐藏行只供宿主推进内部游标，不能公开元数据或触发旧数据写回)。
         if type(scan_limit) is not int or not 1 <= scan_limit <= 1000:
             raise ValueError("scan_limit must be within [1, 1000]")
         db = self._db_provider()
@@ -287,12 +293,12 @@ class CoreDbSessionStore:
         return result, len(rows) > scan_limit
 
     async def list(self, member_id: str | None = None) -> list[SessionRecord]:
-        # 说明：(一次会话列表刷新共用同一份插件可见性判断)。
+        # user:“优化”+(一次会话列表刷新共用同一份插件可见性判断)。
         is_visible = session_visibility_for_batch(self._session_visible)
         db = self._db_provider()
         rust_db = getattr(db, "rust_db", None)
         if rust_db is not None and rust_db.is_active:
-            # 说明：(会话列表仅从 Rust 缓存读取轻量摘要，避免把整库 snapshot_json 拖进 Python)。
+            # user:“加载/切换/多会话多 agent 同时读写”+(会话列表仅从 Rust 缓存读取轻量摘要，避免把整库 snapshot_json 拖进 Python)。
             summaries = await rust_db.call("list_session_summaries")
             records = []
             for item in summaries:
@@ -327,15 +333,64 @@ class CoreDbSessionStore:
             ]
         for record in records:
             if "runtime_preferences" not in record.metadata:
-                record.metadata = with_session_runtime_preferences(record.metadata, global_controls={})
+                record.metadata = with_session_runtime_preferences(record.metadata, global_controls={"permission_preset": "ask"})
             self._remember_runtime_preferences(record)
         return [record for record in records if member_id is None or record.member_id == member_id]
+
+
+    async def list_completion_ids(self, session_ids: list[str]) -> dict[str, str]:
+        """Stable display-only identity; session edits are not completions."""
+        if not session_ids:
+            return {}
+        db = self._db_provider()
+        turn = CoreThreadSnapshotTurn
+        thread = CoreThreadSnapshot
+        latest = (
+            select(turn.turn_id)
+            # Fixed literals deliberately match the partial index predicate;
+            # SQLite cannot infer it from bound status parameters.
+            .where(
+                turn.thread_id == thread.thread_id,
+                text("core_thread_snapshot_turns.status IN ('completed', 'done')"),
+            )
+            .order_by(turn.seq.desc(), turn.turn_id.desc())
+            .limit(1)
+            .correlate(thread)
+            .scalar_subquery()
+        )
+        result: dict[str, str] = {}
+        async with db.session_factory() as connection:
+            for start in range(0, len(session_ids), 400):
+                ids = session_ids[start : start + 400]
+                rows = (await connection.execute(
+                    select(thread.thread_id, latest).where(thread.thread_id.in_(ids))
+                )).all()
+                for thread_id, turn_id in rows:
+                    if turn_id:
+                        result[thread_id] = turn_id
+                # Older databases keep their terminal turns inline rather than
+                # in the indexed projection. Read only those legacy turn fields.
+                legacy = [thread_id for thread_id, turn_id in rows if not turn_id]
+                if not legacy:
+                    continue
+                inline = (await connection.execute(
+                    select(
+                        thread.thread_id,
+                        func.json_extract(thread.snapshot_json, "$.turns"),
+                        func.json_extract(thread.snapshot_json, "$.core.turns"),
+                    ).where(thread.thread_id.in_(legacy))
+                )).all()
+                for thread_id, app, core in inline:
+                    best = _last_inline_completed_turn(app, core)
+                    if best:
+                        result[thread_id] = best
+        return result
 
 
     async def migrate_legacy_metadata(self) -> int:
         """Explicit startup repair, never invoked by a history or list read."""
         db = self._db_provider()
-        global_controls = load_global_runtime_controls()
+        global_controls = load_global_runtime_controls(default_preset="ask")
         is_visible = session_visibility_for_batch(self._session_visible)
         model = CoreThreadSnapshot
         root = func.coalesce(func.json_extract(model.snapshot_json, "$.session.metadata.work_root"), "")
@@ -435,6 +490,12 @@ class CoreDbSessionStore:
         db = self._db_provider()
         if not self._is_visible(session.id, session.metadata):
             raise KeyError(session.id)
+        if is_protagonist_session(session.id):
+            existing = await self.get_readonly(session.id)
+            if existing is None:
+                raise KeyError(session.id)
+            session.title = PROTAGONIST_TITLE
+            session.metadata = {**session.metadata, "work_root": existing.metadata["work_root"]}
         session.updated_at = datetime.now()
 
         change_ids: list[str] = []
@@ -516,6 +577,13 @@ class CoreDbSessionStore:
         only_if_title_default: bool = False,
         expected_revision: int | None = None,
     ) -> SessionRecord | None:
+        if is_protagonist_session(session_id):
+            if title is not None and title != PROTAGONIST_TITLE:
+                raise ValueError("Sunday protagonist has a fixed title")
+            if metadata is not None and "work_root" in metadata:
+                existing = await self.get_readonly(session_id)
+                if existing and metadata["work_root"] != existing.metadata.get("work_root"):
+                    raise ValueError("Sunday protagonist has a fixed workspace")
         db = self._db_provider()
         change_ids: list[str] = []
         rust_db = getattr(db, "rust_db", None)
@@ -616,6 +684,8 @@ class CoreDbSessionStore:
         return result
 
     async def delete(self, session_id: str, *, expected_revision: int | None = None) -> bool:
+        if is_protagonist_session(session_id):
+            return False
         db = self._db_provider()
         change_ids: list[str] = []
         rust_db = getattr(db, "rust_db", None)
@@ -754,7 +824,7 @@ def _session_state(session: SessionRecord, *, messages=None) -> dict:
 
 
 def _thread_entity(session: SessionRecord, state: dict[str, Any]) -> dict[str, Any]:
-    # 说明：(会话正文按需通过
+    # user:“同步日志不存整份快照，只存版本/游标”+(会话正文按需通过
     # thread.resume / thread.history 拉取；客户端只用 revision 推进 CAS，
     # snapshot_required 告诉它需要时去取一份权威快照)。
     return {
@@ -932,6 +1002,24 @@ async def delete_session_records(connection, session_ids: list[str]) -> None:
     await connection.execute(delete(CoreArrangeJob).where(CoreArrangeJob.thread_id.in_(owned_ids)))
     # Managed blobs may be shared by different attachment IDs, and reference
     # records may point at user-owned files. This transaction deletes rows only.
+
+
+def _last_inline_completed_turn(*sources: object) -> str:
+    candidates: list[tuple[int, str]] = []
+    for value in sources:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        if not isinstance(value, dict):
+            continue
+        for turn_id, turn in value.items():
+            if not turn_id or not isinstance(turn, dict) or turn.get("status") not in ("completed", "done"):
+                continue
+            seq = turn.get("last_seq") or turn.get("seq") or 0
+            candidates.append((seq if isinstance(seq, int) else 0, turn_id))
+    return max(candidates, default=(0, ""))[1]
 
 
 def session_record_from_snapshot(row: CoreThreadSnapshot) -> SessionRecord:

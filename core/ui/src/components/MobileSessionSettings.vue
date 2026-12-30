@@ -20,7 +20,8 @@
       </header>
 
       <div class="mobile-session__body">
-        <!-- 说明：(信息按组排列；名称点开才进入重命名)。 -->
+        <!-- user:“显示会话名称、参与者 / Agent、关联项目或工作区、当前执行设备、
+             创建时间等必要信息”+(信息按组排列；名称点开才进入重命名)。 -->
         <section class="mobile-session__card">
           <button type="button" class="mobile-session__row" data-mobile-session-rename @click="emit('rename')">
             <span class="mobile-session__label">{{ t('会话名称') }}</span>
@@ -59,7 +60,7 @@
           </button>
         </section>
 
-        <!-- 说明：(单独一组、红色，点了还要二次确认)。 -->
+        <!-- user:“删除会话必须是明确的管理操作”+(单独一组、红色，点了还要二次确认)。 -->
         <section class="mobile-session__card">
           <button type="button" class="mobile-session__row is-danger" data-mobile-session-delete @click="emit('delete')">
             <span class="mobile-session__label">{{ t('删除会话') }}</span>
@@ -76,7 +77,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
 
 /**
- * 说明：(会话信息单独一页：
+ * user:“L3 会话设置：顶部 `··· → 会话信息`”+(会话信息单独一页：
  * 基础信息、置顶、导出、删除。执行设备沿用 L2 顶栏的那份状态，不另说一套话)。
  */
 const props = defineProps<{
@@ -118,7 +119,7 @@ const createdLabel = computed(() => formatCreatedAt(props.createdAt))
 }
 
 .mobile-session__page {
-  /* 说明：(信息表单和顶栏共用一条阅读栏)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(信息表单和顶栏共用一条阅读栏)。 */
   width: min(100%, 880px);
   margin-inline: auto;
   box-sizing: border-box;

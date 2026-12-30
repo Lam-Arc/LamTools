@@ -1,4 +1,4 @@
-"""说明：(MCP资源复用原配置与传输，连接绑定插件启动代，列表/模板/读取不伪装工具执行授权)。"""
+"""user:“给我把 2 阶段做完，前端除外”+(MCP资源复用原配置与传输，连接绑定插件启动代，列表/模板/读取不伪装工具执行授权)。"""
 import asyncio
 import copy
 import json
@@ -82,7 +82,7 @@ class PluginMcpResourceConnection:
 
     async def aclose(self):
         self._closed = True
-        # 说明：(失败或被取消的关闭任务只保留诊断，后续重试必须重新执行原传输清理)。
+        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(失败或被取消的关闭任务只保留诊断，后续重试必须重新执行原传输清理)。
         if self._close_task is None or (self._close_task.done() and (self._close_task.cancelled() or self._close_task.exception() is not None)):
             self._close_task = asyncio.create_task(self._client.close(), name="plugin-mcp-resources-close")
             self._close_task.add_done_callback(lambda t: None if t.cancelled() else t.exception())

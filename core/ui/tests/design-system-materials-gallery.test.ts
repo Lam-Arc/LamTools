@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(资料库标签补全只操作本地示例)。
+// user:“直接渲染项目真实组件…交互测试”+(资料库标签补全只操作本地示例)。
 describe('materials gallery', () => {
   it('uses local tags for keyboard completion without opening a real file', async () => {
     const wrapper = mount(Gallery)

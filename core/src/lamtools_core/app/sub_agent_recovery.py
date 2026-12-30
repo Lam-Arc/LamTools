@@ -30,7 +30,7 @@ class _ProjectionSink:
         items = core_events_to_run_items([event], thread_id=event.session_id)
         if not items:
             return
-        # 说明：(对账投影只补发真正新落库的缺失状态，避免向活跃连接重复推送旧事件)
+        # user:“check，事件通道压力过高：可靠通道 32/64；已丢弃 257 帧可丢进度；正在自动恢复，无需操作”+(对账投影只补发真正新落库的缺失状态，避免向活跃连接重复推送旧事件)
         if hasattr(context.persistence, "append_batch_atomic"):
             envelopes = await context.persistence.append_batch_atomic(
                 run_item_events=items,
@@ -73,7 +73,7 @@ async def reconcile_sub_agent_state(*, context: Any, data_dir: Path | str,
     repaired = 0
     projection_sink = _ProjectionSink(context)
     for parent in parents:
-        # 说明：(对账复用真实所有者；冷启动的投影对象不取得执行权)。
+        # user:“修 问题严重的话 就重新设计”+(对账复用真实所有者；冷启动的投影对象不取得执行权)。
         supervisor = find_sub_agent_supervisor(parent, data_dir=database.parent) or SubAgentSupervisor(
             parent_thread_id=parent,
             database_path=database,
@@ -158,7 +158,7 @@ async def reconcile_sub_agent_state(*, context: Any, data_dir: Path | str,
                 # A process can stop after the registry commit but before its
                 # outbox insert. Reconstruct the same idempotent lifecycle fact.
                 supervisor._write_member_event(record, event)
-            # 说明：(仅对数据库里尚不存在的缺失状态通过幂等投影 sink 补发，不再向活跃连接重播全部历史子代理)
+            # user:“check，事件通道压力过高：可靠通道 32/64；已丢弃 257 帧可丢进度；正在自动恢复，无需操作”+(仅对数据库里尚不存在的缺失状态通过幂等投影 sink 补发，不再向活跃连接重播全部历史子代理)
             status_candidates.append((record, event, supervisor._member_status_event_id(record)))
         if status_candidates:
             existing_ids = await _existing_event_ids(

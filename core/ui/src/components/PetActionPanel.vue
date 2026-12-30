@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import UiSelect from '@/components/UiSelect.vue'
-// 说明：(动作、命中区和行为勾选使用共享控件，保留各自保存行为)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(动作、命中区和行为勾选使用共享控件，保留各自保存行为)。
 /**
  * 单只桌宠的动作与命中区编辑。
  *
- * 说明：
+ * user:“上传多张图即可定义动作；可自由增加‘挥手’等自定义表现动作”+
  * “表现动作可绑定点击/双击指定身体 Hitbox”+
  * (图片写到角色包后更新同一份配置；不执行脚本，也不新增物理能力。
  *  命中区只改 action/doubleAction 指针，不改变物理 AABB。)
@@ -62,7 +62,7 @@ const actionRows = computed(() => Object.entries(props.record.actions).map(([id,
 }))
 const actionIds = computed(() => Object.keys(props.record.actions))
 const behavior = computed(() => ({ ...DEFAULT_BEHAVIOR, ...props.record.behavior }))
-// 说明：(拖动仅更新预览，松开后仍按原有时机保存)。
+// user:“确保视觉、功能和交互不退化”+(拖动仅更新预览，松开后仍按原有时机保存)。
 const behaviorDraft = reactive({ activity: behavior.value.activity, restChance: behavior.value.restChance, mouseBias: behavior.value.mouseBias, exploreRadius: behavior.value.exploreRadius })
 watch(behavior, value => Object.assign(behaviorDraft, { activity: value.activity, restChance: value.restChance, mouseBias: value.mouseBias, exploreRadius: value.exploreRadius }))
 function stableActionId(base: string): string {
@@ -376,6 +376,7 @@ function removeHitbox(index: number): void {
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
 }
 .pet-action-panel__head {
@@ -394,6 +395,7 @@ function removeHitbox(index: number): void {
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;
@@ -412,6 +414,7 @@ function removeHitbox(index: number): void {
   gap: 8px;
   padding: 3px 5px;
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 .pet-action-panel__playback {
@@ -429,6 +432,7 @@ function removeHitbox(index: number): void {
   padding: 2px 5px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;
@@ -445,6 +449,7 @@ function removeHitbox(index: number): void {
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -466,6 +471,7 @@ function removeHitbox(index: number): void {
   padding: 3px 6px;
   border: 1px solid var(--border);
   border-radius: 5px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;
@@ -492,6 +498,7 @@ function removeHitbox(index: number): void {
   padding: 2px 4px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--control);
   color: var(--control-text);
   font: inherit;

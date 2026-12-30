@@ -2,7 +2,7 @@
  * One shared file-type glyph for composer tokens, message references and the
  * attachment tray.
  *
- * 说明：
+ * user:“我需要你去重做重新设计各附件的图标，最好一眼就能看出来这是个什么类型文件”+
  * (按扩展名归到固定类别，再用类别图标 + 类别色区分；图形保持 24×24 线稿风格，
  * 小尺寸下仍能看出图片/视频/音频/PDF/Word/表格/演示/压缩包/代码等差异)。
  */

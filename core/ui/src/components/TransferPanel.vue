@@ -1,5 +1,5 @@
 <template>
-  <!-- 说明：(互传区域与设备页的配对区域共用实色内容面板)。 -->
+  <!-- user:“这个组内的 UI 设计与风格”+(互传区域与设备页的配对区域共用实色内容面板)。 -->
   <section class="transfer-panel sunday-page-panel" data-transfer-panel>
     <header class="transfer-panel__head">
       <h3 class="transfer-panel__title">{{ incomingOnly ? t('Sunday 收件') : t('文件互传') }}</h3>
@@ -32,7 +32,7 @@
           <span class="transfer-row__state">{{ transferStateLabel(row.state) }}</span>
         </div>
 
-        <!-- 说明：(用共享进度条保留文件传输的尺寸与状态动效)。 -->
+        <!-- user:“统一与去重”+(用共享进度条保留文件传输的尺寸与状态动效)。 -->
         <SundayProgress class="transfer-row__bar" :label="row.name" :value="row.percent" />
 
         <div class="transfer-row__meta">
@@ -137,8 +137,8 @@
 </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 import { computed, ref } from 'vue'
 import SundayProgress from '@/components/SundayProgress.vue'
@@ -160,8 +160,10 @@ import { useTransferBookLifecycle } from '@/transfer/useTransferBook'
 /**
  * 文件互传面板。
  *
- * 说明：
- * 说明：(一块面板同时承担「正在传」与「已经收到」两件事：进度靠宿主推送，动作只有
+ * user:“传输面板：在「远程连接」面板或文件屏里列出 transfers[]（方向、文件名、进度、状态），
+ * 支持取消；失败可重试；完成后可「打开所在文件夹」”+
+ * user:“接收列表：列出 received[]，每条可「预览」与「打开所在文件夹」；新收到的文件要有
+ * 可见提示”+(一块面板同时承担「正在传」与「已经收到」两件事：进度靠宿主推送，动作只有
  * 取消/重试/预览/定位四种，每一种不可用时都写明原因，不做点了没反应的按钮)。
  */
 const props = defineProps<{
@@ -174,7 +176,7 @@ const props = defineProps<{
   sendSources?: Record<string, string>
   /** 注入「现在」（Unix 秒），用于「新收到的文件」提示；单测用。 */
   now?: () => number
-  /** 说明：(展厅的预览和事件来源与实际宿主隔离)。 */
+  /** user:“交互测试”+(展厅的预览和事件来源与实际宿主隔离)。 */
   previewServices?: { open: (row: ReceivedRow) => void }
   mobile?: boolean
   sendOnly?: boolean
@@ -225,7 +227,7 @@ function retrySource(row: TransferRow): string {
 function onRetry(row: TransferRow): void {
   const path = retrySource(row)
   if (!path) return
-  // 说明：(重试把传输编号交给原发送进程的管理方)。
+  // user:“全部处理并继续寻找”+(重试把传输编号交给原发送进程的管理方)。
   emit('retry', { id: row.id, path, name: row.name })
 }
 
@@ -262,6 +264,7 @@ function preview(row: ReceivedRow): void {
   padding: 4px 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -280,7 +283,7 @@ function preview(row: ReceivedRow): void {
   margin: 0;
   font-size: 12px;
   line-height: 1.6;
-  color: color-mix(in srgb, currentColor 76%, transparent);
+  opacity: 0.55;
 }
 
 .transfer-list,
@@ -297,6 +300,7 @@ function preview(row: ReceivedRow): void {
   gap: 6px;
   padding: 10px;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 4%, transparent);
 }
 
@@ -312,6 +316,7 @@ function preview(row: ReceivedRow): void {
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 11px;
   background: color-mix(in srgb, var(--theme-main-text) 10%, transparent);
 }
@@ -337,6 +342,7 @@ function preview(row: ReceivedRow): void {
 .transfer-row__bar {
   height: 5px;
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-text) 12%, transparent);
 }
 
@@ -422,6 +428,7 @@ function preview(row: ReceivedRow): void {
   padding: 3px 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 14%, transparent);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -456,6 +463,7 @@ function preview(row: ReceivedRow): void {
   gap: 10px;
   padding: 8px 10px;
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text) 4%, transparent);
 }
 
@@ -479,6 +487,7 @@ function preview(row: ReceivedRow): void {
   flex: none;
   padding: 0 5px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 10px;
   background: color-mix(in srgb, var(--green, #3ecf8e) 26%, transparent);
 }

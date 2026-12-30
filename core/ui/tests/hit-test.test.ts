@@ -87,7 +87,7 @@ describe('命中测试诊断：点击落在谁身上', () => {
   })
 })
 
-// 说明：
+// user:“测试：给受影响的容器补 pointer-events 断言（能测的用 jsdom 断言类/样式）”+
 // (这几条是本次 DOM 审计的结论固化：它们必须是 none，否则容器盒子会替页面吃点击)。
 describe('全屏容器不吃点击（回归锁）', () => {
   const cases: Array<[string, RegExp]> = [
@@ -107,7 +107,7 @@ describe('全屏容器不吃点击（回归锁）', () => {
   }
 })
 
-// 说明：
+// user:“日志只打一次关键行 + 变化时才打…按 name + owner + hitSelf 做指纹，变化才打；每次带一个自增 seq”
 describe('自动取证：指纹去重与 seq', () => {
   const stand = () => place('<div class="titlebar-right"><button data-rect="0,0,10,10">a</button><button data-rect="0,12,10,10">b</button><button data-rect="0,24,10,10">c</button></div><button data-browser-more data-rect="0,40,10,10">more</button>')
 
@@ -223,7 +223,7 @@ describe('「更多」失败现场：点击被吃', () => {
   })
 })
 
-// 说明：(打包版一条日志都不打：开关只看 import.meta.env.DEV)。
+// user:“自动触发只在 dev 生效”+(打包版一条日志都不打：开关只看 import.meta.env.DEV)。
 describe('dev 开关', () => {
   it('只有 DEV 为真才启用自动取证', () => {
     expect(autoHitTestEnabled({ DEV: true })).toBe(true)

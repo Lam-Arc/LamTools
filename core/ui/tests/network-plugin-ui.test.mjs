@@ -1,4 +1,4 @@
-// 说明：(代码验收八个页面、共享轮询、文本安全与关闭清理)。
+// user:“实现这个插件，也正好实验我们的新插件架构”+(代码验收八个页面、共享轮询、文本安全与关闭清理)。
 import { afterEach, expect, it, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { mount } from '../../src/lamtools_core/plugins/bundled/network-exploration/ui/page.mjs';
@@ -13,7 +13,7 @@ it('renders the four visible pages and disposes without leaving polling', async 
   const rpc = vi.fn(async method => method.endsWith('.status') ? snapshot : { tasks: [] });
   const dispose = mount(root, { rpc, signal: controller.signal, visible: true, onVisibilityChange: () => () => {} });
   await flushPromises();
-  // 说明：(构建产物同样要能逐页渲染)。
+  // user:“概览、下载、互联、诊断四个视图，代理和高级设置收进设置页”+(构建产物同样要能逐页渲染)。
   for (const page of ['overview', 'transfer', 'devices', 'diagnose']) {
     root.querySelector(`[data-page="${page}"]`).click();
     await flushPromises();

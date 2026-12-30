@@ -25,6 +25,8 @@ export interface CoreModelPricing {
 
 export interface CoreSettingsModel {
   id: string
+  catalog_provider_id?: string
+  catalog_alias_of?: string
   provider_id?: string
   provider_name?: string
   model_id?: string
@@ -45,6 +47,7 @@ export interface CoreSettingsModel {
 
 export interface CoreSettingsProvider {
   id: string
+  catalog_provider_id?: string
   name?: string
   api_type?: string
   base_url?: string

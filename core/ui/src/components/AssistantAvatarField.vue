@@ -32,7 +32,7 @@
       />
     </div>
 
-    <!-- 说明：(选图后就在原位进入裁切：
+    <!-- user:“助手头像那块别填链接 上传，裁切”+(选图后就在原位进入裁切：
          固定正方形预览框，拖动调位置、滑块调缩放，圆圈内即头像实际显示部分) -->
     <div v-if="cropOpen" class="assistant-avatar-field__crop" data-avatar-crop>
       <div
@@ -144,22 +144,19 @@ const cropDisplay = computed(() => (
   cropSize.value ? avatarDisplaySize(CROP_FRAME_SIZE, cropSize.value, cropZoom.value) : null
 ))
 
-// 说明：
+// user:“头上头像显示大小太小了 设成可调节，裁切也是圆角率可调节”+
 // (设置里的预览与裁切圈都按同一份尺寸/圆角率画，所见即消息区所得)
-const avatarCorner = computed(() => props.roundness >= 100 ? 'round' : 'var(--sunday-g2-corner, round)')
 const previewStyle = computed<Record<string, string>>(() => {
   const size = Math.min(72, Math.max(16, props.size))
   return {
     width: `${size}px`,
     height: `${size}px`,
     borderRadius: `${props.roundness / 2}%`,
-    cornerShape: avatarCorner.value,
     fontSize: `${Math.max(10, Math.round(size * 0.42))}px`,
   }
 })
 const cropRingStyle = computed<Record<string, string>>(() => ({
   borderRadius: `${props.roundness / 2}%`,
-  cornerShape: avatarCorner.value,
 }))
 
 const cropImageStyle = computed<Record<string, string>>(() => {
@@ -392,6 +389,7 @@ onBeforeUnmount(stopDrag)
   height: 200px;
   overflow: hidden;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 6%, transparent);
   cursor: grab;
   touch-action: none;

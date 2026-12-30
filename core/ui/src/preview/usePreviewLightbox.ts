@@ -1,7 +1,7 @@
 /**
  * 灯箱的状态是单例。
  *
- * 说明：
+ * user:“灯箱：浮层盖在会话上，看完即关，不打断对话…空状态/多目标暂不做，先保证单目标正确”+
  * (同一时刻只有一份预览：打开即替换目标。灯箱没有 pane，因此刻意不复用分屏的标签状态。)
  */
 import { computed, ref } from 'vue'
@@ -18,7 +18,7 @@ export interface OpenInLightboxOptions {
 }
 
 /**
- * 说明：
+ * user:“提供 openInLightbox(target) 与至少一个真实入口”+
  * (所有入口都走这一个函数：它只登记"要预览什么"，不关心渲染，也不依赖调用方在被覆盖的浮层里)。
  */
 export function openInLightbox(next: PreviewTarget, options: OpenInLightboxOptions = {}): void {
@@ -34,7 +34,7 @@ export function openInLightbox(next: PreviewTarget, options: OpenInLightboxOptio
 /**
  * 关闭灯箱时的选项。
  *
- * 说明：(引用成功后要直接关掉灯箱，但输入框刚拿到焦点，
+ * user:“『引用』…直接加入输入框”+(引用成功后要直接关掉灯箱，但输入框刚拿到焦点，
  * 不能又被「还给打开灯箱的那个元素」抢走，所以这一种关闭跳过焦点归还)。
  */
 export interface CloseLightboxOptions {
@@ -51,7 +51,7 @@ export function closePreviewLightbox(options: CloseLightboxOptions = {}): void {
 }
 
 /**
- * 说明：(换的是「同一个灯箱里的内容」，不是重开一次：
+ * user:“灯箱加上切换用的左右键”+(换的是「同一个灯箱里的内容」，不是重开一次：
  * 目标一换，解析、查看器、标注状态都按既有规则重来；打开/关闭与焦点归还保持不变)。
  */
 export function switchPreviewTarget(next: PreviewTarget): void {
@@ -80,7 +80,7 @@ export function resetPreviewLightbox(): void {
 /**
  * 灯箱宿主是否在场。
  *
- * 说明：(同一份文件引用组件也会出现在没有灯箱宿主的窗口里；
+ * user:“至少接一个真实入口证明可用”+(同一份文件引用组件也会出现在没有灯箱宿主的窗口里；
  * 那里点了媒体不应该静默失败，所以要能判断"灯箱能不能接"，不能接就走原来的通道)。
  */
 const hostCount = ref(0)

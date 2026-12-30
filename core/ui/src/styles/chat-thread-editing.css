@@ -1,4 +1,4 @@
-/* 说明：(从 ChatThread.vue 的全局样式块拆出：差异标记与消息操作；
+/* user:“还有大文件拆分”+(从 ChatThread.vue 的全局样式块拆出：差异标记与消息操作；
    六个文件按原顺序由组件的 <style src> 引入，全局作用域与层叠顺序保持不变)。 */
 /* Diff line markers — follows Claude Code unified diff style */
 .diff-line--add {
@@ -55,7 +55,7 @@
   }
 }
 
-/* ── Assistant reply hover actions ── */
+/* ── Assistant reply actions ── */
 .assistant-actions {
   display: flex;
   gap: 2px;
@@ -64,8 +64,23 @@
   pointer-events: none;
   transition: opacity 150ms ease-out;
 }
+.assistant-actions:has([data-reader-open]) {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.assistant-actions:has(.reply-reader-trigger),
+.assistant-actions:has([data-reader-open]),
 .assistant-message:hover .assistant-actions,
 .assistant-message:focus-within .assistant-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.assistant-actions:has(.reply-reader-trigger) .assistant-action--secondary {
+  opacity: 0;
+  pointer-events: none;
+}
+.assistant-message:hover .assistant-actions:has(.reply-reader-trigger) .assistant-action--secondary,
+.assistant-message:focus-within .assistant-actions:has(.reply-reader-trigger) .assistant-action--secondary {
   opacity: 1;
   pointer-events: auto;
 }
@@ -77,6 +92,7 @@
   height: 20px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0;
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 46%, transparent);
@@ -172,6 +188,7 @@
   height: 28px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-3);
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 65%, transparent);
@@ -213,7 +230,7 @@
 }
 
 /* ── User bubble auto-fold ──
-   说明：
+   user:“令用户气泡过长时自动折叠”+
    (超长用户消息默认只保留 6 行并向下渐隐提示还有内容，气泡表面、圆角与配色不变；
     展开/收起按钮放在气泡内右下角，沿用编辑按钮“透明 → 悬停加亮”的配方)。 */
 .user-bubble--folded .user-bubble-text {
@@ -229,6 +246,7 @@
   margin: 4px 0 0 auto;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 2px 6px;
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 60%, transparent);

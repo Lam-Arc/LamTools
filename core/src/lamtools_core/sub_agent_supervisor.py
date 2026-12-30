@@ -126,9 +126,9 @@ class SubAgentRecord:
     #: lease never expires; a run that exceeds it is marked failed by the
     #: watchdog instead of showing "running" forever.
     lease_until: float = 0.0
-    # 说明：(每次执行与控制动作使用持久令牌，使旧结果失去写入权)。
+    # user:“修 问题严重的话 就重新设计”+(每次执行与控制动作使用持久令牌，使旧结果失去写入权)。
     execution_token: str = ""
-    # 说明：(成员持久捕获执行目录，不改变项目/模型配置根)。
+    # user:“给我把 2 阶段做完，前端除外”+(成员持久捕获执行目录，不改变项目/模型配置根)。
     execution_directory: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -358,7 +358,7 @@ class SubAgentSupervisor:
         # so the fact can be retracted for that same turn once the last member
         # it named finishes. Empty when no such fact is outstanding.
         self._member_wait_turn_id = ""
-        # 说明：(复用或按路径引用计数打开 Rust WAL 数据库引擎，消除事件循环同步 sqlite3 阻塞)。
+        # user:“开始”+(复用或按路径引用计数打开 Rust WAL 数据库引擎，消除事件循环同步 sqlite3 阻塞)。
         self._rust_db, self._owns_rust_db_ref = acquire_rust_db_for_path(self.database_path)
         self._init_db()
 
@@ -405,7 +405,7 @@ class SubAgentSupervisor:
         )
 
     def _connect(self) -> sqlite3.Connection:
-        # 说明：(成员库是同步 sqlite3，
+        # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(成员库是同步 sqlite3，
         # 默认忙等 5 秒且跑在事件循环线程上，一次锁等待会把整个应用连同连接池计时一起冻住)。
         connection = sqlite3.connect(
             self.database_path,
@@ -475,7 +475,7 @@ class SubAgentSupervisor:
                     """
                 )
                 db.execute("DROP TABLE sub_agent_mailbox_legacy")
-            # 说明：(旧库就地补列：语义标签、
+            # user:“消息需带tag，若带有唤醒tag，则将其唤醒”+(旧库就地补列：语义标签、
             # 唤醒标记与已唤醒次数；既有行默认不唤醒，历史未投递事件由
             # migrate_pending_member_events_to_wake 一次性转成唤醒消息。)
             present_mailbox_columns = {
@@ -489,7 +489,7 @@ class SubAgentSupervisor:
                     "wake_count",
                     "ALTER TABLE sub_agent_mailbox ADD COLUMN wake_count INTEGER NOT NULL DEFAULT 0",
                 ),
-                # 说明：(补充消息要带着送达它的那次父调用：界面按这个调用给
+                # user:“修”+(补充消息要带着送达它的那次父调用：界面按这个调用给
                 # 子代理事件认亲，缺了它补充只能排在它触发的输出后面)。
                 (
                     "source_call_id",
@@ -585,7 +585,7 @@ class SubAgentSupervisor:
         # 事件写入放在连接释放之后：独立连接不会与外层写事务互相锁住。
         for record in interrupted:
             await self._record_member_event(record, "member_interrupted", detail="进程重启时该成员仍在运行")
-        # 说明：重启对账建出来的
+        # user:“主子代理控制关系持久保存，重启后仍可完整恢复”+重启对账建出来的
         # 监督器就是本进程的成员所有者；登记它是为了让恢复入口按持久记录找到人，
         # 而不是碰运气看启动时是否恰好缓存过这个会话（AR-03）。
         _remember_supervisor(self)
@@ -673,7 +673,7 @@ class SubAgentSupervisor:
             return SubAgentOperationResult(record, "enabled" if existing else "created")
 
     def member_execution_directory(self, name):
-        # 说明：(恢复继续读取原成员记录；丢失目录明确失败，不跟随父会话漂移)。
+        # user:“给我把 2 阶段做完，前端除外”+(恢复继续读取原成员记录；丢失目录明确失败，不跟随父会话漂移)。
         from lamtools_core.plugin_system.working_directory import directory_exists
         record = self._load(name)
         if record is None:
@@ -991,7 +991,7 @@ class SubAgentSupervisor:
         victims: list[SubAgentRecord] = []
         tasks: list[asyncio.Task[None]] = []
         async with self._lock:
-            # 说明：(单成员入口只筛选这一成员；原会话级停止默认范围保持)。
+            # user:“继续”+(单成员入口只筛选这一成员；原会话级停止默认范围保持)。
             if member_name is not None:
                 self._required(validate_name(member_name))
             names = {member_name} if member_name is not None else set(self._tasks)
@@ -1011,7 +1011,7 @@ class SubAgentSupervisor:
                     raise ValueError(
                         f"sub-agent '{record.name}' is owned by another running process"
                     )
-                # 说明：用户终止写独立终态，
+                # user:“终止不能复用可恢复的 interrupted”+用户终止写独立终态，
                 # 只有崩溃重启留下的 interrupted 才允许被 Resume 复活。
                 record.status = final_status or (
                     "terminated" if include_paused else "interrupted"
@@ -1062,7 +1062,7 @@ class SubAgentSupervisor:
         return [record.to_dict() for record in victims]
 
     async def interrupt_member(self, name: str) -> dict[str, Any]:
-        # 说明：(具名单成员中断复用原取消和落盘，不设置会影响所有成员的暂停信号)。
+        # user:“继续”+(具名单成员中断复用原取消和落盘，不设置会影响所有成员的暂停信号)。
         child_name = validate_name(name)
         identity = current_child_identity()
         if identity is not None and identity[0] is self and identity[2] == child_name:
@@ -1184,7 +1184,7 @@ class SubAgentSupervisor:
         victims: list[SubAgentRecord] = []
         tasks: list[asyncio.Task[None]] = []
         async with self._lock:
-            # 说明：(等锁期间目标已换代时，旧暂停既不能发信号，也不能修改成员)。
+            # user:“修 问题严重的话 就重新设计”+(等锁期间目标已换代时，旧暂停既不能发信号，也不能修改成员)。
             if control_guard is not None and not control_guard():
                 return []
             self.pause_event.set()
@@ -1263,10 +1263,10 @@ class SubAgentSupervisor:
         member_name: str | None = None,
         require_continuation: bool = False,
     ) -> list[dict[str, Any]]:
-        # 说明：(没有真实执行器时不能先写正在恢复)。
+        # user:“修 问题严重的话 就重新设计”+(没有真实执行器时不能先写正在恢复)。
         resumed: list[SubAgentRecord] = []
         async with self._lock:
-            # 说明：(具名恢复不能清除父会话暂停，也不能以全新run伪装已提交状态的继续)。
+            # user:“继续”+(具名恢复不能清除父会话暂停，也不能以全新run伪装已提交状态的继续)。
             if member_name is not None:
                 self._required(validate_name(member_name))
             if require_continuation and self._pause_event is not None and self._pause_event.is_set():
@@ -1288,7 +1288,7 @@ class SubAgentSupervisor:
                     store = getattr(self.runner, "state_store", None)
                     if not callable(getattr(self.runner, "resume_interrupted", None)) or not callable(getattr(store, "get", None)):
                         raise ValueError("Committed-state continuation provider is unavailable")
-                    # 说明：(冷恢复尚未重建共享事件时，也遵守父会话已经落盘的暂停状态)。
+                    # user:“继续”+(冷恢复尚未重建共享事件时，也遵守父会话已经落盘的暂停状态)。
                     parent_state = await store.get(self.parent_thread_id)
                     if parent_state is not None and parent_state.status in {"paused", "suspended"}:
                         raise ValueError("Parent committed state is paused; resume it through the session controller")
@@ -1387,7 +1387,7 @@ class SubAgentSupervisor:
                 setter = getattr(run_runner, "set_pause_event", None)
                 if callable(setter):
                     setter(self.pause_event)
-                # 说明：(先认领本次运行的来源调用，再让执行器按事件读取它：
+                # user:“修”+(先认领本次运行的来源调用，再让执行器按事件读取它：
                 # 期间被消化的补充会改写这个槽位，之后的输出才算在补充名下)。
                 self._child_sources[name] = (
                     record.source_call_id,
@@ -1406,7 +1406,7 @@ class SubAgentSupervisor:
                     # run instead of waiting for bookkeeping.
                     async with self.agent_lock(name):
                         async with self._run_semaphore:
-                            # 说明：(实际持有的执行器也须支持继续；克隆缺少能力时失败，不能退回新run)。
+                            # user:“继续”+(实际持有的执行器也须支持继续；克隆缺少能力时失败，不能退回新run)。
                             if resume and require_continuation and not callable(getattr(run_runner, "resume_interrupted", None)):
                                 raise ValueError("Owned runner does not support committed-state continuation")
                             if resume and hasattr(run_runner, "resume_interrupted"):
@@ -1448,7 +1448,7 @@ class SubAgentSupervisor:
                     current = self._required(name)
                     if not self.result_is_current(name, execution_token):
                         return
-                    # 说明：(上游记录也保留完整最终消息，避免通知前已被截断。)
+                    # user:“把最多 500 字符这个限制给去掉”+(上游记录也保留完整最终消息，避免通知前已被截断。)
                     current.summary = str(getattr(result, "message", "") or getattr(result, "error", ""))
                     decision = str(getattr(result, "decision", "done"))
                     current.status = _result_status(result)
@@ -1608,7 +1608,8 @@ class SubAgentSupervisor:
     def ask_parent(self, questions: list[dict[str, Any]]) -> dict[str, Any]:
         """Ask the parent agent (the member's user) a question.
 
-        说明：(成员提问写一条带唤醒标记的信箱消息；父代理用 sub_agent_message 回答。
+        user:“对于子代理来说，它视父代理为用户，它的question也应该由父代理处理”
+        +(成员提问写一条带唤醒标记的信箱消息；父代理用 sub_agent_message 回答。
         成员的提问不进入任何用户界面。)
         """
         identity = _child_identity.get()
@@ -1672,7 +1673,7 @@ class SubAgentSupervisor:
         offered = self._offered_mail.setdefault(name, set())
         rows = [row for row in self.pending_guidance(name) if row["id"] not in offered]
         offered.update(row["id"] for row in rows)
-        # 说明：(这一步消化了哪条补充，子代理接下来产生的事件就归属那条补充的
+        # user:“修”+(这一步消化了哪条补充，子代理接下来产生的事件就归属那条补充的
         # 调用行；不切换的话整轮输出都挂在开场那条消息下，补充只能排在输出后面)。
         for row in rows:
             call_id = str(row.get("source_call_id") or "")
@@ -1721,7 +1722,7 @@ class SubAgentSupervisor:
                     {"parent_thread_id": self.parent_thread_id},
                 )
                 return list((res or {}).get("records") or [])
-            # 说明：
+            # user:“QueuePool limit of size 4 overflow 4 reached, connection timed out, timeout 30.00”+
             # (列表是被界面高频轮询的读操作：同步 sqlite 读放线程里，锁等待不再阻塞事件循环)。
             return await asyncio.to_thread(self._list_rows)
 
@@ -1748,12 +1749,12 @@ class SubAgentSupervisor:
         """Converge the durable lifecycle record after approval continuation."""
         async with self._lock:
             record = self._required(validate_name(name))
-            # 说明：(终止不可被迟到的审批结果或旧执行覆盖)。
+            # user:“修 问题严重的话 就重新设计”+(终止不可被迟到的审批结果或旧执行覆盖)。
             if record.status in {"terminated", "closed", "deleted"} or (
                 expected_token is not None and record.execution_token != expected_token
             ):
                 return record
-            # 说明：(审批或问询恢复后的最终消息同样完整保存。)
+            # user:“把最多 500 字符这个限制给去掉”+(审批或问询恢复后的最终消息同样完整保存。)
             record.summary = str(
                 getattr(result, "message", "") or getattr(result, "error", "")
             )
@@ -1861,7 +1862,7 @@ class SubAgentSupervisor:
             "name": record.name,
             "type": record.type,
             "status": record.status,
-            # 说明：(完成通知向主代理传递完整最终消息。)
+            # user:“把最多 500 字符这个限制给去掉”+(完成通知向主代理传递完整最终消息。)
             "summary": record.summary or "",
             "detail": str(detail or "")[:500],
             "elapsed_ms": record.elapsed_ms,
@@ -1901,7 +1902,7 @@ class SubAgentSupervisor:
             return ""
         self._notify_activity()
         _notify_member_event()
-        # 说明：(成员完成/失败也写一条带唤醒标记的信箱消息：
+        # user:“所有message均唤醒”+(成员完成/失败也写一条带唤醒标记的信箱消息：
         # 唤醒只认信箱，事件表退化为审计。父子两条通道因此只有一种载体。)
         wake_key = f"wake:{key}"
         self._mail(
@@ -1913,7 +1914,7 @@ class SubAgentSupervisor:
             tags=event,
             wake=1,
         )
-        # 说明：(父回合还在跑时，
+        # user:“子代理异常，主诉：子代理完成后不会回传最终回复”+(父回合还在跑时，
         # 成员一完成就把完整最终消息作为指导注入该回合；回合已结束则由信箱的
         # wake 路径在下一回合投递，两条路都靠 delivered_at 去重。)
         self._deliver_member_event_live(
@@ -1990,7 +1991,7 @@ class SubAgentSupervisor:
         await self._publish_member_status(record, event=event)
 
     def _member_status_event_id(self, record: SubAgentRecord) -> str:
-        # 说明：(提取确定性状态事件 ID 供对账阶段提前判重)
+        # user:“check，事件通道压力过高：可靠通道 32/64；已丢弃 257 帧可丢进度；正在自动恢复，无需操作”+(提取确定性状态事件 ID 供对账阶段提前判重)
         return hashlib.sha256(
             f"member-status:{self.parent_thread_id}:{record.name}:{record.status}:"
             f"{record.started_at}:{record.completed_at}:{record.source_turn_id}".encode()
@@ -2301,7 +2302,7 @@ class SubAgentSupervisor:
         self._mirror_agent_run(record)
 
     def _save_if_current(self, record: SubAgentRecord, token: str) -> bool:
-        # 说明：(在同一数据库写入中校验执行凭据，其他连接提交的终止同样优先)。
+        # user:“修 问题严重的话 就重新设计”+(在同一数据库写入中校验执行凭据，其他连接提交的终止同样优先)。
         rust_db = self._active_rust_db()
         if rust_db is not None:
             res = rust_db.call_sync(
@@ -2462,6 +2463,28 @@ class SubAgentSupervisor:
                 msg_id = str(row["id"]) if row else None
             return inserted, msg_id
 
+    def mail_receipt_matches(
+        self, receipt: str | None, *, name: str, direction: str,
+        message_key: str, body: str, tags: str, wake: int,
+    ) -> bool:
+        """Verify a duplicate's immutable evidence, including its wake semantics.
+
+        Both mailbox writers persist the same digest in the same SQLite file.
+        The native writer has committed before returning its duplicate receipt;
+        a short read-only check is needed only on retry, not on first delivery.
+        """
+        if not receipt:
+            return False
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT digest,tags,wake FROM sub_agent_mailbox "
+                "WHERE id=? AND parent_thread_id=? AND name=? AND direction=? AND message_key=?",
+                (receipt, self.parent_thread_id, name, direction, message_key),
+            ).fetchone()
+        return bool(row and row["digest"] == digest
+                    and row["tags"] == tags and row["wake"] == (1 if wake else 0))
+
 
 _SUPERVISORS: dict[tuple[str, str], SubAgentSupervisor] = {}
 
@@ -2498,7 +2521,7 @@ def _remember_supervisor(supervisor: "SubAgentSupervisor") -> None:
     reachable by ``find_sub_agent_supervisor`` instead of being invisible.
     """
     key = (str(supervisor.database_path.parent.resolve()), supervisor.parent_thread_id)
-    # 说明：(对账对象没有执行权，不能取代仍持有任务的所有者)。
+    # user:“修 问题严重的话 就重新设计”+(对账对象没有执行权，不能取代仍持有任务的所有者)。
     if not any(callable(getattr(supervisor.runner, attr, None)) for attr in ("run", "resume_interrupted")):
         return
     incumbent = _SUPERVISORS.get(key)
@@ -2540,13 +2563,13 @@ async def get_sub_agent_supervisor(
     data_dir: str | Path,
     update_existing_runner: bool = True,
 ) -> SubAgentSupervisor:
-    # 说明：(执行所有者的所有入口都拒绝纯投影对象)。
+    # user:“修 问题严重的话 就重新设计”+(执行所有者的所有入口都拒绝纯投影对象)。
     if not any(callable(getattr(runner, attr, None)) for attr in ("run", "resume_interrupted")):
         raise ValueError("Sub-agent execution owner is not configured")
     key = (str(Path(data_dir).resolve()), str(parent_thread_id))
     supervisor = _SUPERVISORS.get(key)
     if supervisor is None:
-        # 说明：(冷会话的第一批轮询会并发地各建一个监督器：锁内建只付一次插件装配与恢复扫描)。
+        # user:“并发竞争”+(冷会话的第一批轮询会并发地各建一个监督器：锁内建只付一次插件装配与恢复扫描)。
         async with _create_lock(key):
             supervisor = _SUPERVISORS.get(key)
             if supervisor is not None:
@@ -2594,7 +2617,7 @@ def register_sub_agent_lifecycle_operations(
         ).strip()
         if not thread_id:
             raise ValueError("thread_id is required")
-        # 说明：
+        # user:“QueuePool limit of size 4 overflow 4 reached, connection timed out, timeout 30.00”+
         # (界面每 220ms 轮询一次 sub_agent.list，每条都重建一次 runner、装配一次插件、
         #  再读一次核心库；已有监督器时这些成本全是白付，并且一直占着连接池)。
         existing = find_sub_agent_supervisor(thread_id, data_dir=data_dir)
@@ -2604,7 +2627,7 @@ def register_sub_agent_lifecycle_operations(
         if inspect.isawaitable(runner):
             runner = await runner
         runner.session_prefix = thread_id
-        # 说明：(冷启动运行器继承所属会话的工作目录与权限，不使用通用工厂默认值)。
+        # user:“修 问题严重的话 就重新设计”+(冷启动运行器继承所属会话的工作目录与权限，不使用通用工厂默认值)。
         state_store = getattr(runner, "state_store", None)
         state = await state_store.get(thread_id) if state_store is not None else None
         runtime_snapshot = dict(getattr(state, "metadata", {}).get("runtime_snapshot") or {})
@@ -2927,7 +2950,7 @@ def format_member_event(payload: dict[str, Any]) -> str:
 def list_threads_with_pending_wakes(database_path: str | Path) -> list[str]:
     """Parent threads holding an undelivered wake message.
 
-    说明：(唤醒的唯一数据源是信箱：
+    user:“消息需带tag，若带有唤醒tag，则将其唤醒”+(唤醒的唯一数据源是信箱：
     带 wake 且未投递的 child_to_parent 消息才让线程可被唤醒。)
     """
     path = Path(database_path)
@@ -3087,7 +3110,7 @@ def auto_release_unanswered(
 ) -> list[str]:
     """Release a member whose question the parent ignored ``limit`` times.
 
-    说明：(机制上仍要一个
+    user:“若有必要解决这个问题，再在tool描述中加一句就足够了”+(机制上仍要一个
     出口：同一提问唤醒父代理达到上限后自动回「按合理默认继续」，避免子代理
     永久悬空。)
     """
@@ -3244,7 +3267,7 @@ def member_wake_prompt(events: list[dict[str, Any]]) -> str:
 def wake_messages_prompt(messages: list[dict[str, Any]]) -> str:
     """One line per undelivered wake message. No coaching.
 
-    说明：(唤醒输入就是信箱正文本身：完成/失败/提问/主动消息
+    user:“所有message均唤醒”+(唤醒输入就是信箱正文本身：完成/失败/提问/主动消息
     同形，不再按事件名重新拼装。)
     """
     lines: list[str] = []

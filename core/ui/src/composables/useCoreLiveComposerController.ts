@@ -1,3 +1,4 @@
+import { isProtagonistSession } from '@/projects/sessionArchitecture'
 import { computed, getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import {
   coreComposerActionMode,
@@ -67,7 +68,7 @@ export interface UseCoreLiveComposerControllerOptions {
   text: Ref<string>
   cursor: Ref<number>
   status: Readonly<Ref<CoreWorkbenchTurnStatus>>
-  /** 说明：(回合运行中普通
+  /** user:“设置中可调消息发送后直接引导或排队，默认直接引导”+(回合运行中普通
    *  发送键的落点；Ctrl/Cmd+Enter 由 coreComposerSendIntent 取相反落点)。 */
   sendMode?: Readonly<Ref<CoreComposerSendMode>>
   attachments: Readonly<Ref<CoreInputItem[]>>
@@ -294,7 +295,7 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
     }
     const workRoot = options.getWorkRoot()
     const submittedCommand = options.text.value.trim()
-    // 说明：(命令的迟到清理或失败恢复不能写入另一聊天的新草稿)。
+    // user:“做吧”+(命令的迟到清理或失败恢复不能写入另一聊天的新草稿)。
     const commandDraftVersion = draftVersion
     let clearedVersion: number | undefined
     const expectedCommandText = `/${command}${argumentsText ? ` ${argumentsText}` : ''}`
@@ -397,7 +398,7 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
     notifyTurnStarted,
   })
 
-  // 说明：(历史编辑读取原会话的发送参数，且复用普通消息的回执与失败重试)。
+  // user:“全做”+(历史编辑读取原会话的发送参数，且复用普通消息的回执与失败重试)。
   async function replaceMessage(input: {
     threadId: string
     turnId: string
@@ -419,7 +420,7 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
     clearComposer?: boolean
     specialSend?: boolean
     /**
-     * 说明：
+     * user:“在我输入框已有内容的时候，我提交一个回复，会把原有的输入框内容给吞掉，且没有恢复”+
      * (外部来源自带正文（提问卡答案）：只发这一条，既不读输入栏，也不清空或覆盖正在写的草稿。)
      */
     text?: string
@@ -428,10 +429,11 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
   } = {}): Promise<SubmitCoreComposerTaskResult | null> {
     const external = submissionOptions.text !== undefined
     const pausedTurnId = options.resumableTurnId?.value || ''
-    const resuming = Boolean(pausedTurnId || actionMode.value === 'resume')
-    if (!resuming && actionMode.value === 'stop') { await stop(); return null }
+    const personalMessage = !external && isProtagonistSession(options.activeThreadId.value || '') && !draftEmpty.value
+    const resuming = !personalMessage && Boolean(pausedTurnId || actionMode.value === 'resume')
+    if (!external && !resuming && actionMode.value === 'stop') { await stop(); return null }
     if (submitting.value) return null
-    // 说明：(鼠标与键盘发送共用校验，停止操作不被发送条件阻挡)。
+    // user:“做吧”+(鼠标与键盘发送共用校验，停止操作不被发送条件阻挡)。
     // 外部正文已经由卡片刻校验过（必答都答了），不受输入栏「有没有内容」的限制。
     if (!external && options.canSubmit && !options.canSubmit()) return null
     const threadId = options.activeThreadId.value || ''
@@ -454,12 +456,14 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
         return { status: 'command', command: command.name, ok }
       } finally { submitting.value = false; options.onSubmitSettled?.() }
     }
-    // 说明：
+    // user:“设置中可调消息发送后直接引导或排队，默认直接引导，默认为enter，特殊发送为ctrl enter”
     // +(落点由 coreComposerSendIntent 统一决策：普通键按设置，Ctrl/Cmd+Enter 取相反；
     //   空输入在上方守卫里已经被拦下，两个键都不会再碰已排队的项)。
-    const sendIntent = resuming
-      ? 'resume'
-      : coreComposerSendIntent({
+    const sendIntent = personalMessage
+      ? 'start'
+      : resuming
+        ? 'resume'
+        : coreComposerSendIntent({
         status: options.status.value,
         text,
         pendingAttachmentCount: attachments.length,
@@ -480,7 +484,7 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
   }
 
   async function handleKeydown(event: KeyboardEvent): Promise<boolean> {
-    // 说明：(输入法确认键不触发菜单或发送)。
+    // user:“极简、可靠、功能性强”+(输入法确认键不触发菜单或发送)。
     if (event.isComposing) return false
     if (paletteVisible.value && event.key === 'Tab') {
       event.preventDefault()
@@ -506,7 +510,7 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
         return true
       }
     }
-    // 说明：
+    // user:“直接enter是引导还是排队的切换在设置通用页面中加上”+
     // (输入法确认键（isComposing 与老路径的 keyCode 229）不是发送指令；
     //  普通 Enter 按设置走，Ctrl/Cmd+Enter 永远是另一种。)
     if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && !event.repeat && (!event.shiftKey || paletteVisible.value)) {
@@ -593,7 +597,7 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
   }
 
   /**
-   * 说明：(跳过 = 关组 + 继续：一条恢复请求带 skip_questions，
+   * user:“跳过等于 done”+(跳过 = 关组 + 继续：一条恢复请求带 skip_questions，
    * 后端把提问组收成 done；前端不再自己收起卡片，免得界面说跳过后回合还停着。)
    */
   async function skipQuestions(): Promise<void> {

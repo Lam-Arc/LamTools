@@ -522,7 +522,7 @@ def _apply_core_document(
         # stops a runaway answer from turning the document into a dump.
         text = _cut_at_paragraph(text, DREAM_MAX_CORE_CHARS)
         text += "\n\n（整理结果超出体积上限，末尾已截断；更细的内容应放进独立记忆文件）"
-    # 说明：(以送给模型的原文校验；整理期间手动保存或清空后，丢弃这次旧稿)。
+    # user:“全修，但是不要过度工程化”+(以送给模型的原文校验；整理期间手动保存或清空后，丢弃这次旧稿)。
     merged = memory_library.merge_core_document(expected, text)
     if merged == expected:
         return False
@@ -537,7 +537,7 @@ def _apply_memories(
     if not isinstance(items, list):
         return written
     root = memory_library.memory_root(scope, work_root).resolve()
-    # 说明：(在写入前用最新的删除记录挡住已删除路径)。
+    # user:“全修，但是不要过度工程化”+(在写入前用最新的删除记录挡住已删除路径)。
     forgotten = {
         Path(entry["path"])
         for entry in load_state(scope, work_root).get("forgotten", [])
@@ -857,7 +857,7 @@ def _background_model_id(current_chat_model: str = "") -> str:
         resolve_scene_model,
     )
 
-    # 说明：
+    # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+
     # (兜底也失败才提醒，同一次连续不可用只提示一次。)
     global _MISSING_MODEL_NOTIFIED
     try:

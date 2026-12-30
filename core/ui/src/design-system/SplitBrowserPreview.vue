@@ -9,23 +9,23 @@ import type { SplitTab } from '@/workspace/types'
 import { t } from '@/i18n'
 import '@/styles/split-workspace.css'
 
-// 说明：(所有浏览器动作只记录在内存，绝不打开网页或系统浏览器)。
+// user:“交互测试”+(所有浏览器动作只记录在内存，绝不打开网页或系统浏览器)。
 const tab = reactive<SplitTab>({ id: 'gallery-browser', kind: 'browser', resource: '', title: '浏览器' })
 const fail = ref(false), navigation = ref(''), external = ref('')
-// 说明：(展厅用真实新标签页展示同款入口，点击后在本地回显)。
+// user:“新标签页这里下方加上那几个浏览器项”+(展厅用真实新标签页展示同款入口，点击后在本地回显)。
 const openedShortcut = ref('')
 const homeShortcuts: BrowserHomeShortcuts = {
   apps: [
     { id: 'arrange', label: t('定时任务'), icon: CalendarClock },
     { id: 'settings', label: t('设置'), icon: Settings },
-    // 说明：(展厅展示实际使用的自绘图标)。
+    // user:“现在的插件图标太丑了，你自绘一个吧”+(展厅展示实际使用的自绘图标)。
     { id: 'plugins', label: t('插件'), icon: PluginIcon },
     { id: 'library', label: t('资料库'), icon: LibraryBig },
   ].map(entry => ({ ...entry, action: () => { openedShortcut.value = entry.label } })),
   plugins: [{ id: 'easynet:network', label: 'EasyNet', icon: PluginIcon, action: () => { openedShortcut.value = 'EasyNet' } }],
 }
 let callback: ((event: BrowserNativeEvent) => void) | undefined
-// 说明：(展厅模拟播放器全屏事件，可检查宿主切换与退出)。
+// user:“而且无法进入全屏，不知道为什么？点一下就跳转然后刷新”+(展厅模拟播放器全屏事件，可检查宿主切换与退出)。
 function setPlayerFullscreen(fullscreen: boolean) { callback?.({ id: tab.id, fullscreen }) }
 const services: SplitBrowserServices = {
   available: () => true,
@@ -60,7 +60,7 @@ const services: SplitBrowserServices = {
 
 <style scoped>
 .browser-example { width: 100%; display: grid; gap: var(--space-3); }
-/* 说明：(预览容器给搜索区和入口组留出展示空间)。 */
+/* user:“新标签页这里下方加上那几个浏览器项”+(预览容器给搜索区和入口组留出展示空间)。 */
 .browser-example-view { height: 520px; min-width: 0; overflow: hidden; border: 1px solid var(--theme-main-border); border-radius: var(--radius); }
 .browser-example-fullscreen { display: grid; place-items: center; width: 100%; height: 100%; color: var(--theme-main-text); background: var(--theme-main-background); }
 </style>

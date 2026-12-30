@@ -12,7 +12,7 @@ from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
 
-# 说明：(经过真实启动、导航、会话和旋转路径；只替代 native/后端边界)。
+# user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(经过真实启动、导航、会话和旋转路径；只替代 native/后端边界)。
 NATIVE = """
 localStorage.setItem('lamtools.core.first-run.v1', JSON.stringify({ version: 1, completed: true }));
 const project = { id: 'p1', name: '平板适配', work_root: '/work/pad' };

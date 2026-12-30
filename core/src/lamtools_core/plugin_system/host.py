@@ -1,6 +1,6 @@
 """Discovery, install, enablement and uninstall for the redesigned plugin system.
 
-说明：发现只看 plugin.json，
+user:“一个只有名字和版本的文件夹，装上去就能用”+发现只看 plugin.json，
 坏插件只报错不连坐；卸载默认保留 data。
 """
 
@@ -22,14 +22,14 @@ from .paths import bundled_plugins_dir
 from .state import PluginStateStore
 
 
-# 说明：(只有 Sunday 随包的 EasyNet 能注册该身份)。
+# user:“同时将easy net从插件变成正式功能”+(只有 Sunday 随包的 EasyNet 能注册该身份)。
 EASYNET_ID = "easynet"
 
 
 class PluginHost:
     """Own the plugin roots and the enable/disable ledger.
 
-    说明：发现保持无状态语义，但按目录指纹做短缓存：文件
+    user:“声明每轮重读”+发现保持无状态语义，但按目录指纹做短缓存：文件
     与账本没动就复用上一批清单对象，免得每次 RPC 都全量扫盘；任何写入
     （启停/安装/卸载/更新）都会显式失效。
     """
@@ -181,7 +181,7 @@ class PluginHost:
         return transaction.target
 
     def begin_install(self, source: Path | str, *, target_root: Path | str | None = None):
-        # 说明：(首次安装与更新一样，运行时验证前保留可跨进程恢复的事务)。
+        # user:“修完打包发布新版本”+(首次安装与更新一样，运行时验证前保留可跨进程恢复的事务)。
         source_path = Path(source).resolve()
         manifest_path = source_path / MANIFEST_FILENAME
         if not manifest_path.is_file():
@@ -208,7 +208,7 @@ class PluginHost:
         return transaction
 
     def data_path(self, name: str) -> Path:
-        # 说明：(数据不属于代码目录，卸载与更新不能改变其身份)。
+        # user:“该重建就重建”+(数据不属于代码目录，卸载与更新不能改变其身份)。
         from .manifest import _validate_name
         _validate_name(name, self.state.path)
         return (self.state.path.parent / "plugin-data" / name).resolve()
@@ -218,16 +218,27 @@ class PluginHost:
         if safe_mode():
             return False
         manifest = self.get(name)
-        if manifest is None or not manifest.enabled:
+        return manifest is not None and self._manifest_available(manifest)
+
+    def _manifest_available(self, manifest: PluginManifest) -> bool:
+        from .safety import safe_mode
+        if safe_mode() or not manifest.enabled:
             return False
         manager = getattr(self, "backend_manager", None)
         if manager is not None:
-            return manager.is_enabled(name)
+            # A caller that just discovered the manifest need not scan every
+            # plugin directory a second time to check the backend's live state.
+            check_manifest = getattr(manager, "is_manifest_enabled", None)
+            if callable(check_manifest):
+                return check_manifest(manifest)
+            return manager.is_enabled(manifest.name)
         from .lifecycle import backend_entry
         return backend_entry(manifest) is None
 
     def runtime_manifests(self) -> list[PluginManifest]:
-        return [item for item in self.discover() if self.available(item.name)]
+        # Single-call snapshot, never a persistent availability cache. Direct
+        # dispatch continues to call available()/lease against current state.
+        return [item for item in self.discover() if self._manifest_available(item)]
 
     def uninstall(self, name: str, *, keep_data: bool = True) -> None:
         manifest = self.get(name)
@@ -268,7 +279,7 @@ class PluginHost:
         return transaction
 
     def update_from_directory(self, source: Path | str) -> Path:
-        # 说明：(离线文件操作同样使用可回滚、同磁盘事务)。
+        # user:“该重建就重建”+(离线文件操作同样使用可回滚、同磁盘事务)。
         transaction = self.begin_update(source)
         transaction.commit()
         self._invalidate()
@@ -368,7 +379,7 @@ class PluginHost:
 
 # ── 进程级共享宿主 ─────────────────────────────────────────────────
 #
-# 说明：同一进程内同参数只建一个 PluginHost，
+# user:“宿主按（根集合, 账本）共享”+同一进程内同参数只建一个 PluginHost，
 # 装配、目录构建、会话可见性复用同一实例；上限 32 个防测试会话膨胀。
 
 _SHARED_HOSTS: "OrderedDict[tuple[tuple[str, ...], str], PluginHost]" = OrderedDict()

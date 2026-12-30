@@ -126,6 +126,8 @@ class WorkflowSnapshotStore:
         definition_digest: str = "",
         workflow_definition: Mapping[str, Any] | None = None,
         inputs: Mapping[str, Any] | None = None,
+        work_root: str | None = None,
+        resume_permission_policy: Mapping[str, Any] | None = None,
     ) -> None:
         if hasattr(result, "to_dict"):
             result_dict = result.to_dict()  # type: ignore[union-attr]
@@ -143,6 +145,8 @@ class WorkflowSnapshotStore:
             "definition_digest": str(definition_digest or ""),
             "workflow_definition": _json_copy(dict(workflow_definition or {})),
             "inputs": _json_copy(dict(inputs or {})),
+            "work_root": work_root,
+            "resume_permission_policy": dict(resume_permission_policy or {}),
             "result": _json_copy(result_dict),
         }
         async with self._lock:

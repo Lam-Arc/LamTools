@@ -1,6 +1,6 @@
 """Load and install module replacements and function patches before import.
 
-说明：启动时先读覆盖表，再导入
+user:“禁用我们的某一段函数，自己提供一个函数上去”+启动时先读覆盖表，再导入
 宿主；函数补丁在模块执行完成、调用方绑定名字之前应用。安全模式跳过全部覆盖。
 """
 
@@ -75,7 +75,7 @@ def default_plugin_roots(
     environ: Mapping[str, str],
     work_root: Path | str | None = None,
 ) -> list[Path]:
-    """说明：stdlib 镜像 plugin_system.paths 的
+    """user:“boot 与运行时同一份根”+stdlib 镜像 plugin_system.paths 的
     default_plugin_roots；相等性由测试锁住，漂移即红。
     """
     home = environ.get("LAMTOOLS_HOME")
@@ -108,12 +108,12 @@ def _default_state_path(environ: Mapping[str, str]) -> Path | None:
         return Path(home) / "plugin-system.jsonc"
     appdata = environ.get("APPDATA")
     if appdata:
-        # 说明：(新目录优先；如果只有旧版写过的 LamCore 账本，
+        # user:“迁移”+(新目录优先；如果只有旧版写过的 LamCore 账本，
         # 仍按旧位置读取，等待壳的一次性搬迁把它挪到 Sunday。)
         current = Path(appdata) / "Sunday" / "plugin-system.jsonc"
         legacy = Path(appdata) / "LamCore" / "plugin-system.jsonc"
         return current if current.exists() or not legacy.exists() else legacy
-    # 说明：XDG 数据目录与 desktop_backend 的
+    # user:“Linux 也要读得到账本”+XDG 数据目录与 desktop_backend 的
     # _default_data_dir 同一处。
     if sys.platform.startswith("linux") or environ.get("XDG_DATA_HOME"):
         return _data_home(environ) / "LamTools" / "plugin-system.jsonc"

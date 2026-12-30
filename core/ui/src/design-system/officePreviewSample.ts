@@ -1,6 +1,6 @@
 import type { LamToolsTransport, TransportRequest } from '@/transport'
 
-// 说明：(展厅可验证 Office 翻页和原件按钮，示例完全留在内存)。
+// user:“易用/美观/简洁”+(展厅可验证 Office 翻页和原件按钮，示例完全留在内存)。
 export function createOfficePreviewSample() {
   const stream = [
     'BT /F1 22 Tf 50 745 Td (Project budget) Tj ET',

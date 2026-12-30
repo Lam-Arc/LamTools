@@ -6,7 +6,7 @@ import { CORE_PLUGIN_MODE_CONTEXT } from '../src/plugins/context'
 import { marks, showMark } from '../src/study/annotations'
 import { normalizeMark } from '../src/study/api'
 
-// 说明：(组件卸载时取消未完成的请求，迟到的结果不能修改标记)。
+// user:“确保视觉、功能和交互不退化”+(组件卸载时取消未完成的请求，迟到的结果不能修改标记)。
 it('cancels pending requests and ignores results after unmount', async () => {
   vi.stubGlobal('CSS', { escape: (value: string) => value, highlights: new Map() })
   const mark = normalizeMark({ id: 'sample', anchor: { document_id: 'example', quote: '示例' }, explain: '', translate: '', thread: [] })

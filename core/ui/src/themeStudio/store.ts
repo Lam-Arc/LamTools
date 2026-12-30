@@ -10,7 +10,7 @@ import { clearHistory, isEmptyDocument, loadHistory, pushHistory, type ThemeHist
 /**
  * 草稿与已发布分离。
  *
- * 说明：“未保存草稿不影响运行主题”+
+ * user:“主题保存、导入导出与恢复机制”“未保存草稿不影响运行主题”+
  * (编辑写草稿并实时预览；草稿不落盘、不替换正式主题。
  *  只有发布通过校验才写正式样式并持久化，失败保留草稿并返回错误。)
  */
@@ -81,7 +81,7 @@ export function createStudioStore(options: StudioStoreOptions = {}): StudioStore
   const errors = ref<StudioIssue[]>([])
   const past = ref<StudioDocument[]>([])
   const future = ref<StudioDocument[]>([])
-  // 说明：(发布只切换当前版本，历史另存一份)
+  // user:“保留上一版发布主题与版本历史”+(发布只切换当前版本，历史另存一份)
   const history = ref<ThemeHistoryEntry[]>(loadHistory(options.history))
   const HISTORY_LIMIT = 50
   const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(published.value))
@@ -94,7 +94,7 @@ export function createStudioStore(options: StudioStoreOptions = {}): StudioStore
     return applyStudioDocument(document, { ...options.applyOptions, styleId })
   }
 
-  // 说明：
+  // user:“而且为什么这个点了发布之后 它的修改不生效啊”+
   // (已发布样式是长期生效的运行面：只替换节点内容，不追踪 dispose，
   //  关闭编辑器时它必须留在界面上；编辑器作用域只有预览通道。)
   function applyPublished(): StudioIssue[] {
@@ -137,7 +137,7 @@ export function createStudioStore(options: StudioStoreOptions = {}): StudioStore
     touch()
   }
 
-  // 说明：(布局尺寸写成变量，主区域/输入栏等派生位置自动重算)
+  // user:“把布局规则变量给统一”+(布局尺寸写成变量，主区域/输入栏等派生位置自动重算)
   function setVariable(name: string, value: string): void {
     beginChange()
     if (!draft.value.variables) draft.value.variables = {}
@@ -166,7 +166,7 @@ export function createStudioStore(options: StudioStoreOptions = {}): StudioStore
     touch()
   }
 
-  // 说明：(清除实例改动只删这一条，不动模板)
+  // user:“模板之上允许单个实例覆盖”+(清除实例改动只删这一条，不动模板)
   function removeInstanceNode(key: string): void {
     if (!draft.value.instances?.[key]) return
     beginChange()
@@ -280,7 +280,7 @@ export function createStudioStore(options: StudioStoreOptions = {}): StudioStore
     history.value = []
   }
 
-  // 说明：
+  // user:“并加一个编辑模式的开关和一个取消（不保存退出）”+
   // (取消=不保存退出：草稿回滚到已发布版本，撤销重做历史一并清空。)
   function discard(): void {
     past.value = []

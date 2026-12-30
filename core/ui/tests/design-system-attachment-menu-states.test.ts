@@ -5,7 +5,7 @@ import { contextMenuState, closeContextMenu } from '../src/components/context-me
 import { createFakeTransport } from './fake-transport'
 import type { CoreAttachment } from '../src/types'
 
-// 说明：(上传中的附件不可从右键绕过不可预览状态)。
+// user:“确保视觉、功能和交互不退化”+(上传中的附件不可从右键绕过不可预览状态)。
 describe('attachment context menu states', () => {
   afterEach(closeContextMenu)
   it.each([

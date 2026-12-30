@@ -31,6 +31,8 @@ def store(monkeypatch):
         def get_sync(self, ref, *, work_root=None):
             return next((m for m in self.list_sync(work_root=work_root) if ref in {m.id, m.model_id, m.display_name}), None)
     class Providers:
+        def resolve_model_provider(self, provider_id, provider_name, *, work_root=None):
+            return self.get_sync(provider_id or provider_name, work_root=work_root)
         def get_sync(self, ref, *, work_root=None):
             if ref in state["unavailable"]:
                 return None

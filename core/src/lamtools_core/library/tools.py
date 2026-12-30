@@ -1,6 +1,6 @@
 """Agent 的 Library 统一文件工具。
 
-说明：“高风险文件操作
+user:“Sunday Agent 应能够直接使用 Library 的统一文件能力”“高风险文件操作
 继续受 Sunday 的原有授权机制约束”+(模型能搜、能看属性、能按标签/评分筛、
 能定位与展示、能收藏与入集合；移动/删除这类写操作不放进这个工具，继续走
 Sunday 原有的授权通道)。
@@ -90,7 +90,7 @@ def library_tool_spec() -> ToolSpec:
 
 
 def library_move_tool_spec() -> ToolSpec:
-    # 说明：(Agent 移动沿用本机文件操作和已有审批，同名默认保留两份)。
+    # user:“那你就去完成”+(Agent 移动沿用本机文件操作和已有审批，同名默认保留两份)。
     return ToolSpec(
         name=LIBRARY_MOVE_TOOL_NAME,
         description="移动选中的本机文件至一个已有或新建的绝对目录。同名文件自动改名，不覆盖。须经用户批准。",
@@ -108,7 +108,7 @@ def library_move_tool_spec() -> ToolSpec:
 
 
 def library_note_save_tool_spec() -> ToolSpec:
-    # 说明：(现有笔记经库保存，复用版本检查和原有写入权限档位)。
+    # user:“AI辅助询问/编辑”+(现有笔记经库保存，复用版本检查和原有写入权限档位)。
     return ToolSpec(
         name=LIBRARY_NOTE_SAVE_TOOL_NAME,
         description="保存已经读取过的 Markdown 笔记。提供笔记库 root、相对 path、read_note 返回的 revision 和完整新正文。冲突时重读，保留未要求修改的段落。",
@@ -224,9 +224,10 @@ def make_library_files_handler(execute_operation: _OPERATION_EXECUTOR):
                 call_id=call.id,
                 name=call.name,
                 status="ok",
-                content=header + ("\n" + "\n".join(lines) if lines else "\n(no results)"),
+                content=header + ("\n" + "\n".join(lines) if lines else "\n(no results in indexed locations yet)" if data.get("search_notice") and total is None else "\n(no results)"),
                 metadata={"items": items[:60], "total": total, "source": data.get("source"),
-                          "total_exact": data.get("total_exact"), "search_notice": data.get("search_notice")},
+                          "total_exact": data.get("total_exact"), "search_notice": data.get("search_notice"),
+                          "coverage": data.get("coverage"), "has_more": data.get("has_more")},
             )
         if action in {"stat", "preview"}:
             path = str(args.get("path") or "").strip()

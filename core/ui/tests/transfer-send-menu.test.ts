@@ -7,7 +7,8 @@ import { rememberSendSource, sendArgs, sendFileToDevice, sendTargetReason, ticke
 import { mergeTransferTargets } from '../src/transfer/send'
 
 /**
- * 说明：
+ * user:“发送入口：文件树、资料库、预览器里对文件加「发送到设备」——列出已信任设备（含在线状态
+ * 与直连/中继），选中后开始传输；对端离线/未配对给可读原因，不要静默失败”+
  * 入口这一层只做三件事：把三份事实合成清单、把不能发的理由写在行里、把选中变成一次宿主命令。
  */
 const TICKET_OK = 'sunday1:eyJpZCI6ImQxIn0'
@@ -64,7 +65,7 @@ describe('send to device entry', () => {
     const invoke = vi.fn(async (command: string) => {
       if (command === 'p2p_devices') return { devices: [{ id: 'd1', name: '手机' }] }
       if (command === 'p2p_status') return { devices: [{ id: 'd1', name: '手机', path: 'direct' }] }
-      if (command === 'p2p_send_file') return { started: true, source: 'C:/work/报告.pdf' }
+      if (command === 'p2p_send_file') return { started: true, transferId: 'transfer-1', source: 'C:/work/报告.pdf' }
       return {}
     })
     const wrapper = host(invoke)
@@ -76,7 +77,7 @@ describe('send to device entry', () => {
       ticket: TICKET_OK,
       name: '报告.pdf',
     })
-    expect(wrapper.emitted('sent')?.[0]?.[0]).toMatchObject({ deviceId: 'd1', path: 'C:/work/报告.pdf' })
+    expect(wrapper.emitted('sent')?.[0]?.[0]).toMatchObject({ transferId: 'transfer-1', deviceId: 'd1', path: 'C:/work/报告.pdf' })
   })
 
   it('does not pretend it can send outside the desktop app', async () => {
@@ -136,7 +137,7 @@ describe('dispatch helpers', () => {
   })
 
   it('records the source in the window registry so any entry point can retry', () => {
-    // 说明：(发起入口可能是资料库/预览器/设备页，面板必须能从一张共享表里
+    // user:“失败可重试”+(发起入口可能是资料库/预览器/设备页，面板必须能从一张共享表里
     // 找到源文件；写进临时对象等于没记)。
     expect(trackSendSource('t-88', 'C:/work/b.bin')['t-88']).toBe('C:/work/b.bin')
     expect(windowSendSources()['t-88']).toBe('C:/work/b.bin')

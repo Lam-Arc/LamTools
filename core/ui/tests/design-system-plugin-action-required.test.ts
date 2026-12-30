@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PluginRegionBlocks from '../src/components/PluginRegionBlocks.vue'
 
-// 说明：(参数表单遵循声明的必填字段，零和 false 是有效值)。
+// user:“确保视觉、功能和交互不退化”+(参数表单遵循声明的必填字段，零和 false 是有效值)。
 describe('plugin action required parameters', () => {
   it('requires declared text and number while allowing zero and false', async () => {
     const rpc = vi.fn(async () => ({}))

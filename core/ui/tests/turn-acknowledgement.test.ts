@@ -1,4 +1,4 @@
-// 说明：(补齐测试替身的暂停和终止接口，保持正式控制契约)。
+// user:“测试，提交打包发布”+(补齐测试替身的暂停和终止接口，保持正式控制契约)。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { CoreAppServerClient, CoreRequestAcceptanceUnknownError } from '../src/appServer/client'

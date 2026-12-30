@@ -1,7 +1,7 @@
 /**
  * 样式资产 —— 把项目里的样式表读成资料库里的「可渲染资产」。
  *
- * 说明：(资料库不能只放文件；
+ * user:“将本项目的所有样式做完为第一批 library 增强试验”+(资料库不能只放文件；
  * 样式表本身就是可复用的素材，要能直接看到它长什么样，而不是只看到一段代码)。
  *
  * 这一层只做读取与解析，不碰界面：
@@ -380,7 +380,7 @@ function readPurpose(css: string): string {
   const blocks = region.match(/\/\*[\s\S]*?\*\//g) ?? []
   const candidates: string[] = []
   for (const block of blocks) {
-    // 跳过需求标记注释：它的续行同样是需求原文，不该被当成这份样式的说明。
+    // user: 注释整块跳过：它的续行同样是需求原文，不该被当成这份样式的说明。
     if (/^\s*\*?\s*user:/.test(block.replace(/^\/\*+/, ''))) continue
     const lines = block
       .replace(/^\/\*|\*\/$/g, '')

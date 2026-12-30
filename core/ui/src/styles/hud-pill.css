@@ -1,7 +1,7 @@
 /**
  * 屏幕贴边胶囊：Computer Use 状态条与交互层工具条共用同一套外观。
  *
- * 说明：(可行：黑底、贴屏幕上沿、
+ * user:“上方那个条和电脑使用时候的样式用同一个，可行吗？”+(可行：黑底、贴屏幕上沿、
  * 只圆下方两角、2px 暗彩流光边、白色 12px 字，两边用同一份样式，不各写一遍)。
  *
  * 用法：
@@ -30,6 +30,7 @@
   height: 30px;
   padding: 0 6px 0 10px;
   border-radius: 0 0 12px 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: #08080a;
   color: #ffffff;
   font-size: 12px;
@@ -48,6 +49,7 @@
   border: 2px solid transparent;
   border-top: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: conic-gradient(
       from var(--hud-pill-angle),
       #7b62c9,
@@ -71,13 +73,14 @@
 }
 
 /* 整圈屏幕边框：和胶囊共用同一套颜色、节奏与角度，胶囊压在上沿时连成一条线。 */
-/* 说明：(外圈收圆 6px，四个角用同一套
+/* user:“屏幕边框的角加上 6px 圆角并填充角落”+(外圈收圆 6px，四个角用同一套
    渐变填满，角落不再是透出去的缺口)。 */
 .hud-screen-frame {
   position: absolute;
   inset: 0;
   padding: 2px;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: conic-gradient(
     from var(--hud-pill-angle),
     #7b62c9,
@@ -104,6 +107,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: conic-gradient(
     from var(--hud-pill-angle),
     #7b62c9,
@@ -141,6 +145,7 @@
   padding: 0;
   border: 0;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: rgba(255, 255, 255, 0.82);
   cursor: pointer;

@@ -1,4 +1,4 @@
-// 说明：
+// user:“布局保存恢复；v1–v3 迁移，坏档按主档→备份→默认回退”+
 // (只存模型不存 rect；迁移时把旧 split 存档的 tree/panes/mainTab/floats 收成 v4；
 //  单个坏 surface/浮层只丢自己，整份认不出来才回 fallback)。
 
@@ -82,7 +82,7 @@ function firstLeaf(node: SplitNode): SplitNode & { kind: 'leaf' } {
 }
 
 /**
- * 说明：
+ * user:“迁移 v1/v2（旧 split 存档）与 v3（floats 集合）→ v4”+
  * (旧 tree 的 columns/rows 映射成 row/column；panes 的标签集合变成 Area.tabs；
 //  旧 mainTab 变成主区的活动标签；旧浮层（v3 的 floats 或 v1/v2 里 surface='float' 的标签）
 //  搬进 FloatBox；认不出结构（没有 tree、递归全坏）才返回 null——交给上层回退)。
@@ -289,7 +289,7 @@ function readV4(source: Record<string, unknown>): { model: WorkspaceModel; dropp
   }
 
 
-  // 说明：(记录只是缓存：缺失或坏值不算丢档，也不计入 dropped)。
+  // user:“解除固定优先恢复上一次浮层尺寸”+(记录只是缓存：缺失或坏值不算丢档，也不计入 dropped)。
   const lastFloatRect: Record<SurfaceId, Rect> = {}
   for (const [id, value] of Object.entries(asRecord(source.lastFloatRect) ?? {})) {
     if (!surfaces[id]) continue
@@ -306,7 +306,7 @@ function readV4(source: Record<string, unknown>): { model: WorkspaceModel; dropp
     tree,
     floats,
     floatFocus: typeof source.floatFocus === 'string' && floatIds.has(source.floatFocus) ? source.floatFocus : null,
-    // 说明：(旧布局的聚焦标记不参与恢复，所有分屏正常显示)。
+    // user:“聚焦是一个无意义功能，移除”+(旧布局的聚焦标记不参与恢复，所有分屏正常显示)。
 
     lastFloatRect,
     prefs: {

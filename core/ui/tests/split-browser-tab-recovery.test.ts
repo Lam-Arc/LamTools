@@ -40,10 +40,46 @@ async function settle() {
   await flushPromises()
 }
 
-// 说明：
+// user:“内置浏览器出现：这个浏览器标签已经关闭 导致无法点击操作网页”+
 // (两件事一起锁住：标签丢了要自愈重建，而不是挂一条永远挂着的错误；
 //  错误条存在时也要继续把鼠标事件转发给网页，不能再出现“点了没反应”)。
 describe('split browser lost native tab', () => {
+  it('reads an adopted native popup that already navigated before the Vue tab mounted', async () => {
+    const landed = 'https://example.com/popup-landed'
+    const call = vi.fn(async (_id: string, action: string) => action === 'create'
+      ? { url: landed, title: 'Done', loading: false }
+      : undefined)
+    const popup = { ...tab('web-popup'), resource: 'about:blank' }
+    const wrapper = mount(CoreSplitBrowser, { props: { tab: popup, visible: true, services: servicesFor(call) } })
+    try {
+      await settle()
+      expect(call.mock.calls.filter(args => args[1] === 'create')).toHaveLength(1)
+      expect((wrapper.get('input[data-browser-slot="address"]').element as HTMLInputElement).value).toBe(landed)
+      expect(popup.resource).toBe(landed)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('hands a native action off without writing it to the current tab history', async () => {
+    const current = tab('browser-action')
+    const call = vi.fn(async (_id: string, action: string, _options?: Record<string, unknown>) => action === 'address-kind' ? 'action' : undefined)
+    const wrapper = mount(CoreSplitBrowser, { props: { tab: current, visible: true, services: servicesFor(call) } })
+    try {
+      await settle()
+      const address = wrapper.get('input[data-browser-slot="address"]')
+      await address.setValue('tel:123')
+      await wrapper.get('form').trigger('submit')
+      await settle()
+      expect(call).toHaveBeenCalledWith('browser-action', 'address-kind', { url: 'tel:123' })
+      expect(call).toHaveBeenCalledWith('browser-action', 'address-action', { url: 'tel:123' })
+      expect(current.resource).toBe('https://example.com/')
+      expect((address.element as HTMLInputElement).value).toBe('https://example.com/')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('rebuilds the page instead of parking a dead-tab error banner', async () => {
     const actions: string[] = []
     let bounds = 0
@@ -94,7 +130,7 @@ describe('split browser lost native tab', () => {
   })
 })
 
-// 说明：
+// user:“内置浏览器出现：这个浏览器标签已经关闭 导致无法点击操作网页”+
 // (用户的第一下点击就是证据：输入转发如果直接丢掉，页面会一直“点了没反应”；这里锁住点击触发的重建)。
 describe('split browser dead tab on click', () => {
   it('rebuilds when the first forwarded click reports a dead tab', async () => {

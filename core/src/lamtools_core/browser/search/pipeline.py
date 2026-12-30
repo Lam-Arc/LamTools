@@ -1,10 +1,10 @@
 """通用提取清洗层：卡片 → 结构化结果。
 
-说明：
+user:“不得发生标题、摘要、链接跨卡片错配”+
 (每条结果的所有字段都只在**它自己的卡片节点**里取，因此「谁配谁」由 DOM 归属决定；
 这里不做任何跨卡片补充，取不到就给空字符串)。
 
-说明：
+user:“不可靠或不存在的字段应为空，不得编造”+
 (发布日期只接受能识别的日期形状，否则留空；摘要不做生成式改写，只做规范化与截断)。
 """
 
@@ -23,7 +23,7 @@ _INLINE_TAGS = frozenset({"a", "b", "strong", "em", "i", "span", "u", "mark", "c
 # 已知视频站点：只用于给结果打类型，不参与排序。
 _VIDEO_HOSTS = ("youtube.com", "youtu.be", "bilibili.com", "vimeo.com", "ixigua.com", "douyin.com")
 
-# 说明：与“词典卡/相关搜索不是结果”+
+# user:“广告可以保留类型标识，但默认不作为自然搜索结果”与“词典卡/相关搜索不是结果”+
 NON_RESULT_TOKENS = (
     "b_ans", "b_related", "b_entity", "b_pag", "b_context", "b_sidebar",
     "related", "entity", "pagination", "recommend", "sidebar",
@@ -327,7 +327,7 @@ def _dedupe_nested(nodes: list[dom.Node]) -> list[dom.Node]:
 def _result_shape(node: dom.Node) -> bool:
     """通用兜底时的「这条像不像一条搜索结果」：有标题、有外链、有一段话，且不是已知的非结果模块。
 
-    说明：与“词典卡/相关搜索”+
+    user:“轮播克隆项和重复结果”与“词典卡/相关搜索”+
     (搜索引擎把词典卡、相关搜索、推荐位也塞在结果容器里；没有结构判断就会把它们当结果，
     读起来像是「把查询拆成了一个字」)。
     """
@@ -347,7 +347,7 @@ def _discover_cards(root: dom.Node, adapter: EngineAdapter) -> list[dom.Node]:
     顺序：先用通用卡片选择器；一条都不中时，退回「有标题 + 有短链接 + 有一段话」的祖先块，
     并只保留最外层，避免一条结果被切成几段。
     """
-    # 说明：
+    # user:“不被分词等异化”+
     # (实测：Bing 的答案优先版式里，`li.b_ans` 那条摘要卡会先命中——原来的写法「第一个命中的选择器
     #  就 return」于是整页只剩 1 条，看起来就像查询被截成了首词。改成取候选最多的那一组：
     #  选择器给得太少时，继续比一遍「标题 + 链接 + 一段话」的祖先块，谁多听谁的)。
@@ -386,7 +386,7 @@ def _discover_cards(root: dom.Node, adapter: EngineAdapter) -> list[dom.Node]:
 def read_answer(adapter: EngineAdapter, nodes: list[dict], base_url: str = "") -> dict | None:
     """读引擎自己给的「摘要/引用块」。
 
-    说明：
+    user:“加，但是我好奇为什么你搜和我搜进的网页不一样”+
     (它是版式差异带来的额外内容，不是排过序的自然结果：单独返回、不占 rank，
     取不到就返回 None，绝不编一段“摘要”)。
     """
@@ -449,7 +449,7 @@ def extract(
         root = dom.parse(html)
         if mode == "l1":
             card = _first_element(root)
-            # 说明：
+            # user:“不被分词等异化”+
             # (实测诊断：命中结果容器的片段（#b_results / #rso）如果当单张卡处理，
             #  整页就只会得到 1 条——看起来像查询被截成了首词。容器要按结构展开，
             #  专用提取才能和通用兜底拿到一样多的结果)。

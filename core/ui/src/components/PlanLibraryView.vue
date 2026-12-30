@@ -6,7 +6,7 @@
     :style="{ '--library-zoom': String(zoom) }"
     @wheel="onZoomWheel"
   >
-    <!-- 说明：(项目、列表、阅读和编辑各自显示当前步骤需要的操作)。 -->
+    <!-- user:“遵从美观易用的第一性，重做”+(项目、列表、阅读和编辑各自显示当前步骤需要的操作)。 -->
     <header :class="{ 'library-workspace-header': platform !== 'mobile' }">
       <div class="library-mobile-head">
         <button v-if="!atProjectLevel || platform === 'mobile'" class="library-back" type="button" :aria-label="t('返回')" :title="t('返回')" @click="onBackClick">
@@ -80,7 +80,7 @@
       </FullAreaActions>
     </header>
 
-    <!-- 说明：(库根列所有项目；进项目才读写它的「方案/」)。 -->
+    <!-- user:“库本身的全局与项目划分也仅是一个文件划分”+(库根列所有项目；进项目才读写它的「方案/」)。 -->
     <div v-if="atProjectLevel && projectOptions.length" class="library-location-picker" data-plan-projects>
       <LibrarySearchField v-if="platform !== 'mobile' && projectOptions.length > 1" v-model="projectQuery" :label="t('搜索项目')" />
       <div class="library-locations">
@@ -159,7 +159,7 @@
       <p v-else-if="contentError" class="full-area-note full-area-note--error" role="alert"><SundayStatusMark kind="error" :size="18" /> {{ contentError }}</p>
       <div v-else class="plan-reading-layout">
         <article ref="readerDocEl" class="library-document">
-          <!-- 说明：(正文进度取自实际的 Markdown 任务清单)。 -->
+          <!-- user:“方案重视秩序性/状态/可视化进度”+(正文进度取自实际的 Markdown 任务清单)。 -->
           <div v-if="checklist.total" class="plan-checklist">
             <div class="plan-checklist-label"><strong>{{ t('清单进度') }}</strong><span>{{ checklist.done }} / {{ checklist.total }}</span></div>
             <progress :aria-label="t('方案清单进度')" :max="checklist.total" :value="checklist.done" />
@@ -208,9 +208,9 @@
     <template v-else>
       <!-- ── 工具栏：搜索 + 视图切换 ── -->
       <div class="library-toolbar" data-library-toolbar>
-        <!-- 说明：(共享搜索框并保留本页查询和无障碍标签)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(共享搜索框并保留本页查询和无障碍标签)。 -->
         <LibrarySearchField v-model="query" :label="t('搜索资料库')" :input-attrs="{ 'data-library-search': '' }" />
-        <!-- 说明：(共享视图切换并保留本页的状态与保存方式)。 -->
+        <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(共享视图切换并保留本页的状态与保存方式)。 -->
         <LibraryViewToggle v-model="viewMode" data-library-view-toggle />
       </div>
 
@@ -247,7 +247,7 @@
         >{{ tab.label }}</button>
       </div>
 
-      <!-- 说明：(阶段分布和筛选共用一组控件，切换阶段时保留分布参照)。 -->
+      <!-- user:“方案重视秩序性/状态/可视化进度”+(阶段分布和筛选共用一组控件，切换阶段时保留分布参照)。 -->
       <section v-if="activeProjectId && !folderTabActive && (phaseOverview.total || implFilter)" class="plan-overview"
         :aria-label="t('实施进度')" data-plan-overview-progress>
         <h3>{{ t('实施进度') }}</h3>
@@ -271,7 +271,7 @@
 
       <template v-else>
         <!-- ── 子文件夹：根上的「文件夹」页签，以及文件夹详情里的下一层 ── -->
-        <!-- 说明：(卡片内菜单的回车只操作菜单，不触发卡片打开)。 -->
+        <!-- user:“确保视觉、功能和交互不退化”+(卡片内菜单的回车只操作菜单，不触发卡片打开)。 -->
         <div v-if="showFolderGrid" class="folder-grid" role="list" data-library-folders>
           <article
             v-for="folder in childFolders"
@@ -307,7 +307,7 @@
           <p class="full-area-empty-hint">{{ t("在聊天里说出你的想法，助手会一边问一边把方案写进「") }}{{ dirName }}{{ t("」文件夹；写好后就出现在这里。 方案是一篇普通的 Markdown 文档，你也可以直接新建一篇来写。") }}</p>
           <button class="library-button library-button--primary" type="button" data-library-empty-create @click="openDialog('create-plan')">{{ t("新建方案") }}</button>
         </div>
-        <!-- 说明：(先分“真没有方案”，再分“没匹配”：
+        <!-- user:“去找四个库中用户体验最差的点，处理掉”+(先分“真没有方案”，再分“没匹配”：
              搜索没命中时给一键清除，不再说库是空的、也不再留白)。 -->
         <div v-else-if="searching && !listEntries.length" class="full-area-empty" data-library-no-results>
           <SundayStatusMark class="full-area-empty-icon" kind="empty" />
@@ -387,7 +387,7 @@
     </template>
 
     <!-- ── 新建 / 重命名对话框 ── -->
-    <!-- 说明：(命名表单共享结构，保留各页面的校验及提交)。 -->
+    <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(命名表单共享结构，保留各页面的校验及提交)。 -->
     <Transition name="library-dialog">
       <LibraryNameDialog v-if="dialog" v-model="dialog.value" :title="dialogTitle" :field-label="dialog.kind === 'create-folder' ? t('文件夹名称') : t('方案名称')" :placeholder="dialog.kind === 'create-folder' ? t('例如：迭代计划') : t('例如：导出显示进度')" :busy="dialog.busy" :error="dialog.error" :submit-label="dialog.kind === 'rename' ? t('重命名') : t('创建')" :input-attrs="{ 'data-library-dialog-input': dialog.kind }" :submit-attrs="{ 'data-library-dialog-submit': '' }" data-library-dialog @cancel="closeDialog" @submit="submitDialog">
         <!-- 类型可留空：先建一篇空白方案，之后再定也不迟（A11）。 -->
@@ -407,7 +407,7 @@
     </LibraryConfirmDialog>
 
     <!-- ── 删除确认 ── -->
-    <!-- 说明：(方案删除沿用共享确认框并保留不可恢复的警告)。 -->
+    <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(方案删除沿用共享确认框并保留不可恢复的警告)。 -->
     <LibraryConfirmDialog :open="Boolean(pendingDelete)" :title="t('删除方案')" :aria-label="t('确认删除')" :confirm-label="t('删除')" :confirm-attrs="{ 'data-library-confirm-delete': '' }" data-library-confirm @cancel="cancelDelete" @confirm="confirmDelete" :busy="deleting" :error="deleteError">
       「{{ pendingDelete ? displayTitle(pendingDelete) : '' }}{{ t("」将被删除，且无法恢复。") }}
     </LibraryConfirmDialog>
@@ -445,8 +445,7 @@ import {
   Plus,
   RefreshCw,
   Star,
-  Trash2,
-  Upload,
+  Upload
 } from 'lucide-vue-next'
 import type { CorePlanLibraryEntry, CorePlanLibraryFolder, CorePlanMetaPatch, CorePlanType, CoreProjectClient } from '@/projects/client.ts'
 import FullAreaActions from '@/components/FullAreaActions.vue'
@@ -497,7 +496,7 @@ const dirName = '方案'
 const rootLabel = computed(() => props.rootLabel || t("资料库"))
 
 /**
- * 说明：(方案库不再绑定当前项目：
+ * user:“库本身的全局与项目划分也仅是一个文件划分”+(方案库不再绑定当前项目：
  * 有项目清单时先列所有项目的位置，进哪个项目才读写哪个项目的「方案/」)。
  */
 const projectOptions = computed(() => props.projects ?? [])
@@ -932,7 +931,7 @@ const sortMode = ref<'updated' | 'name' | 'type'>('updated')
 
 const topicOptions = computed(() =>
   [...new Set(entries.value.map(entry => entry.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh')))
-// 说明：(方案表单与筛选复用 UiSelect，菜单沿用现有类型和状态)。
+// user:“下拉菜单不要用原生的”+(方案表单与筛选复用 UiSelect，菜单沿用现有类型和状态)。
 const planTypeOptions = computed(() => PLAN_TYPE_OPTIONS.map(item => ({ value: item.code, label: item.label })))
 const topicMenuOptions = computed(() => [
   { value: '', label: t('全部专题') },
@@ -1174,7 +1173,7 @@ function startPlanAction(action: PlanAction): void {
 }
 
 function launchPlan(entry: PlanLibraryEntry, action: PlanAction | 'start'): void {
-  // 说明：(把方案库正在浏览的项目随方案传给宿主)。
+  // user:“全修，但是不要过度工程化”+(把方案库正在浏览的项目随方案传给宿主)。
   const sourceProjectId = activeProjectId.value
   if (!sourceProjectId) return
   const source = { entry, sourceProjectId }
@@ -1449,7 +1448,7 @@ function handleBack(): boolean {
 function onBackClick(): void {
   if (!handleBack()) emit('back')
 }
-// 说明：(通用分屏关闭前可保存或保留方案草稿)。
+// user:“内置文本编辑器”+(通用分屏关闭前可保存或保留方案草稿)。
 defineExpose({ handleBack, isEditing: () => mode.value === 'editor', hasUnsavedChanges: () => dirty.value || saving.value, savePendingChanges: async () => { if (saving.value) return false; await saveEditor(); return !dirty.value }, discardPendingChanges: leaveEditor })
 
 /* ---- 顶部条标题随子页变化 ---- */
@@ -1525,6 +1524,7 @@ onUnmounted(() => {
   padding: var(--space-3);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 .plan-overview h3 { margin: 0; font-size: var(--font-size-sm, .875rem); }
@@ -1532,8 +1532,8 @@ onUnmounted(() => {
 .plan-phase { display: flex; justify-content: flex-start; gap: var(--space-2); }
 .plan-phase strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .plan-phase[aria-pressed='true'] { box-shadow: inset 0 0 0 var(--library-selection-width) var(--library-selection-edge); background: var(--library-selection-fill); }
-.plan-phase-swatch { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.plan-phase-track { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 99px; }
+.plan-phase-swatch { width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: currentColor; }
+.plan-phase-track { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 99px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .plan-phase-track > span { flex-basis: 0; background: currentColor; }
 .plan-overview :is([data-plan-phase='none'] .plan-phase-swatch, [data-impl-tone='none']) { opacity: .24; }
 .plan-overview :is([data-plan-phase='doing'] .plan-phase-swatch, [data-impl-tone='doing']) { opacity: .48; }

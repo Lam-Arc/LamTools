@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { onManualTabGroupKeydown } from '../src/composables/radioGroupKeyboard'
 
-// 说明：(手动标签导航不劫持标签内的独立关闭操作)。
+// user:“确保视觉、功能和交互不退化”+(手动标签导航不劫持标签内的独立关闭操作)。
 describe('guarded tabs keyboard', () => {
   it('moves focus without activation and ignores keys on an inner close control', async () => {
     const activate = vi.fn(); const close = vi.fn()

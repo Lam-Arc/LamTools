@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { partitionMosaicRows, rowItemWidths } from '@/helpers/mosaicLayout.ts'
 
 /**
- * 说明：(分行的唯一硬约束：每一行的宽度都等于容器宽，
+ * user:“1 个就是整图，2 个就是并排，3 个就是并排 3 个，4 个就是四宫格…按照比例去分…
+ * 总而言之，它最后出来的东西一定是一个矩形”+(分行的唯一硬约束：每一行的宽度都等于容器宽，
  * 于是整块必然是矩形；一行放几个由宽高比决定，不写死列数。)
  */
 

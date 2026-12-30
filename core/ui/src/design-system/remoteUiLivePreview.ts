@@ -26,7 +26,7 @@ canvas.height = 720
 const ctx = canvas.getContext('2d')!
 let hit = false
 let notice = ''
-// 说明：(输入框画在模拟远程帧中，只消费真实远控界面发来的输入命令)。
+// user:“测试画面加一个输入框，我看看键盘行为是否正常”+(输入框画在模拟远程帧中，只消费真实远控界面发来的输入命令)。
 const textField = { x: 330, y: 350, width: 610, height: 54 }
 const testButton = { x: 330, y: 436, width: 172, height: 44 }
 let fieldFocused = false
@@ -114,7 +114,7 @@ async function send(request: TransportHttpRequest): Promise<TransportHttpRespons
       if (cmd.op === 'display') { monitor = cmd.monitor; preset = cmd.preset; refreshFrame() }
       data = { monitor, preset, displays }
     } else if (cmd.op === 'move') {
-      // 说明：(模拟指针由前端绘制，移动不会伪装成点击或重复生成帧)。
+      // user:“我在看模拟机”+(模拟指针由前端绘制，移动不会伪装成点击或重复生成帧)。
       data = { ok: true }
     } else {
       if (cmd.op === 'text') {

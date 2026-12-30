@@ -118,7 +118,7 @@ def _draw_icon(user, gdi, icon: int) -> bytes:
         gdi.DeleteDC(dc)
 
 
-# 说明：(只读取文件的 Windows 图标资源，不启动文件)。
+# user:“如果那个文件有自己的图标，就直接用它自己的图标，比如说这个 MAA.EXE”+(只读取文件的 Windows 图标资源，不启动文件)。
 def read_native_icon(path: str) -> bytes:
     suffix = Path(path).suffix.lower()
     if os.name != "nt" or suffix not in ICON_EXTENSIONS:

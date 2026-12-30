@@ -6,7 +6,7 @@ import { SUNDAY_LIGHT_THEME } from '@/helpers/theme'
 import { hasFirstRunProjectSession, readFirstRunMemory, writeFirstRunMemory, FIRST_RUN_STORAGE_KEY } from '@/firstRun/firstRun'
 import { PROVIDER_PRESETS } from '@/data/provider-presets'
 
-// 说明：(首屏精选型号优先，其他型号可搜索但不自动启用。)
+// user:“opencode go 启用 DeepSeek 4.1flash 和几个性价比比较高的即可”+(首屏精选型号优先，其他型号可搜索但不自动启用。)
 it('offers recommended Go models first and keeps the rest searchable and disabled on save', async () => {
   const save = vi.fn().mockResolvedValue(undefined)
   const wizard = mount(OnboardingWizard, { props: { theme: SUNDAY_LIGHT_THEME, save, firstRun: true }, global: { stubs: { Teleport: true } } })
@@ -15,7 +15,7 @@ it('offers recommended Go models first and keeps the rest searchable and disable
     await flushPromises()
     const modelSelect = wizard.findAllComponents(UiSelect).find(select => select.props('ariaLabel') === '模型')!
     expect(modelSelect.props('modelValue')).toBe('deepseek-v4.1-flash')
-    // 说明：(首屏保留按需选择；未选择就不启用。)
+    // user:“优选一些模型启用，其他默认不启用”+(首屏保留按需选择；未选择就不启用。)
     const ids = modelSelect.props('options').map(option => option.value)
     expect(ids.slice(0, 2)).toEqual(['deepseek-v4.1-flash', 'glm-5.3-flash'])
     expect(ids).toContain('deepseek-v4-pro')
@@ -34,7 +34,7 @@ it('offers recommended Go models first and keeps the rest searchable and disable
   }
 })
 
-// 说明：(首屏可跳过，配置路径先模型再参数。)
+// user:“首屏配置，左白色背景‘直接开始’，右黑色背景白色控件多步”+(首屏可跳过，配置路径先模型再参数。)
 it('offers direct entry and advances from the model to global preferences', async () => {
   const save = vi.fn().mockResolvedValue(undefined)
   const wizard = mount(OnboardingWizard, { props: { theme: SUNDAY_LIGHT_THEME, save, firstRun: true }, global: { stubs: { Teleport: true } } })

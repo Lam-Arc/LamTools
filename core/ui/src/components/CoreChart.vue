@@ -20,11 +20,11 @@ import { parseChartSpec, type ChartSpec } from '@/helpers/chartSpec.ts'
 import { t } from '@/i18n/index.ts'
 
 /**
- * 说明：(echarts 按需注册三种图，
+ * user:“图表落地，柱状，折线，饼图都支持，自己去找合适的库”+(echarts 按需注册三种图，
  * 配色与文字色一律从主题变量读取，绝不写死颜色；尺寸由容器决定，隐藏时延后初始化。)
  */
 /**
- * 说明：(echarts 按需注册，且只在第一次真的要画图时才下载：
+ * user:“自己去找合适的库”+(echarts 按需注册，且只在第一次真的要画图时才下载：
  * 没有图表的会话不为它付启动成本。)
  */
 type EChartsModule = typeof import('echarts/core')
@@ -117,7 +117,7 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * 说明：(面积填充用同色渐变而不是纯色块：上浓下透，避免压住网格线。)
+ * user:“是否支持渐变面积图”+(面积填充用同色渐变而不是纯色块：上浓下透，避免压住网格线。)
  */
 function areaGradient(color: string) {
   return {
@@ -351,6 +351,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px 6px;
   border: 1px solid var(--theme-main-border, rgba(127, 127, 127, 0.16));
   border-radius: var(--radius, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background, rgba(127, 127, 127, 0.05));
 }
 

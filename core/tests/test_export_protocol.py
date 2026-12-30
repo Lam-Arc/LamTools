@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+import pytest
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 import json
 from zipfile import ZipFile
 
@@ -27,6 +32,7 @@ from lamtools_core.app.core_db import (
     CoreRuntimeSession,
     CoreThreadSnapshot,
     CoreWorkspaceManifest,
+    _migrate_core_app_schema,
 )
 from lamtools_core.app.core_session_store import delete_session_records
 from lamtools_core.export import ConversationExportService, build_handoff_context
@@ -43,6 +49,7 @@ def _factory(tmp_path):
     async def setup():
         async with engine.begin() as connection:
             await connection.run_sync(CoreDbBase.metadata.create_all)
+            await _migrate_core_app_schema(connection)
 
     asyncio.run(setup())
     return engine, factory
@@ -268,7 +275,7 @@ def test_full_archive_includes_portable_attachment_files_and_handoff(tmp_path):
     asyncio.run(engine.dispose())
 
 
-def test_full_archive_carries_v2_recovery_material_and_portable_workspace_blobs(tmp_path):
+def test_full_archive_carries_v2_recovery_material_and_portable_workspace_blobs(tmp_path, monkeypatch):
     engine, factory = _factory(tmp_path)
     source = tmp_path / "private-storage" / "before-edit.txt"
     source.parent.mkdir()
@@ -350,8 +357,28 @@ def test_full_archive_carries_v2_recovery_material_and_portable_workspace_blobs(
             await db.commit()
 
     asyncio.run(seed())
-    exported = asyncio.run(ConversationExportService(factory).full("t"))
-    archive = ZipFile(BytesIO(full_to_zip(exported)))
+    original_read = Path.read_bytes
+    read_from_worker = []
+
+    def checked_read(path):
+        if path == source:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                read_from_worker.append(True)
+            else:
+                read_from_worker.append(False)
+        return original_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", checked_read)
+    app = FastAPI()
+    app.include_router(create_core_router(export_service=ConversationExportService(factory)), prefix="/api/core")
+    with TestClient(app) as client:
+        response = client.post("/api/core/sessions/t/export", json={"mode": "full", "format": "zip"})
+    assert response.status_code == 200
+    assert read_from_worker == [True], "checkpoint I/O must not block the Core event loop"
+    archive = ZipFile(BytesIO(response.content))
+    assert archive.testzip() is None
     names = set(archive.namelist())
 
     assert "checkpoint-materialized.jsonl" in names
@@ -462,3 +489,83 @@ def test_http_export_routes_and_capabilities_use_the_three_tier_protocol(tmp_pat
         ).status_code == 422
 
     asyncio.run(engine.dispose())
+
+
+@pytest.mark.parametrize(
+    ("module_name", "function_name", "mode", "output_format"),
+    [
+        ("export.service", "_visible_text", "transcript", "jsonl"),
+        ("export.service", "sanitize_handoff_context", "handoff", "json"),
+        ("http.routes", "transcript_to_markdown", "transcript", "markdown"),
+        ("http.routes", "transcript_to_text", "transcript", "txt"),
+        ("http.routes", "transcript_to_jsonl", "transcript", "jsonl"),
+        ("http.routes", "handoff_to_json", "handoff", "json"),
+    ],
+)
+def test_export_processing_does_not_block_other_core_requests(
+    tmp_path, monkeypatch, module_name, function_name, mode, output_format
+):
+    from importlib import import_module
+
+    engine, factory = _factory(tmp_path)
+
+    async def seed():
+        async with factory() as db:
+            db.add(CoreHistoryEntry(thread_id="t", seq=1, message_json={
+                "role": "user", "content": "hello"
+            }))
+            db.add(CoreHandoffContext(thread_id="t", context_json={
+                "schema": "lamtools.handoff.v1",
+                "context": [{"role": "user", "content": "hello"}],
+            }))
+            await db.commit()
+
+    async def handoff_provider(thread_id):
+        async with factory() as db:
+            row = await db.get(CoreHandoffContext, thread_id)
+            return row.context_json if row else None
+
+    asyncio.run(seed())
+    module = import_module(f"lamtools_core.{module_name}")
+    original = getattr(module, function_name)
+    entered, release, finished = Event(), Event(), Event()
+
+    def slow_processing(*args, **kwargs):
+        entered.set()
+        # Bound the injected delay so the regression fails rather than hangs.
+        release.wait(2)
+        result = original(*args, **kwargs)
+        finished.set()
+        return result
+
+    monkeypatch.setattr(module, function_name, slow_processing)
+    app = FastAPI()
+    app.include_router(create_core_router(export_service=ConversationExportService(
+        factory, handoff_context_provider=handoff_provider,
+    )), prefix="/api/core")
+
+    try:
+        with TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(client.post, "/api/core/sessions/t/export",
+                                  json={"mode": mode, "format": output_format})
+            try:
+                assert entered.wait(5), "export never entered the tested processing stage"
+                other = client.get("/api/core/sessions/other/export/capabilities")
+                assert other.status_code == 200
+                assert not finished.is_set(), "export processing blocked an independent Core request"
+            finally:
+                release.set()
+            response = pending.result(timeout=5)
+        assert response.status_code == 200
+        if mode == "handoff":
+            assert response.json() == {"schema": "lamtools.handoff.v1",
+                                       "context": [{"role": "user", "content": "hello"}]}
+        elif output_format == "jsonl":
+            assert json.loads(response.text)["text"] == "hello"
+        elif output_format == "txt":
+            assert response.text == "hello\n"
+        else:
+            assert response.text.startswith("## user")
+            assert response.text.endswith("\n\nhello\n")
+    finally:
+        asyncio.run(engine.dispose())

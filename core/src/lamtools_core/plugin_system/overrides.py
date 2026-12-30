@@ -1,6 +1,6 @@
 """Parse module replacements, function patches and frontend overrides.
 
-说明：``lamtools_core.*`` 键走后端 boot 查找器；``@/...`` 键是
+user:“双键族”+``lamtools_core.*`` 键走后端 boot 查找器；``@/...`` 键是
 前端模块（import map 替换，Core 返回页面时注入）。后端键还可以写
 ``模块:函数``，只替换一个函数。同一目标只能一个插件接管，安全模式跳过。
 """

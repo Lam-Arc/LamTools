@@ -1,7 +1,7 @@
 /**
  * 预览器「预览什么」的唯一描述。
  *
- * 说明：(内容寻址层先独立，
+ * user:“预览器统一成一个浏览器表面，用两种形态承载（灯箱/分屏）”+(内容寻址层先独立，
  * 灯箱与将来的浏览器工作区都只认这个类型，不各自定义"打开什么")。
  *
  * 刻意不放进分屏状态：分屏的标签树要求每个标签属于一个 pane，而灯箱是单例、没有 pane，
@@ -62,7 +62,7 @@ export function htmlPreviewTarget(html: string, title = '预览'): PreviewHtmlTa
 /**
  * 同一个预览目标在灯箱与别处之间移交时用的身份。
  *
- * 说明：(移交必须能判定"还是那一份"，
+ * user:“同一个预览目标能在两种形态间一键切换、内容不重载”+(移交必须能判定"还是那一份"，
  * 所以身份由目标自身内容决定，而不是由当前打开它的界面决定)。
  */
 export function previewTargetKey(target: PreviewTarget | null | undefined): string {

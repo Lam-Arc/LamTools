@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ChevronDown, ChevronRight, File, Folder, FolderOpen, RefreshCw, Search, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, File, Folder, FolderOpen, RefreshCw, Search, X  } from 'lucide-vue-next'
 import { openContextMenu, type ContextMenuEntry } from '@/components/context-menu/index.ts'
 import SendToDeviceMenu from '@/components/SendToDeviceMenu.vue'
 import { t } from '@/i18n/index.ts'
 import { splitNative, type SplitFileEntry } from '@/split/native'
 import type { LamToolsTransport } from '@/transport'
 import '@/styles/split-workspace.css'
-// 说明：
+// user:“给现有 search_files 能力一个可见入口”+
 // (入口选在文件树里：它就是「文件」这块屏，检索结果直接落在同一棵树的位置上，
 // 点开走的是和文件树完全相同的打开通道——预览/编辑器/插件页面，不需要第二套。
 // 全局按内容检索仍是单工作区、有扫描预算，所以结果区会明说「扫了多少、是否扫完」。)
@@ -43,7 +43,7 @@ const rows = computed(() => {
 })
 const tree = ref<HTMLElement | null>(null), focusedPath = ref('')
 /**
- * 说明：
+ * user:“文件树、资料库、预览器里对文件加「发送到设备」”+
  * (文件树这一份入口：右键任意一行给出「打开／发送到设备」；目录没有「发送」这一项，
  *  因为发出去的是文件本身。能不能发、为什么不能发交给 SendToDeviceMenu 里的
  *  sendEligibility 统一判定，这里不写第二套规则。)
@@ -88,7 +88,7 @@ function focusRow(index: number) {
   focusedPath.value = row.entry.path
   void nextTick(() => tree.value?.querySelectorAll<HTMLButtonElement>('[role="treeitem"]')[index]?.focus())
 }
-// 说明：(文件树支持方向键展开、收起与逐项浏览)。
+// user:“确保视觉、功能和交互不退化”+(文件树支持方向键展开、收起与逐项浏览)。
 async function onTreeKeydown(event: KeyboardEvent, index: number) {
   const row = rows.value[index]
   if (!row) return
@@ -185,7 +185,7 @@ const searchSummary = computed(() => {
 /**
  * 打开命中项：走的是文件树完全相同的 open 通道（预览器/编辑器/插件页面由下游决定）。
  *
- * 说明：
+ * user:“打开即走上面的统一预览链路；文本走编辑器”+
  * (内容检索的行号只作为结果里的定位线索显示，不另开「跳到第 N 行」的通道——
  * 那需要编辑器侧支持，属于后续批次；现在假装支持会比不跳更糟。)
  */
@@ -193,7 +193,7 @@ function openHit(hit: SearchHit) {
   emit('open', absoluteFor(hit.path))
 }
 
-// 说明：
+// user:“确保视觉、功能和交互不退化”+
 // (切换项目后重新加载，旧项目的迟到结果不能覆盖新界面。注册放在检索状态之后：
 // immediate 回调会重置检索，提前注册会读到还没初始化的变量。)
 watch(() => props.root, root => {
@@ -215,7 +215,7 @@ onBeforeUnmount(() => { generation++ })
       <span class="split-path" :title="root">{{ root.split(/[\\/]/).filter(Boolean).pop() || '项目文件' }}</span>
       <button class="split-icon-button" type="button" aria-label="刷新文件树" title="刷新" @click="load(root)"><RefreshCw :size="14" /></button>
     </div>
-    <!-- 说明：(检索就放在文件树顶部：它检索的正是这棵树)。 -->
+    <!-- user:“给现有 search_files 能力一个可见入口”+(检索就放在文件树顶部：它检索的正是这棵树)。 -->
     <div v-if="hasChannel" class="split-file-search" role="search">
       <Search :size="13" aria-hidden="true" />
       <input
@@ -269,7 +269,7 @@ onBeforeUnmount(() => { generation++ })
         <p v-if="!rows.length && !error" class="split-content-notice"><SundayStatus :kind="loading.size ? 'loading' : 'empty'">{{ loading.size ? '正在读取目录…' : '文件夹为空' }}</SundayStatus></p>
       </div>
     </template>
-    <!-- 说明：(清单贴在右键处；选中即开始传输，点空白收起)。 -->
+    <!-- user:“发送到设备”+(清单贴在右键处；选中即开始传输，点空白收起)。 -->
     <div v-if="sendTarget" class="split-file-send-layer" data-split-file-send @click="sendTarget = null">
       <SendToDeviceMenu
         class="split-file-send-menu"
@@ -287,7 +287,7 @@ onBeforeUnmount(() => { generation++ })
 </template>
 
 <style scoped>
-/* 说明：(清单盖在文件树之上、贴住右键位置；点空白处收起)。 */
+/* user:“发送到设备”+(清单盖在文件树之上、贴住右键位置；点空白处收起)。 */
 .split-file-send-layer {
   position: fixed;
   inset: 0;

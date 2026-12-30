@@ -12,7 +12,7 @@ function block(selector: string): string {
   return css.slice(start, end)
 }
 
-// 说明：
+// user:“Chrome 式标签层级不对，太高了，高于主区了”+
 // (层级只有三层：内容与标签同属第 0 层（标签靠 DOM 顺序在内容之前，绝不覆盖内容）；
 //  主区 --z-main-surface 高于所有 pane；只有交互指示层才抬到 --z-stage/--z-composer，且只在交互期间挂载)。
 describe('分屏层级：标签不高于内容与主区', () => {
@@ -35,7 +35,7 @@ describe('分屏层级：标签不高于内容与主区', () => {
   })
 })
 
-// 说明：(光把 z-index 归零不够：transform/filter/opacity<1 会造出新的层叠上下文，
+// user:“标签太高、压在主区上”+(光把 z-index 归零不够：transform/filter/opacity<1 会造出新的层叠上下文，
 //  那样 z-index:0 的元素照样画在别的层之上。标签这一层不允许自带层叠上下文)。
 describe('标签层不许自带层叠上下文', () => {
   for (const selector of ['.split-pane-bar', '.split-pane-tabs']) {

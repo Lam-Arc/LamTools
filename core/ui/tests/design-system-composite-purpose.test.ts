@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 
-// 说明：(所有组合都有用途；筛选、搜索和直达链接共用同一分类)。
+// user:“按聊天、设置、文件、工作流等实际用途再分一层”+(所有组合都有用途；筛选、搜索和直达链接共用同一分类)。
 it('filters page previews by purpose and combines purpose with search', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })
   await server.listen()

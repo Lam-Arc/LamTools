@@ -9,9 +9,9 @@
 </template>
 
 <script setup lang="ts">
-// 说明：
+// user:“把那个@的符号去掉 换成对应的文件图标……用一个 30% 的圆角”+
 // (用文件类型图标代替 @：30% 圆角的彩色小方块。)
-// 说明：
+// user:“重新设计各附件的图标，最好一眼就能看出来这是个什么类型文件”+
 // (统一改成线稿类别图标：图片/视频/音频/PDF/Word/表格/演示/压缩包/代码/JSON 一眼可辨；
 // 纯文字标签不再进入文本节点，复制/选文仍只拿到文件名。)
 import { computed } from 'vue'
@@ -33,7 +33,6 @@ const badgeStyle = computed(() => ({
   width: `${props.size}px`,
   height: `${props.size}px`,
   borderRadius: '30%',
-  cornerShape: 'var(--sunday-g2-corner, round)',
   background: badge.value.background,
   color: badge.value.color,
 }))

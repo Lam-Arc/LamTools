@@ -8,6 +8,7 @@ import { createRemoteTransport } from '@/transport/remoteTransport.ts'
 import { ensureRemote, readKeepAlivePref, readTicket, readResumeTicket, remoteStatus, ticketDeviceId, isRuntimeDeviceChanging } from '../../android/app/remoteSession.ts'
 import { isUsable } from '@/app/remoteReconnect.ts'
 import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
+import { gateAndroidCoreTransport } from './androidCoreStartup.ts'
 import LamToolsApp from '@/app/LamToolsApp.vue'
 import { desktopWorkbenchOwnership } from './androidRemoteFlow.ts'
 import { createAndroidUpdate } from './androidUpdate.ts'
@@ -89,21 +90,6 @@ function clearStaleSplitState(): void {
  * 说明：“我定的要求是 5 秒以内”+(核心启动要几秒，
  * 界面不该干等它：先把界面挂出来，请求在这里排队，等核心能回答的那一刻再发出去)。
  */
-function gateTransport<T extends object>(base: T, ready: Promise<unknown>): T {
-  return new Proxy(base, {
-    get(target, prop, receiver) {
-      if (prop === 'request') {
-        return async (...args: unknown[]) => {
-          await ready.catch(() => undefined)
-          const call = Reflect.get(target, prop) as (...a: unknown[]) => Promise<unknown>
-          return call.apply(target, args)
-        }
-      }
-      const value = Reflect.get(target, prop, receiver)
-      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value
-    },
-  })
-}
 
 /** 挂载前连通道，允许重试。
  *
@@ -126,19 +112,10 @@ async function connectWithRetry(target: { connect(): Promise<void> }, attempts =
 }
 
 /** 核心启动也允许重来：宿主对已经在跑的 guest 是直接复用的，所以重入是安全的。 */
-function startCoreOnce(attempts = 3): Promise<unknown> {
-  let attempt = 0
-  const run = async (): Promise<unknown> => {
-    attempt += 1
-    try {
-      return await invoke('core_start')
-    } catch (error) {
-      if (attempt >= attempts) throw error
-      await new Promise((resolve) => window.setTimeout(resolve, 1200 * attempt))
-      return run()
-    }
-  }
-  return run()
+function startCoreOnce(): Promise<unknown> {
+  // One native start attempt already owns install, readiness and cleanup. A failed
+  // attempt is reported; the user can retry explicitly without stacking 180s calls.
+  return invoke('core_start')
 }
 
 /** The wait before the first paint, reported honestly.
@@ -216,7 +193,8 @@ async function boot(): Promise<void> {
   // would miss exactly the part this screen exists to report.
   try {
     await listen<BootProgressPayload>('runtime-progress', (event) => {
-      screen.apply(event.payload)
+      // Local Core failure must not prevent the phone from switching to a remote Core.
+      if (event.payload?.phase !== 'failed') screen.apply(event.payload)
     })
   } catch (error) {
     // A missing event bridge must not stop the app from starting; the phase text simply
@@ -289,7 +267,7 @@ async function boot(): Promise<void> {
       if (isUsable(status)) switchToRemote(late, () => usingRemote)
     })
     void keepRemoteAlive(() => usingRemote)
-    const activeTransport = peer === null ? gateTransport(transport, coreReady) : createRemoteTransport(peer)
+    const activeTransport = peer === null ? gateAndroidCoreTransport(transport, coreReady) : createRemoteTransport(peer)
     // The PC cannot read this phone's guest path. Wry handles the shared DOM
     // picker with Android's system chooser and returns actual File objects.
     const capabilities = peer === null ? localCapabilities : {
@@ -374,8 +352,9 @@ ${message}`)
       const message = `核心启动失败。
 
 ${describeError(error)}`
-      if (screen.visible) screen.fail(message)
-      else console.error('[sunday] boot:', message)
+      // The shared chat list shows a retryable local startup error via its request gate.
+      // Renderer failures still use the boot screen, but Core failure leaves navigation alive.
+      console.error('[sunday] boot:', message)
     })
 
 

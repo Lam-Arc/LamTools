@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import MobileChatList from '../src/components/MobileChatList.vue'
 
-// 说明：
+// user:“项目不应该和环境放在一个选项内，而且可以折叠掉会话的父级标签”+
 // (环境是单独一行；项目是可折叠的父级，会话挂在项目下面)。
 const groups = [
   {

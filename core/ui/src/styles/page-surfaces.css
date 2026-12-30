@@ -1,4 +1,4 @@
-/* 说明：(真实页面共用标题、平面内容区和状态提示，外观由各自主题提供)。 */
+/* user:“这个组内的 UI 设计与风格”+(真实页面共用标题、平面内容区和状态提示，外观由各自主题提供)。 */
 .sunday-page-heading {
   display: flex;
   flex-wrap: wrap;
@@ -31,6 +31,7 @@
   min-width: 0;
   border: 1px solid color-mix(in srgb, currentColor var(--alpha-active), transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, var(--theme-main-soft-background));
 }
 
@@ -55,6 +56,7 @@
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background);
   color: color-mix(in srgb, var(--theme-main-text) 78%, transparent);
   font-size: 13px;
@@ -80,7 +82,7 @@
   .sunday-page-panel--action { transition: none; }
 }
 
-/* 说明：(资料分区、搜索范围和任务筛选的选中状态采用同一配方)。 */
+/* user:“同时收敛一下套系”+(资料分区、搜索范围和任务筛选的选中状态采用同一配方)。 */
 .sunday-page-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -97,6 +99,7 @@
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 72%, transparent);
   font: inherit;

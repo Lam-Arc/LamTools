@@ -5,25 +5,25 @@ import type { ThemeData } from '@/helpers/theme'
 import type { RemoteConnectionServices } from '@/components/remoteConnectionServices'
 import fixtureQr from './remotePairingExample.svg?raw'
 
-// 说明：(配对、状态和复制只在展厅内存模拟，不连接真实设备)。
+// user:“交互测试”+(配对、状态和复制只在展厅内存模拟，不连接真实设备)。
 defineProps<{ theme: ThemeData }>()
 const failed = ref(false), copied = ref('')
-// 说明：(模拟换码和二维码失败，开机选项独立保存)。
+// user:“三项全做”+(模拟换码和二维码失败，开机选项独立保存)。
 const qrFailed = ref(false)
 let codeNumber = 0
 let expiresAt = 0
-// 说明：(展厅可模拟扫码后的桌面确认步骤)。
+// user:“针对远程连接/设备配对 去查修目前用户体验最差的一点，并列出接下来的候选”+(展厅可模拟扫码后的桌面确认步骤)。
 const simulateScan = ref(false)
 const exampleDevice = { id: 'example-phone', name: '示例手机', requestId: 'preview-1' }
 let pending = false
 let trusted = false
-// 说明：(展厅模拟同名设备及空列表，不调用真实设备)。
+// user:“本机主要功能是被连接，其他设备是访问/管理”+(展厅模拟同名设备及空列表，不调用真实设备)。
 const showPeers = ref(true)
 let serving = false
 let autoConnect = false
 const services: RemoteConnectionServices = {
   async invoke(command, args) {
-    // 说明：(自动访问的选择只在本预览内记住)。
+    // user:“交互测试”+(自动访问的选择只在本预览内记住)。
     if (command === 'p2p_config_set') {
       autoConnect = args?.autoConnect === true
       return { autoConnect }
@@ -66,7 +66,7 @@ const services: RemoteConnectionServices = {
     <label><input v-model="failed" type="checkbox" class="sunday-checkbox" />模拟传输服务启动失败</label>
     <label><input v-model="qrFailed" type="checkbox" class="sunday-checkbox" />模拟二维码图片生成失败</label>
     <label><input v-model="simulateScan" type="checkbox" class="sunday-checkbox" />生成二维码后模拟设备扫码</label>
-    <!-- 说明：(展厅复用与正式入口一致的配对面板)。 -->
+    <!-- user:“这个设计稿可以，做吧”+(展厅复用与正式入口一致的配对面板)。 -->
     <div class="account-preview__surface"><AccountShell :key="Number(showPeers)" :theme="theme" :app-runtime="{ platform: 'desktop' }" :remote-services="services" /></div>
     <span v-if="copied">本地复制：{{ copied }}</span>
   </div>

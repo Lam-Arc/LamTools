@@ -1,6 +1,6 @@
 <template>
   <div class="sunday-progress" :class="{ 'sunday-progress--indeterminate': indeterminate }" role="progressbar" :aria-label="label || undefined" :aria-valuemin="0" :aria-valuemax="metrics.maximum" :aria-valuenow="indeterminate ? undefined : metrics.current" :aria-valuetext="valueText || undefined">
-    <!-- 说明：(插件、侧栏和更新窗口共享进度反馈，允许未知总量)。 -->
+    <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(插件、侧栏和更新窗口共享进度反馈，允许未知总量)。 -->
     <span class="sunday-progress__fill" :style="{ width: indeterminate ? '35%' : `${metrics.ratio * 100}%` }" />
   </div>
 </template>

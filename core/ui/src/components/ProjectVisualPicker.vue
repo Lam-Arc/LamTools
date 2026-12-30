@@ -2,7 +2,7 @@
   <section class="project-visual-picker" :aria-label="t('项目图标与颜色')">
     <div class="project-visual-picker-group">
       <strong>{{ t("图标") }}</strong>
-      <!-- 说明：(图标与颜色单选保留原有外观，并可用键盘切换)。 -->
+      <!-- user:“确保视觉、功能和交互不退化”+(图标与颜色单选保留原有外观，并可用键盘切换)。 -->
       <div class="project-icon-options" role="radiogroup" :aria-label="t('项目图标')" @keydown="onRadioGroupKeydown">
         <button
           v-for="option in iconOptions"
@@ -140,8 +140,9 @@ const colorTabKey = computed(() => colorOptions.some(option => option.key === pr
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
-  /* 说明：(透明选项位于主界面，选中及悬停色跟随主界面文字，深浅主题均可辨认)。 */
+  /* user:“确保视觉、功能和交互不退化”+(透明选项位于主界面，选中及悬停色跟随主界面文字，深浅主题均可辨认)。 */
   color: var(--settings-main-text, var(--theme-main-text));
   cursor: pointer;
 }

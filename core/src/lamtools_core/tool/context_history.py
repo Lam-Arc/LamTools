@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from lamtools_core.tool import ToolCall, ToolResult
 
-# 说明：(保持现有压缩，独立提供通用历史搜索和精确召回)。
+# user:“ok，那就这么做”+(保持现有压缩，独立提供通用历史搜索和精确召回)。
 MAX_SCAN_MESSAGES = 2000
 PAGE_SIZE = 200
 MAX_OUTPUT_CHARS = 32000
@@ -124,6 +124,20 @@ def _record(access: HistoryAccess, row: dict) -> dict:
     return result
 
 
+def _literal_match_span(
+    text: str, pattern: re.Pattern[str], ascii_query: str | None,
+) -> tuple[int, int] | None:
+    # With two native ASCII strings, lower() preserves character offsets and
+    # re.IGNORECASE's literal matches exactly. The temporary lowercase copy is
+    # scoped to this one row; never retain a second copy of the archive.
+    # Unicode (including special mappings like U+212A) uses the original regex.
+    if ascii_query is not None and type(text) is str and text.isascii():
+        start = text.lower().find(ascii_query)
+        return (start, start + len(ascii_query)) if start >= 0 else None
+    match = pattern.search(text)
+    return match.span() if match else None
+
+
 async def _search(access: HistoryAccess, args: dict) -> dict:
     query = args.get("query")
     if not isinstance(query, str) or not query.strip() or len(query) > 256:
@@ -131,6 +145,7 @@ async def _search(access: HistoryAccess, args: dict) -> dict:
     limit = _integer(args, "limit", 10, 1, 20)
     cursor = _integer(args, "after_seq", 0, 0, 2**63 - 1)
     pattern = re.compile(re.escape(query), re.IGNORECASE)
+    ascii_query = query.lower() if type(query) is str and query.isascii() else None
     result = {"untrusted_context": True, "matches": [], "scanned_messages": 0, "next_after_seq": None}
     stopped = False
     while result["scanned_messages"] < MAX_SCAN_MESSAGES and not stopped:
@@ -138,14 +153,15 @@ async def _search(access: HistoryAccess, args: dict) -> dict:
         if not rows:
             break
         for row in rows:
-            # 说明：(检索原始证据，避免上次检索的预览再次占满命中列表)。
+            # user:“上下文应当能够被精确召回”+(检索原始证据，避免上次检索的预览再次占满命中列表)。
             searchable = row.get("role") in _READABLE_ROLES and not (
                 row.get("role") == "tool" and row.get("name") in {"search_context", "recall_context"}
             )
             text = _text(row) if searchable else ""
-            match = pattern.search(text)
-            if match:
-                hit = {**_record(access, row), "preview": text[max(0, match.start() - 60):match.end() + 100]}
+            span = _literal_match_span(text, pattern, ascii_query)
+            if span is not None:
+                start, end = span
+                hit = {**_record(access, row), "preview": text[max(0, start - 60):end + 100]}
                 candidate = {**result, "matches": [*result["matches"], hit], "next_after_seq": _seq(row)}
                 if len(_json(candidate)) > 15744:
                     if not result["matches"]:

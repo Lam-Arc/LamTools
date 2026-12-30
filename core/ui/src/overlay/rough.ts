@@ -1,7 +1,7 @@
 /**
  * 手绘风格路径：把直线、方框、椭圆画成带抖动的笔迹。
  *
- * 说明：(同一份标记每次重画要长得一样，
+ * user:“箭头和圈选更像手绘风格和手绘出现”+(同一份标记每次重画要长得一样，
  * 所以抖动由标记 id 派生的种子决定，不用 Math.random；线段切成短段后按
  * 法线方向加减微小偏移，看起来像手画的，又不会歪出标记范围)。
  */
@@ -114,7 +114,7 @@ export function roughLinePath(
 /**
  * 手绘矩形：四边分别抖动，收笔处稍微出头。
  *
- * 说明：(真拿笔勾一个框，四条边不会正好在角上停住，
+ * user:“箭头和圈选更像手绘风格”+(真拿笔勾一个框，四条边不会正好在角上停住，
  * 总会多划出去一点；出头量控制在抖动幅度以内，不会撑出标记范围)。
  */
 export function roughRectPath(rect: RoughRect, seed: number, amplitude = 2.4): string {
@@ -147,7 +147,7 @@ export function roughRectPath(rect: RoughRect, seed: number, amplitude = 2.4): s
 /**
  * 手绘椭圆：沿圆周取点后做径向抖动，闭合。
  *
- * 说明：(抖动按像素算，大圈也能看出手写的起伏；
+ * user:“箭头和圈选更像手绘风格”+(抖动按像素算，大圈也能看出手写的起伏；
  * 早先按半径比例算，圈一大就抖成一条完美的椭圆)。
  */
 export function roughEllipsePath(rect: RoughRect, seed: number, amplitude = 3): string {

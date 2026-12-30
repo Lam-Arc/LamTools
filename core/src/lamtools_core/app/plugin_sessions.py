@@ -1,6 +1,6 @@
 """Session facade over the desktop host's existing control and persistence.
 
-说明：(插件与桌面共用接收、引导、排队、取消及持久状态，不新建另一套会话运行时)。
+user:“宿主能力补齐和接口完善与文档更新”+(插件与桌面共用接收、引导、排队、取消及持久状态，不新建另一套会话运行时)。
 """
 
 from __future__ import annotations
@@ -24,7 +24,8 @@ from .queue_state import (
     queue_order_key,
 )
 
-# 说明：(被结束边界拒掉的引导可能直接开出一个新回合，那枚 turn/accepted 同样是这次
+# user:“引导在结束边界之后被接收：原回合结束，创建一条真实用户消息并开启新回合”
+# +(被结束边界拒掉的引导可能直接开出一个新回合，那枚 turn/accepted 同样是这次
 #   发送的接收回执；只看 turn/steered 会把已经送达的消息报成"没有接收凭据")。
 RECEIPT_METHODS = {"queue/itemAccepted", "turn/steered", "turn/accepted", "turn/started"}
 
@@ -32,7 +33,7 @@ RECEIPT_METHODS = {"queue/itemAccepted", "turn/steered", "turn/accepted", "turn/
 def _identifier(value: str, name: str) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > 256:
         raise ValueError(f"{name} must be a non-blank string of at most 256 characters")
-    # 说明：(无效Unicode在原会话读写前明确拒绝)。
+    # user:“完成真实接口、参数/错误、作用域、取消/清理”+(无效Unicode在原会话读写前明确拒绝)。
     try:
         value.encode("utf-8")
     except UnicodeError:
@@ -59,7 +60,7 @@ class PluginSessionService:
         self._closed = asyncio.Event()
         context = context_factory()
         self._persistence = context.persistence
-        # 说明：(会话读取绑定同一原存储；等待可见性/数据库后不能发布已替换宿主的结果)。
+        # user:“复用原宿主权威”+(会话读取绑定同一原存储；等待可见性/数据库后不能发布已替换宿主的结果)。
         self._store = getattr(context.host, "session_store", None)
 
     def shutdown(self) -> None:
@@ -285,7 +286,7 @@ class PluginSessionService:
             for item in page.events:
                 if self._closed.is_set():
                     return
-                # 说明：(缓存页逐条发布前复核原存储及会话可见性，不泄露撤回后的事件)。
+                # user:“复用原宿主权威”+(缓存页逐条发布前复核原存储及会话可见性，不泄露撤回后的事件)。
                 self._context()
                 if self._store is not None:
                     visible = await self._store.get(session_id)
@@ -325,20 +326,20 @@ def install_plugin_session_services(context, context_factory: Callable[[], Any])
     service = PluginSessionService(context_factory)
     context.set_service("live_turn_service", LiveTurnService(context_factory))
     context.set_service("sessions", service)
-    # 说明：(手动压缩使用同一桌面会话宿主，不覆盖旧 agent preset 的 compaction 服务)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(手动压缩使用同一桌面会话宿主，不覆盖旧 agent preset 的 compaction 服务)。
     from .plugin_compaction import PluginCompactionService
     context.set_service("compaction_control", PluginCompactionService(service))
-    # 说明：(权限读取使用同一桌面会话存储，与原权限判断器分开登记)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(权限读取使用同一桌面会话存储，与原权限判断器分开登记)。
     from .plugin_permissions import PluginPermissionService
     context.set_service("permission_access", PluginPermissionService(service))
     from .plugin_session_query import PluginSessionQueryService
     context.set_service("session_query", PluginSessionQueryService(service))
     from .plugin_approvals import PluginApprovalService
     context.set_service("approval_access", PluginApprovalService(service, context._service_registry))
-    # 说明：(目录共用原会话存储；另存执行目录，不动原项目身份)。
+    # user:“继续，把 2 阶段都做完”+(目录共用原会话存储；另存执行目录，不动原项目身份)。
     from .plugin_working_directory import PluginWorkingDirectoryService
     context.set_service("working_directory", PluginWorkingDirectoryService(service))
-    # 说明：(附件、标题和投影复用已就绪的桌面数据库)。
+    # user:“给我把 2 阶段做完，前端除外”+(附件、标题和投影复用已就绪的桌面数据库)。
     from .plugin_session_data import PluginSessionDataService
     context.set_service("session_data", PluginSessionDataService(service, context.data_dir))
     return service

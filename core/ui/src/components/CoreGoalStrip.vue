@@ -2,6 +2,7 @@
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { t } from '@/i18n/index.ts'
 
+import { Goal  } from 'lucide-vue-next'
 import type { CoreGoal } from '@/durable/types.ts'
 
 defineProps<{ goal: CoreGoal }>()
@@ -65,6 +66,7 @@ button {
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 16%, transparent);
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-composer-text) 65%, transparent);
   font-size: 11px;

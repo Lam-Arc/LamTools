@@ -3,7 +3,7 @@ import { createCoreAppServerRuntimeController, createCoreAppServerRuntimeState }
 import { __resetCoreToastStoreForTests, useCoreToast } from '../src/composables/useCoreToast.ts'
 import type { CoreAppEvent, CoreAppSnapshot } from '../src/appServer/protocol.ts'
 
-// 说明：(关键指标超出阈值时
+// user:“22｜把「可丢的工具进度帧」从可靠控制通道迁到可丢通道”+(关键指标超出阈值时
 // 要给界面一条可见的轻量告警，不能只写后端日志——上次故障就是因为前端毫无感知。)
 describe('backpressure notice', () => {
   beforeEach(() => {

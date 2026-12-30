@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
-// 说明：(工作表切换复用标签键盘导航)。
+import SundayStatus from '@/components/SundayStatus.vue'
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(工作表切换复用标签键盘导航)。
 import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
-import { Copy, ExternalLink, Highlighter, Maximize2, Minus, MonitorSmartphone, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Quote, RefreshCw, RotateCcw, Search, X } from 'lucide-vue-next'
+import { Copy, ExternalLink, Highlighter, Maximize2, Minus, MonitorSmartphone, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Quote, RefreshCw, RotateCcw, Search, X  } from 'lucide-vue-next'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import { baseName, isTextPath, previewKindFor } from '@/split/preview'
 import type { SplitTab } from '@/workspace/types'
@@ -31,10 +31,10 @@ import { previewRasterPath, previewReadPath, resolvePreviewDocument, type Previe
 import type { PreviewResolveTransport } from '@/preview/resolve'
 import type { PreviewTarget } from '@/preview/target'
 import { backendOriginUrl } from '@/plugins/assets'
-// 说明：
+// user:“分屏预览器不支持图片吗？改一下图片，视频 office，什么东西都尽可能支持一下”+
 // (分屏预览器按文件类型渲染：图片、音视频、PDF、Word、Excel、PPT 各有对应查看方式)。
-// 说明：(Markdown 用排版预览，不再只显示源码)。
-// 说明：
+// user:“Markdown 文件也用右边那个展示”+(Markdown 用排版预览，不再只显示源码)。
+// user:“预览的三态解析只有一份…不允许再出现「两套按扩展名分派」”+
 // (走哪条路不再由本组件按扩展名决定：`previewKindFor` 与 `resolvePreviewDocument`
 // 都从 `@/preview/route` 那唯一一张表取值，看不了时的原因与灯箱是同一句话)。
 const props = defineProps<{
@@ -61,14 +61,14 @@ const name = computed(() => baseName(props.tab.resource))
 const kindLabel = computed(() => ({ image: '图片', video: '视频', audio: '音频', pdf: 'PDF', docx: 'Word 文档', xlsx: '表格', pptx: '演示文稿', markdown: 'Markdown', text: '文本' } as Record<string, string>)[kind.value || ''] || '文件')
 const loading = ref(false), error = ref(''), notice = ref('')
 /**
- * 说明：
+ * user:“分屏预览的能力应该要比灯箱更多，即灯箱有的，分屏也该有”+
  * (输入框通道在应用层；分屏把自己看到的文件交给它，和灯箱的「引用」是同一个动作。)
  */
 const composer = inject(PREVIEW_COMPOSER_KEY, null)
 /** 图片走共用查看器：缩放、拖动、双击、标注都在它里面，分屏只需要给地址与原始字节。 */
 const imageViewer = ref<{ hasAnnotations?: () => boolean; exportBlob?: () => Promise<Blob> } | null>(null)
 const annotating = ref(false), annotationCount = ref(0), busy = ref(false)
-/** 说明：(“发送到设备”在灯箱里是文件动作，分屏同样要有)。 */
+/** user:“灯箱有的，分屏也该有”+(“发送到设备”在灯箱里是文件动作，分屏同样要有)。 */
 const sendOpen = ref(false)
 /** 分屏独有：文档大纲、文档内查找、选中引用。 */
 const rootEl = ref<HTMLElement | null>(null)
@@ -77,7 +77,7 @@ const markdownHost = ref<HTMLElement | null>(null)
 const slidesHost = ref<HTMLElement | null>(null)
 const outline = ref<{ key: string; label: string; level: number }[]>([])
 /**
- * 说明：
+ * user:“目录这种东西还是设成可折叠吧”+
  * (大纲占着左侧一条，读正文时很挡地方；折叠状态存在本机，下次打开还是上次的样子)。
  */
 const OUTLINE_STORAGE_KEY = 'lamtools:split-preview-outline-open'
@@ -109,7 +109,7 @@ const sheets = ref<{ name: string; rows: unknown[][] }[]>([]), activeSheet = ref
 const slides = computed(() => deck.value?.slides || [])
 let buffer: Uint8Array | null = null
 let pdfTask: { cancel: () => void; promise: Promise<unknown> } | null = null
-// 说明：(pdfjs 6 的 PDFDocumentProxy 没有 destroy；
+// user:“除了Office类，别的都把它修好”+(pdfjs 6 的 PDFDocumentProxy 没有 destroy；
 // 卸载要销毁加载任务，否则分屏释放 PDF 时会抛错)。
 let pdfLoadingTask: { destroy: () => Promise<void> } | null = null
 let mounted = false, generation = 0
@@ -119,7 +119,7 @@ let docxResizeObserver: ResizeObserver | null = null
 /**
  * 预览文件的解析通道：地址与字节都从这一条通道出，与灯箱同一个实现。
  *
- * 说明：(不再自己拼 read-reference 查询参数)。
+ * user:“与灯箱共用同一条解析与呈现链路”+(不再自己拼 read-reference 查询参数)。
  */
 const resolveTransport = computed(() => createPreviewTransport({ transport: props.transport, origin: backendOriginUrl() }))
 
@@ -168,7 +168,7 @@ async function open() {
   annotating.value = false
   annotationCount.value = 0
   try {
-    // 说明：(Agent 旁的笔记正文也走库的读取入口，库外路径仍可正常显示)。
+    // user:“AI辅助询问/编辑”+(Agent 旁的笔记正文也走库的读取入口，库外路径仍可正常显示)。
     if (props.tab.notePath && props.readNote) {
       const note = await props.readNote(props.root, props.tab.notePath)
       if (run !== generation) return
@@ -184,13 +184,13 @@ async function open() {
     const target = { kind: 'file' as const, path, ...(props.root ? { workRoot: props.root } : {}), ...(props.tab.projectId ? { projectId: props.tab.projectId } : {}) }
     const document_ = props.resolver
       ? await props.resolver(target, resolveTransport.value)
-      // 说明：(分屏自己有 docx/xlsx/pptx 渲染器；
+      // user:“除了Office类，别的都把它修好”+(分屏自己有 docx/xlsx/pptx 渲染器；
       // 不声明的话解析层会把 Office 判成“看不了”，在分屏里说“去分屏看”。)
       : await resolvePreviewDocument(target, resolveTransport.value, { localRenderers: true })
     if (run !== generation) return
     resolved.value = document_
     if (document_.mode === 'unsupported') {
-      // 说明：(原因直接取解析层那一句，不另写一份)。
+      // user:“不能看的，给的原因和动作与灯箱一致”+(原因直接取解析层那一句，不另写一份)。
       loading.value = false
       return
     }
@@ -227,7 +227,7 @@ async function render(run: number) {
   }
 }
 
-/** 说明：(预览旁保留“编辑”，同一文件可切回文本编辑器修改)。 */
+/** user:“Markdown 文件也用右边那个展示”+(预览旁保留“编辑”，同一文件可切回文本编辑器修改)。 */
 function editInSplit() {
   if (!props.controller) return
   props.controller.add('editor', props.tab.resource, name.value, props.pane, props.tab.sessionId, props.tab.root || props.root, props.tab.projectId)
@@ -298,7 +298,7 @@ async function renderDocx() {
   const host = docxHost.value
   if (!host) return
   host.replaceChildren()
-  // 说明：(Word 直接在分屏里排版呈现，图片与页眉页脚都保留)。
+  // user:“什么东西都尽可能支持一下”+(Word 直接在分屏里排版呈现，图片与页眉页脚都保留)。
   await renderAsync(arrayBuffer(), host, host, {
     inWrapper: true, breakPages: true, ignoreWidth: false, ignoreHeight: false, ignoreFonts: false,
     renderHeaders: true, renderFooters: true, renderFootnotes: true, renderEndnotes: true,
@@ -311,7 +311,7 @@ async function renderDocx() {
 }
 
 /**
- * 说明：(Word 页按固定纸张宽度渲染，窄分屏会左右各裁掉一截；
+ * user:“把附件预览给做好”+(Word 页按固定纸张宽度渲染，窄分屏会左右各裁掉一截；
  * 按面板宽度等比缩放，拖动分屏时跟着重新适配)。
  */
 function fitDocxPages(): void {
@@ -335,10 +335,10 @@ function ensureDocxResizeObserver(host: HTMLElement): void {
 }
 
 async function renderSheet() {
-  // 说明：(用无 Worker 的通用入口读表格，避免前台 CSP 为 blob worker 开口子)。
+  // user:“什么东西都尽可能支持一下”+(用无 Worker 的通用入口读表格，避免前台 CSP 为 blob worker 开口子)。
   const { default: readXlsxFile } = await import('read-excel-file/universal')
   const workbook = await readXlsxFile(new Blob([arrayBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-  // 说明：(表格按工作表分页显示；超大表只渲染前几行几列，避免整块屏卡住)。
+  // user:“什么东西都尽可能支持一下”+(表格按工作表分页显示；超大表只渲染前几行几列，避免整块屏卡住)。
   sheets.value = workbook.map(({ sheet, data }) => ({ name: sheet, rows: data.slice(0, MAX_SHEET_ROWS).map(row => row.slice(0, MAX_SHEET_COLUMNS)) }))
   activeSheet.value = sheets.value[0]?.name || ''
   buildSheetOutline()
@@ -351,7 +351,7 @@ function cellText(value: unknown): string {
 }
 
 /**
- * 说明：
+ * user:“这要求每个客户端都要有LibreOffice吗？”+
  * (不。演示文稿的版式由前端自己解析并绘制：位置与缩放按幻灯片尺寸的百分比，
  *  字号用容器宽度单位，所以分屏拉宽拉窄、整页铺满都保持同一份比例，且不依赖本机装了什么)。
  */
@@ -466,7 +466,7 @@ async function imagePayload(): Promise<{ blob: Blob; filename: string }> {
 }
 
 /**
- * 说明：(复制：图片给图，其它文件给路径——常驻面板里复制的
+ * user:“灯箱有的，分屏也该有”+(复制：图片给图，其它文件给路径——常驻面板里复制的
  * 多半是要把它贴到别处，路径就是这份文件最稳定的身份)。
  */
 async function copyAction(): Promise<void> {
@@ -505,7 +505,7 @@ async function referenceAction(): Promise<void> {
 }
 
 /**
- * 说明：(分屏是常驻的工作区：文档要能跳章节、
+ * user:“分屏预览的能力应该要比灯箱更多”+(分屏是常驻的工作区：文档要能跳章节、
  * 要能在正文里找词、看到一段话要能直接递给 Agent——这三件事在“看完即关”的灯箱里没有意义)。
  */
 function setOutline(items: { key: string; label: string; level: number }[], jumps: Array<() => void>) {

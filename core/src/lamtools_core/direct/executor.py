@@ -6,7 +6,8 @@
 - 图片参考图复用 generate_image 工具已经验证过的下载/上传实现；
 - 这里只补“不进 Agent Loop”的一条直路，以及把媒体响应落成文件。
 
-说明：(文本要边生成边看见；视频这类先建任务再出结果的供应商要能等到结果；图片要能带参考图；
+user:“该做的你都做一下 把它给打磨成熟”
++(文本要边生成边看见；视频这类先建任务再出结果的供应商要能等到结果；图片要能带参考图；
 失败要说清楚是密钥、限流还是超时。)
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import asyncio
 import base64
 import mimetypes
 import time
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -129,7 +131,7 @@ class DirectExecutor:
             temperature=_optional_float(params.get("temperature")),
             max_tokens=_optional_int(params.get("max_tokens")),
             top_p=_optional_float(params.get("top_p")),
-            # 说明：(OpenCode 按会话路由，直调也要有稳定会话标识，
+            # user:“该做的你都做一下 把它给打磨成熟”+(OpenCode 按会话路由，直调也要有稳定会话标识，
             # 否则真实调用会被供应商直接拒绝。)
             metadata={"_runtime_session_id": session_id} if session_id else {},
         )
@@ -138,6 +140,7 @@ class DirectExecutor:
         if hasattr(client, "stream") and not params.get("non_stream"):
             text = ""
             usage = None
+            terminal = False
             try:
                 async for event in client.stream(request):
                     kind = str(getattr(event, "kind", "") or "")
@@ -147,14 +150,21 @@ class DirectExecutor:
                             await on_delta(str(event.content))
                     elif kind == "error":
                         raise RuntimeError(str(getattr(event, "error", "") or "流式响应出错"))
+                    if kind in {"finish", "done"}:
+                        terminal = True
                     if getattr(event, "usage", None) is not None:
                         usage = event.usage
-                return {"status": "ok", "text": text, "usage": _usage_dict(usage)}
             except Exception:
                 # 已经有内容时不能悄悄重来，否则用户会看到重复或丢字。
                 if text:
                     raise
                 # 供应商不支持流式：回退到一次完整请求。
+            else:
+                if not terminal:
+                    # A successful HTTP status or EOF does not prove completion.
+                    # Keep partial text and never replay an accepted request here.
+                    raise RuntimeError("模型流式响应提前断开，未收到结束标记；已保留收到的内容，请重试。")
+                return {"status": "ok", "text": text, "usage": _usage_dict(usage)}
         response = await client.complete(request)
         return {"status": "ok", "text": str(response.content or ""), "usage": _usage_dict(response.usage)}
 
@@ -177,10 +187,10 @@ class DirectExecutor:
 
     # -- media -----------------------------------------------------------
 
-    def _http(self) -> httpx.AsyncClient:
+    def _http(self, target_url: str) -> httpx.AsyncClient:
         if self._http_client_factory is not None:
             return self._http_client_factory()
-        return httpx.AsyncClient(timeout=_MEDIA_TIMEOUT, **httpx_client_kwargs("https://localhost/"))
+        return httpx.AsyncClient(timeout=_MEDIA_TIMEOUT, **httpx_client_kwargs(target_url))
 
     @staticmethod
     def _headers(target: DirectModelTarget) -> dict[str, str]:
@@ -211,7 +221,7 @@ class DirectExecutor:
         kind: str,
     ) -> dict[str, Any]:
         reference_urls = _string_list(params.get("reference_urls"))
-        async with self._http() as client:
+        async with self._http(target.config.base_url) as client:
             if kind == "image" and reference_urls:
                 return await self._run_image_edit(
                     client, target, prompt=prompt, params=params,
@@ -242,7 +252,7 @@ class DirectExecutor:
                     items = await self._poll_media(client, target, kind, task_id, params)
                 else:
                     raise RuntimeError(f"{kind} 接口没有返回可用结果：{response.text[:200]}")
-            files = await self._save_items(client, target, items, kind, out_dir)
+            files = await self._save_items(items, kind, out_dir)
             if not files:
                 raise RuntimeError(f"{kind} 结果里没有可保存的文件")
             return {"status": "ok", "files": files, "text": ""}
@@ -264,7 +274,7 @@ class DirectExecutor:
         root = Path(work_root) if work_root else out_dir
         files: list[tuple[str, tuple[str, bytes, str]]] = []
         for index, reference in enumerate(reference_urls[:4]):
-            raw, mime = await _reference_image_bytes(client, reference, root)
+            raw, mime = await _reference_image_bytes(reference, root)
             ext = mimetypes.guess_extension(mime.split(";")[0]) or ".png"
             files.append(("image", (f"reference_{index}{ext}", raw, mime.split(";")[0])))
         data: dict[str, Any] = {
@@ -284,7 +294,7 @@ class DirectExecutor:
         items = _media_items(response)
         if not items:
             raise RuntimeError(f"images/edits 没有返回可用结果：{response.text[:200]}")
-        saved = await self._save_items(client, target, items, "image", out_dir)
+        saved = await self._save_items(items, "image", out_dir)
         if not saved:
             raise RuntimeError("图片编辑结果里没有可保存的文件")
         return {"status": "ok", "files": saved, "text": ""}
@@ -328,45 +338,46 @@ class DirectExecutor:
         urls.append(f"{base}/tasks/{task_id}")
         attempts = max(1, _optional_int(params.get("poll_attempts")) or 60)
         interval = max(0.0, _optional_float(params.get("poll_interval")) or 5.0)
-        for _ in range(attempts):
-            for url in urls:
-                try:
-                    response = await client.get(url, headers=self._headers(target))
-                except httpx.TimeoutException:
-                    continue
-                if response.status_code == 404:
-                    continue
-                if response.status_code >= 400:
-                    raise _http_error(kind, response)
-                try:
-                    data = response.json()
-                except ValueError:
-                    continue
-                if not isinstance(data, dict):
-                    continue
-                status = str(data.get("status") or "").lower()
-                if status in _FAILED_STATUSES:
-                    raise RuntimeError(f"{kind} 任务失败（{status}）：{str(data)[:200]}")
-                items = _media_items_from_dict(data)
-                if items:
-                    return items
-                if status in _DONE_STATUSES:
-                    raise RuntimeError(f"{kind} 任务已完成但没有返回结果：{str(data)[:200]}")
-                break
-            await asyncio.sleep(interval)
+        async with AsyncExitStack() as stack:
+            custom_client = await stack.enter_async_context(self._http(urls[0])) if template else client
+            for _ in range(attempts):
+                for url in urls:
+                    try:
+                        poll_client = custom_client if template and url == urls[0] else client
+                        response = await poll_client.get(url, headers=self._headers(target))
+                    except httpx.TimeoutException:
+                        continue
+                    if response.status_code == 404:
+                        continue
+                    if response.status_code >= 400:
+                        raise _http_error(kind, response)
+                    try:
+                        data = response.json()
+                    except ValueError:
+                        continue
+                    if not isinstance(data, dict):
+                        continue
+                    status = str(data.get("status") or "").lower()
+                    if status in _FAILED_STATUSES:
+                        raise RuntimeError(f"{kind} 任务失败（{status}）：{str(data)[:200]}")
+                    items = _media_items_from_dict(data)
+                    if items:
+                        return items
+                    if status in _DONE_STATUSES:
+                        raise RuntimeError(f"{kind} 任务已完成但没有返回结果：{str(data)[:200]}")
+                    break
+                await asyncio.sleep(interval)
         raise RuntimeError(f"{kind} 任务等待超时，可以稍后重试这一条")
 
     async def _save_items(
         self,
-        client: httpx.AsyncClient,
-        target: DirectModelTarget,
         items: list[dict[str, Any]],
         kind: str,
         out_dir: Path,
     ) -> list[dict[str, Any]]:
         files: list[dict[str, Any]] = []
         for index, item in enumerate(items):
-            raw, mime_type = await _media_bytes(client, item, kind)
+            raw, mime_type = await _media_bytes(self._http, item, kind)
             if not raw:
                 continue
             files.append(_save_media(out_dir, kind, index, raw, mime_type))
@@ -390,7 +401,7 @@ class DirectExecutor:
         if isinstance(extra, dict):
             body.update(extra)
         endpoint = self._endpoint(target, "audio")
-        async with self._http() as client:
+        async with self._http(target.config.base_url) as client:
             try:
                 response = await client.post(endpoint, json=body, headers=self._headers(target))
             except httpx.TimeoutException:
@@ -491,7 +502,7 @@ def _task_id(response: httpx.Response) -> str:
     return ""
 
 
-async def _media_bytes(client: httpx.AsyncClient, item: dict[str, Any], kind: str) -> tuple[bytes, str]:
+async def _media_bytes(client_factory: Callable[[str], httpx.AsyncClient], item: dict[str, Any], kind: str) -> tuple[bytes, str]:
     encoded = item.get("b64_json") or item.get("b64") or item.get("base64")
     if isinstance(encoded, str) and encoded.strip():
         try:
@@ -501,7 +512,10 @@ async def _media_bytes(client: httpx.AsyncClient, item: dict[str, Any], kind: st
     url = item.get("url") or item.get("video_url") or item.get("image_url")
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
         return b"", ""
-    response = await client.get(url)
+    # Result URLs may have different route/bypass rules and must not inherit
+    # provider cookies or credentials.
+    async with client_factory(url) as client:
+        response = await client.get(url)
     if response.status_code >= 400:
         raise RuntimeError(f"下载{kind}结果失败 {response.status_code}：{url}")
     mime_type = response.headers.get("content-type", "").split(";")[0].strip()

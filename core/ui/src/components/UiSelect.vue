@@ -3,7 +3,7 @@ import SundayStatus from '@/components/SundayStatus.vue'
 import '@/styles/sunday-motion.css'
 import { t } from '@/i18n/index.ts'
 
-import { Search } from 'lucide-vue-next'
+import { Search  } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 defineOptions({ name: 'UiSelect' })
@@ -108,7 +108,7 @@ const menuVars = ref<Record<string, string>>({})
  * Copy the resolved values off the trigger at open time so the floating menu
  * keeps exactly the colours it had while rendered in place.
  */
-// 说明：(传送菜单时保留所在区域的配色与层级，避免被全屏编辑器遮住)
+// user:“确保视觉、功能和交互不退化”+(传送菜单时保留所在区域的配色与层级，避免被全屏编辑器遮住)
 const MENU_SCOPED_VARS = ['--settings-control-solid', '--settings-control-text', '--ui-select-layer'] as const
 
 function readScopedVars(): Record<string, string> {
@@ -217,7 +217,7 @@ function closeMenu(): void {
   stopTrackingViewport()
 }
 
-// 说明：(保存或加载导致控件禁用时立即关闭浮层，防止继续选择)。
+// user:“确保视觉、功能和交互不退化”+(保存或加载导致控件禁用时立即关闭浮层，防止继续选择)。
 watch(() => props.disabled, disabled => {
   if (disabled && open.value) closeMenu()
 }, { flush: 'sync' })
@@ -226,7 +226,7 @@ watch(
   () => props.options,
   () => {
     if (!open.value) return
-    // 说明：(选项异步消失或禁用时保留键盘入口，不自动改变选中值)。
+    // user:“确保视觉、功能和交互不退化”+(选项异步消失或禁用时保留键盘入口，不自动改变选中值)。
     const focused = document.activeElement instanceof HTMLButtonElement && menuEl.value?.contains(document.activeElement)
       ? document.activeElement : null
     void nextTick(() => {
@@ -255,7 +255,7 @@ const rootClasses = computed(() => ({
   'ui-select--right': props.menuAlign === 'right' || (!props.menuAlign && placement.value.alignRight),
 }))
 
-// 说明：(大量供应商时支持按名称和 ID 查找，仅在传入搜索占位时启用)。
+// user:“让Astra ultra去做模型协议适配，覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(大量供应商时支持按名称和 ID 查找，仅在传入搜索占位时启用)。
 const visibleOptions = computed<SelectOption[]>(() => {
   const terms = props.searchPlaceholder ? search.value.trim().toLowerCase().split(/\s+/).filter(Boolean) : []
   if (!terms.length) return props.options
@@ -278,7 +278,7 @@ const visibleOptions = computed<SelectOption[]>(() => {
 })
 const resultCount = computed(() => visibleOptions.value.filter(option => !option.utility).length)
 
-// 说明：(只绘制首批结果，滚动续载；保留键盘操作的入口。)
+// user:“同时因数量激增，UI同步重做”+(只绘制首批结果，滚动续载；保留键盘操作的入口。)
 const chunk = 40
 const limit = ref(chunk)
 watch([search, open, () => props.inline, () => props.options], () => {
@@ -321,14 +321,14 @@ function toggle() {
   else void openMenu()
 }
 
-// 说明：(共享下拉提供一致的键盘操作，禁用项不能获得焦点或被选择)
+// user:“确保视觉、功能和交互不退化”+(共享下拉提供一致的键盘操作，禁用项不能获得焦点或被选择)
 function enabledOptions(): HTMLButtonElement[] {
   return Array.from(menuEl.value?.querySelectorAll<HTMLButtonElement>('.ui-select-option:not(:disabled)') ?? [])
 }
 
 function onMenuKeydown(event: KeyboardEvent): void {
   if (event.isComposing) return
-  // 说明：(Tab 从触发器的位置继续前进，浮层关闭且不困住键盘焦点)
+  // user:“确保视觉、功能和交互不退化”+(Tab 从触发器的位置继续前进，浮层关闭且不困住键盘焦点)
   if (event.key === 'Tab') {
     if (props.inline) return
     triggerEl.value?.focus()
@@ -418,7 +418,7 @@ onUnmounted(() => {
     <!-- 菜单传送到 body：卡片（整版界面滚动区、右栏玻璃面）都有 overflow，
          就地展开会被裁掉。坐标按触发器实算，仍贴着触发器出现。 -->
     <Teleport to="body" :disabled="inline">
-      <!-- 说明：(真实下拉使用共有浮层开合，关闭时立即退出交互)。 -->
+      <!-- user:“做”+(真实下拉使用共有浮层开合，关闭时立即退出交互)。 -->
       <Transition name="sunday-motion-fade" @before-leave="el => el.setAttribute('inert', '')">
         <div
           v-if="open || inline"

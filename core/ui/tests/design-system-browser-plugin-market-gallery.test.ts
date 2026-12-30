@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(核对插件市场失败、重试和深浅主题)。
+// user:“确保视觉、功能和交互不退化”+(核对插件市场失败、重试和深浅主题)。
 describe('plugin market gallery browser', () => {
   it('simulates failure and installation in both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

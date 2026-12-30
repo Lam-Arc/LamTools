@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { hostHasArea, layoutPhaseOfController, phaseHidesBrowser, resolveBrowserBounds, serializeBounds, type BrowserVisibilityInput } from '../src/split/browserVisibility'
 
-// 说明：(方案点名的第一号翻车点：把可见性判定收成一个纯函数，穷举所有组合)。
+// user:“网页不会盖住菜单、浮层”+(方案点名的第一号翻车点：把可见性判定收成一个纯函数，穷举所有组合)。
 describe('browser bounds and visibility', () => {
   const host = { x: 100, y: 60, width: 800, height: 600 }
   const base: BrowserVisibilityInput = {
@@ -64,7 +64,7 @@ describe('browser bounds and visibility', () => {
   })
 })
 
-// 说明：(3 rect × 2 areaVisible × 3 overlayCount × 5 phase)：
+// user:“90 种可见性组合逐条断言”+(3 rect × 2 areaVisible × 3 overlayCount × 5 phase)：
 // 只有「rect 有效 + Area 可见 + 没有浮层 + 不是三种重排手势」才可见。
 describe('browserVisible: 90 组合表驱动', () => {
   const rects: Array<{ width: number; height: number } | null> = [null, { width: 0, height: 100 }, { width: 800, height: 600 }]
@@ -106,7 +106,7 @@ describe('browserVisible: 90 组合表驱动', () => {
 
 import { browserVisible } from '../src/split/browserVisibility'
 
-// 说明：
+// user:“分屏拖动手感不佳，卡顿/不跟手”+
 // (控制器拖分隔条时是 `resizingDivider`，浏览器可见性却只认 `resizing`；这里钉住映射，
 //  确保拉分隔条时网页让位，而不是每帧追着 IPC 跑)。
 describe('controller phase mapping', () => {

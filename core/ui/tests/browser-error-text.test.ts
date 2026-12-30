@@ -20,7 +20,7 @@ vi.mock('../src/split/native', () => ({
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => undefined) }))
 vi.mock('@/helpers/openUrl', () => ({ openExternalUrl: vi.fn() }))
 
-// 说明：
+// user:“输入地址之后回车无反应；同时地址栏下方出现 [object Object] 文本”+
 // (这里钉住三件事：① 回车真的会发起创建/导航；② 创建失败给的是人话；
 //  ③ 任何对象（Rust 的 {code,message}、事件里被塞成对象的 message）都不许画成 [object Object])。
 

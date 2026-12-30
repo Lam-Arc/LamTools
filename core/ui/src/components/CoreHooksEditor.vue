@@ -92,7 +92,7 @@
         </label>
         <div class="field field-wide checkbox-inline">
           <span>{{ t("hook 失败时阻断执行") }}</span>
-          <!-- 说明：(钩子阻断设置使用共享开关，保留原表单提交语义)。 -->
+          <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(钩子阻断设置使用共享开关，保留原表单提交语义)。 -->
           <SundaySwitch v-model="hookForm.required" :label="t('hook 失败时阻断执行')" />
         </div>
         <div class="editor-actions field-wide">
@@ -226,7 +226,7 @@ import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, onMounted, ref } from 'vue'
-import { ChevronLeft } from 'lucide-vue-next'
+import { ChevronLeft  } from 'lucide-vue-next'
 import UiSelect from '@/components/UiSelect.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
@@ -302,7 +302,7 @@ const handlerTypeOptions = [
   { value: 'prompt', get label() { return t("prompt (内联提示)") } },
 ]
 
-// 说明：(事件筛选 chips：按事件过滤卡片墙，
+// user:“hook 界面自行设计”+(事件筛选 chips：按事件过滤卡片墙，
 // 没有出现的事件不占位置。)
 const eventFilter = ref('all')
 
@@ -355,7 +355,7 @@ async function fetchHooks() {
   }
 }
 
-// 说明：(同一钩子的信任变更只提交一次，完成前禁止重复操作)。
+// user:“确保视觉、功能和交互不退化”+(同一钩子的信任变更只提交一次，完成前禁止重复操作)。
 async function setHookTrust(id: string, trusted: boolean) {
   if (pendingTrust.value.has(id)) return
   pendingTrust.value = new Set([...pendingTrust.value, id])
@@ -395,7 +395,7 @@ async function confirmDeleteHook(): Promise<void> {
   const id = pending.id
   try {
     await props.requestRpc('hook.delete', { hook_id: id })
-    // 说明：(删除时按原信任状态分别更新统计)。
+    // user:“确保视觉、功能和交互不退化”+(删除时按原信任状态分别更新统计)。
     const removed = hooks.value.find(hook => hook.id === id)
     hooks.value = hooks.value.filter((h) => h.id !== id)
     if (removed) {
@@ -550,6 +550,7 @@ onMounted(fetchHooks)
   margin: 0;
   padding: 9px 12px;
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid color-mix(in srgb, var(--red) 22%, transparent);
   background: color-mix(in srgb, var(--red) 10%, transparent);
   color: color-mix(in srgb, var(--red) 64%, var(--settings-main-text, #fff));
@@ -572,6 +573,7 @@ onMounted(fetchHooks)
   align-items: center;
   padding: 0 var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid transparent;
   background: transparent;
   color: color-mix(in srgb, var(--settings-main-text, #fff) 64%, transparent);
@@ -620,6 +622,7 @@ onMounted(fetchHooks)
   padding: var(--space-3);
   border: 1px solid color-mix(in srgb, var(--settings-main-text, #fff) 10%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, color-mix(in srgb, var(--settings-main-text, #fff) 4%, transparent));
   transition:
     border-color var(--dur-fast) var(--ease-out),
@@ -655,6 +658,7 @@ onMounted(fetchHooks)
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--settings-main-text, #fff) 45%, transparent);
 }
 
@@ -670,6 +674,7 @@ onMounted(fetchHooks)
   flex: 0 0 auto;
   padding: 1px 8px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 10.5px;
 }
 
@@ -701,6 +706,7 @@ onMounted(fetchHooks)
   flex: 0 0 auto;
   padding: 1px 7px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: .04em;
@@ -752,6 +758,7 @@ onMounted(fetchHooks)
   resize: vertical;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -774,6 +781,7 @@ onMounted(fetchHooks)
   min-height: 34px;
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-control-solid, var(--theme-control-background)) 70%, transparent);
   color: var(--settings-control-text, var(--theme-control-text));
 }

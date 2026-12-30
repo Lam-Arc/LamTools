@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * 说明：(气泡外观属于界面外观，卡片放「设置 → 界面」，
+ * user:“放进 界面/主题”+(气泡外观属于界面外观，卡片放「设置 → 界面」，
  * 不再占用「通用」；读写仍走 core.assistantDisplay 这一份显示偏好)。
  *
- * 说明：(形状、玻璃、用户/助手填充色；
+ * user:“界面中是否可以设置？颜色与材质配置？”+(形状、玻璃、用户/助手填充色；
  * 颜色留空表示跟随主题角色色，重启后保留)。
  */
 import { computed, onMounted, ref } from 'vue'
@@ -50,12 +50,18 @@ async function persist(patch: Partial<AssistantDisplayPreferences>): Promise<voi
   saved.value = false
   error.value = ''
   try {
-    const next = assistantDisplaySnapshot()
-    await props.requestRpc('settings.update', { namespace: ASSISTANT_DISPLAY_NAMESPACE, value: next })
+    await props.requestRpc('settings.update', { namespace: ASSISTANT_DISPLAY_NAMESPACE, value: patch })
     saved.value = true
   } catch (e) {
     // 后端没存下时退回上一次成功的取值，界面不显示假状态
-    setAssistantDisplayPreferences(previous)
+    // Restore only our failed patch, not an unrelated concurrent API change.
+    const current = assistantDisplaySnapshot()
+    const rollback = Object.fromEntries(
+      (Object.keys(patch) as (keyof AssistantDisplayPreferences)[])
+        .filter(key => current[key] === patch[key])
+        .map(key => [key, previous[key]]),
+    ) as Partial<AssistantDisplayPreferences>
+    setAssistantDisplayPreferences(rollback)
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     saving.value = false
@@ -201,6 +207,7 @@ onMounted(async () => {
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 18%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   cursor: pointer;
 }

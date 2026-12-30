@@ -1042,7 +1042,7 @@ def build_profiled_openai_request(
     if capability.strip().lower() == "text":
         strip_unsupported_content(payload.get("messages"), capability)
     request_config = _extra_dict(profile.get("request"))
-    # 说明：(DeepSeek 工具结果的 content 必须是字符串，重放历史时也按此格式发送。)
+    # user:“解决”+(DeepSeek 工具结果的 content 必须是字符串，重放历史时也按此格式发送。)
     if request_config.get("tool_content_as_text") is True:
         for message in payload["messages"]:
             content = message["content"]
@@ -1084,7 +1084,7 @@ def build_profiled_openai_request(
     # level is explicitly off.
     if reasoning_effort and not reasoning_level and effective_level != "off" and not has_reasoning_profile:
         payload["reasoning_effort"] = reasoning_effort
-    # 说明：(watsonx 托管 Chat 的项目和工具选择字段与通用兼容层不同。)
+    # user:“做模型协议适配”+(watsonx 托管 Chat 的项目和工具选择字段与通用兼容层不同。)
     if profile.get("transport") == "watsonx-chat":
         project = str(profile.get("project_id") or "")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", project):
@@ -1119,7 +1119,7 @@ def build_profiled_responses_request(
 
     chat_payload = build_openai_payload(request, stream=stream)
     messages = chat_payload.pop("messages", [])
-    # 说明：(在转为原生内容块之前过滤不支持的输入，不修改会话里的原始附件。)
+    # user:“做模型协议适配”+(在转为原生内容块之前过滤不支持的输入，不修改会话里的原始附件。)
     strip_unsupported_content(messages, capability)
     chat_payload.pop("stream_options", None)
     payload: dict[str, Any] = {
@@ -1352,7 +1352,7 @@ def normalize_responses_stream_event(event: dict[str, Any], profile: dict[str, A
     if event_type in {"response.reasoning_summary_text.delta", "response.reasoning_text.delta"}:
         content = event.get("delta") or event.get("text") or ""
         return LLMStreamEvent(kind="thinking_delta", content=str(content), raw=event) if content else None
-    # 说明：(Responses 的 item_id 与执行调用 call_id 不同。)
+    # user:“覆盖市面上已知的所有provider”+(Responses 的 item_id 与执行调用 call_id 不同。)
     if event_type == "response.output_item.added":
         item = event.get("item")
         if not isinstance(item, dict) or item.get("type") != "function_call":
@@ -1695,7 +1695,7 @@ def normalize_gemini_response_with_profile(
     return result
 
 
-# 说明：(Gemini 单帧的正文、思考、工具及用量均转发。)
+# user:“覆盖市面上已知的所有provider”+(Gemini 单帧的正文、思考、工具及用量均转发。)
 def normalize_gemini_stream_events(
     event: dict[str, Any],
     profile: dict[str, Any],
@@ -1917,7 +1917,7 @@ def build_profiled_anthropic_request(
     ):
         for key in ("temperature", "top_p", "top_k"):
             payload.pop(key, None)
-    # 说明：(Vertex Claude 的模型属于路径，版本属于正文；不改变直连 Messages。)
+    # user:“做模型协议适配”+(Vertex Claude 的模型属于路径，版本属于正文；不改变直连 Messages。)
     if profile.get("transport") == "vertex-anthropic":
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]*", model):
             raise ValueError("Invalid Vertex Claude model ID")
@@ -2191,7 +2191,8 @@ def normalize_stream_chunk_events_with_profile(
 ) -> list[LLMStreamEvent]:
     """Return every event one wire chunk carries, in the order the model produced it.
 
-    说明：(OpenAI 兼容网关会把思考尾部与第一段正文、或把整段旁白与
+    user:“查询 constant 近期日志，有时会丢失回复开头的部分信息，请确认为 sunday 侧原因
+    还是 API 侧原因”+(OpenAI 兼容网关会把思考尾部与第一段正文、或把整段旁白与
     tool_call 合并进同一个 chunk。一个 chunk 只产出一个事件，就等于把同一块里的正文
     静默丢掉，表现为回复开头缺字或整段旁白消失；这里按 思考 → 正文 → 工具 的顺序把
     全部载荷都交出去)。

@@ -110,7 +110,7 @@ describe('ContextMenuHost', () => {
     expect(opticalGlassCss).toMatch(/\.optical-glass::after\s*\{[\s\S]*?radial-gradient[\s\S]*?optical-glass-refraction-color/)
     expect(opticalGlassCss).not.toContain('conic-gradient')
     expect(opticalGlassCss).not.toContain('mask-composite')
-    // 说明：(固定定位面板不位移，只让内容层复用浮层入场)。
+    // user:“做”+(固定定位面板不位移，只让内容层复用浮层入场)。
     expect(contextMenuPanelSource).toContain('class="context-menu-panel-content sunday-motion-popover"')
     expect(contextMenuPanelSource).not.toMatch(/\.context-menu-panel\s*\{[^}]*animation:/)
   })

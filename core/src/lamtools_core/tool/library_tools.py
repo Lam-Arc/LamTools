@@ -337,7 +337,7 @@ def make_library_handler(artifact_store: Any, work_root: str | Path | None):
                     status="ok",
                     content=f"Filed {relative} into the library as {record.artifact_id}"
                     + (f" under {folder}" if folder else ""),
-                    # 说明：(显式登记也形成可汇总的本轮成果)。
+                    # user:“这一轮被操作进libary的文件”+(显式登记也形成可汇总的本轮成果)。
                     artifacts=[ToolArtifact(kind="file_change", uri=record.path, artifact_id=record.artifact_id, metadata={"path": record.path, "role": record.role, "mime_type": record.mime_type})],
                     metadata={"artifact_id": record.artifact_id, "path": relative, "folder": folder},
                 )

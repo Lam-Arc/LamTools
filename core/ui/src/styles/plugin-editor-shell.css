@@ -1,7 +1,7 @@
-/* 说明：(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：页头、安装托盘与提示条；
+/* user:“还有大文件拆分”+(从 CorePluginSystemEditor.vue 的 scoped 样式块拆出：页头、安装托盘与提示条；
    四个文件按原顺序引入，作用域与层叠顺序保持不变)。 */
 .plugin-page {
-  /* 说明：
+  /* user:“那同步底下的那个输入 也要上移呀 不要留太大的空白”+
      页头—搜索—卡片之间收紧；安装托盘收起时不再占网格行。 */
   gap: var(--space-3);
   container: plugin-page / inline-size;
@@ -53,6 +53,7 @@
   width: 5px;
   height: 5px;
   border-radius: 999px;
+  corner-shape: round;
   background: currentColor;
   opacity: .5;
 }
@@ -85,6 +86,7 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--plugin-muted);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
@@ -131,6 +133,7 @@
   margin-top: var(--space-1);
   border: 1px solid var(--plugin-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--plugin-text) 3.5%, transparent);
 }
 
@@ -170,6 +173,7 @@
   padding: 3px;
   border: 1px solid var(--plugin-border);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--plugin-text) 4%, transparent);
 }
 
@@ -180,6 +184,7 @@
   gap: var(--space-1);
   padding: 0 var(--space-3);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--plugin-muted);
   font-size: 12px;
   cursor: pointer;
@@ -221,6 +226,7 @@
   padding: 0 var(--space-3);
   border: 1px solid var(--plugin-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--plugin-text) 3%, transparent);
 }
 
@@ -239,7 +245,7 @@
   height: 34px;
   border: 0;
   background: transparent;
-  /* 说明：(文本输入统一走输入区令牌，不再借插件面板的主文字色) */
+  /* user:“调查所有样式”+(文本输入统一走输入区令牌，不再借插件面板的主文字色) */
   color: var(--theme-composer-text);
   font: inherit;
   font-size: 12.5px;
@@ -295,6 +301,7 @@
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--plugin-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
   line-height: 1.5;
 }
@@ -330,6 +337,7 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   opacity: .6;

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkspaceShell from '../src/components/WorkspaceShell.vue'
 
 /**
- * 说明：(手机不再有左侧栏：抽屉 DOM、左上角抽屉键、遮罩和左滑手势
+ * user:“手机抽屉里的会话侧栏”+(手机不再有左侧栏：抽屉 DOM、左上角抽屉键、遮罩和左滑手势
  * 一起收口。否则会留下“点了只出黑罩、没有内容”的死入口；桌面端必须继续有抽屉)。
  */
 type MediaListener = (event: MediaQueryListEvent) => void

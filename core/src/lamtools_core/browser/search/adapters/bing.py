@@ -1,6 +1,6 @@
 """Bing 结果页适配器。
 
-说明：
+user:“保留用户原始查询，避免因 Sunday 自身的词语处理导致搜索意图丢失”+
 (查询只做整串百分号编码，不切词、不加引号、不改写；分页用 `first` 参数，从 1 开始)。
 """
 
@@ -27,7 +27,7 @@ class BingAdapter(EngineAdapter):
     hosts: tuple[str, ...] = ("bing.com",)
     card_selectors: tuple[str, ...] = (
         "li.b_algo", "li[class*='b_ad']", "li.b_ans", "#b_results > li",
-        # 说明：
+        # user:“不被分词等异化”+
         # (实测诊断：Bing 有一版结果页根本没有 #b_results，结果挂在 #rso 下——
         #  专用选择器一条都不命中、只能靠通用兜底捞。把 #rso 也认下来，
         #  分页/提示这类没有标题+链接的项会被 pipeline 判无效丢弃)。
@@ -35,7 +35,7 @@ class BingAdapter(EngineAdapter):
     )
     # #rso 是 Bing 另一版结果容器（实测某些版式只有它），放进来才能让专用提取直接命中。
     container_selectors: tuple[str, ...] = ("#b_results", "#rso", "main")
-    # 说明：
+    # user:“是被分词截断的只剩 DeepSeek 了”+
     # (答案优先版式里结果标题不在 h2 上——专用选择器全空，通用兜底靠 h1/[role=heading] 才认出来)。
     title_selectors: tuple[str, ...] = ("h2 a", "h2", "h3", "h1", "[role=heading]")
     link_selectors: tuple[str, ...] = ("h2 a", "a[href^='http']", "a")

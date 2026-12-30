@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import CoreSplitBrowser from '../src/components/CoreSplitBrowser.vue'
 
-// 说明：(浏览器可使用隔离服务测试导航，不打开真实网页)。
+// user:“直接渲染项目真实组件…交互测试”+(浏览器可使用隔离服务测试导航，不打开真实网页)。
 describe('split browser isolated service', () => {
   it('creates and navigates, reports updates, and closes the same view', async () => {
     let notify!: (event: { id: string; url: string; loading: boolean }) => void

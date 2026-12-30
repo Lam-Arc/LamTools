@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(共享菜单可在展厅打开子菜单并记录本地结果)。
+// user:“直接渲染项目真实组件…交互测试”+(共享菜单可在展厅打开子菜单并记录本地结果)。
 describe('context menu gallery', () => {
   it('navigates a real submenu and retains the menu on internal scroll', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

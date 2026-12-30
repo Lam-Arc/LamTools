@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(队列编辑和引导只作用于内存示例)。
+// user:“直接渲染项目真实组件…交互测试”+(队列编辑和引导只作用于内存示例)。
 describe('queued input gallery', () => {
   it('edits, cancels and dispatches local queued input', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

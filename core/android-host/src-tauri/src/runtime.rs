@@ -680,6 +680,18 @@ impl Runtime {
     }
 
     fn start_guest(&self, generation: u64) -> Result<GuestTarget, String> {
+        // Android's ARM native bridge can load the UI binary on x86, but PRoot's
+        // guest syscall tracing is not supported through that translation layer.
+        // Keep the mobile remote client usable and fail local startup explicitly.
+        if let Some(expected) = requested_runtime_manifest(&self.app) {
+            let primary_abi = std::process::Command::new("/system/bin/getprop")
+                .arg("ro.product.cpu.abi").output().ok()
+                .filter(|output| output.status.success())
+                .and_then(|output| String::from_utf8(output.stdout).ok()).unwrap_or_default();
+            if expected.abi == "aarch64" && matches!(primary_abi.trim(), "x86_64" | "x86") {
+                return Err("本机核心需要 ARM64 实机；当前 x86 Android 兼容层不支持 PRoot 系统调用。仍可连接电脑使用 Sunday。".to_owned());
+            }
+        }
         let (manifest, rootfs) = install(&self.app, || {
             self.inner.lock().expect("runtime lock").generation == generation
         })?;

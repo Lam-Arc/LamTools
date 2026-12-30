@@ -7,7 +7,7 @@ const css = readFileSync(resolve(root, 'src/styles/message-stream.css'), 'utf8')
 const defaults = readFileSync(resolve(root, 'src/helpers/messageStreamStyle.ts'), 'utf8')
 
 /**
- * 说明：“思考过程 推荐默认容器形态 卡片式”
+ * user:“所有过程行展开后均需配备专属容器，严禁直接裸露纯文本”+“思考过程 推荐默认容器形态 卡片式”
  * +(这两条以前只写了变量没人消费：正文元素真实类名是 reasoning-body / tool-card-body，
  * 选择器写成 .process-card-body 一条都匹配不上，设置怎么改都不生效。)
  */

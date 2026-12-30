@@ -15,7 +15,7 @@ type RequestRpc = (method: string, params?: Record<string, unknown>) => Promise<
 
 function createRequestRpc(initial: Record<string, string> = {}) {
   const stored: Record<string, string> = { proxy: '', no_proxy: '', ca_cert: '', ...initial }
-  const power = { enabled: false }
+  const power: { enabled: boolean; display_while_working?: boolean } = { enabled: false }
   const askAutoContinue = { enabled: false }
   // The backend default is「开着，4 GB」, so an unset namespace reports nothing.
   const memoryResume: { enabled?: boolean; threshold_gb?: number } = {}
@@ -38,7 +38,8 @@ function createRequestRpc(initial: Record<string, string> = {}) {
       if (method === 'settings.update') {
         const value = (params?.value || {}) as Record<string, unknown>
         if (params?.namespace === 'core.keepAwake') {
-          power.enabled = !!value.enabled
+          if (typeof value.enabled === 'boolean') power.enabled = value.enabled
+          if (typeof value.display_while_working === 'boolean') power.display_while_working = value.display_while_working
           return { namespace: 'core.keepAwake', value: { ...power } }
         }
         if (params?.namespace === 'core.askAutoContinue') {
@@ -81,10 +82,10 @@ describe('CoreGeneralEditor', () => {
     const { wrapper } = await mountEditor()
     expect(wrapper.get('h1').text()).toBe('通用')
     const titles = wrapper.findAll('.subhead-title').map((node) => node.text())
-    // 说明：(通用设置新增一张 Assistant 显示卡片)
-    // 说明：(通用设置新增一张消息发送卡片)
-    expect(titles).toEqual(['界面语言', 'HTTP 代理', '不使用代理的地址', '自定义证书', '提问自动继续', 'Enter 发送方式', 'Assistant 显示', '实验性功能'])
-    expect(wrapper.findAll('.setting-card')).toHaveLength(8)
+    // user:“支持自定义 Assistant 显示名称和头像”+(通用设置新增一张 Assistant 显示卡片)
+    // user:“设置中可调消息发送后直接引导或排队，默认直接引导”+(通用设置新增一张消息发送卡片)
+    expect(titles).toEqual(['界面语言', 'HTTP 代理', '不使用代理的地址', '自定义证书', '提问自动继续', '主动记忆', 'Enter 发送方式', 'Assistant 显示', '实验性功能'])
+    expect(wrapper.findAll('.setting-card')).toHaveLength(9)
   })
 
   it('loads the stored routing settings into the fields', async () => {
@@ -107,7 +108,7 @@ describe('CoreGeneralEditor', () => {
     })
     expect(stored.proxy).toBe('http://127.0.0.1:7890')
     expect((inputs[0].element as HTMLInputElement).value).toBe('http://127.0.0.1:7890')
-    expect(wrapper.text()).toContain('已保存')
+    expect(wrapper.get('.general-saved[role="status"]').text()).toBe('已保存')
   })
 
   it('surfaces the backend rejection and does not claim a save', async () => {
@@ -118,7 +119,7 @@ describe('CoreGeneralEditor', () => {
     await flushPromises()
 
     expect(wrapper.get('.general-error').text()).toContain('代理地址必须是形如')
-    expect(wrapper.text()).not.toContain('已保存')
+    expect(wrapper.find('.general-saved[role="status"]').exists()).toBe(false)
     expect(stored.proxy).toBe('')
   })
 
@@ -139,12 +140,13 @@ describe('CoreGeneralEditor', () => {
   it('hides the keep-awake switch off Windows and shows it on Windows', async () => {
     const { wrapper } = await mountEditor()
     expect(wrapper.text()).not.toContain('保持电脑运行')
+    expect(wrapper.text()).not.toContain('工作时防止自动熄屏')
     // The host-memory reading exists on Windows and Linux only.
     expect(wrapper.text()).not.toContain('内存中断自动续跑')
 
     const { wrapper: onWindows } = await mountEditor({}, { platform: 'windows' })
     expect(onWindows.text()).toContain('保持电脑运行')
-    expect(onWindows.findAll('.setting-card')).toHaveLength(10)
+    expect(onWindows.findAll('.setting-card')).toHaveLength(11)
   })
 
   it('persists the keep-awake toggle', async () => {
@@ -159,6 +161,44 @@ describe('CoreGeneralEditor', () => {
     })
     expect(power.enabled).toBe(true)
     expect((toggle.element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('defaults the work display switch on and only saves that specific option', async () => {
+    const { wrapper, rpc, power } = await mountEditor({}, { platform: 'windows' })
+    const toggle = wrapper.get('[aria-label="工作时防止自动熄屏"]')
+    expect((toggle.element as HTMLInputElement).checked).toBe(true)
+
+    await toggle.setValue(false)
+    await flushPromises()
+    expect(rpc).toHaveBeenCalledWith('settings.update', {
+      namespace: 'core.keepAwake',
+      value: { display_while_working: false },
+    })
+    expect(power).toEqual({ enabled: false, display_while_working: false })
+
+    const reopened = mount(CoreGeneralEditor, { props: { requestRpc: rpc, platform: 'windows' } })
+    await flushPromises()
+    expect((reopened.get('[aria-label="工作时防止自动熄屏"]').element as HTMLInputElement).checked).toBe(false)
+    reopened.unmount()
+  })
+
+  it('keeps the Windows display and network preferences independent after reopening', async () => {
+    const { wrapper, rpc, power, stored } = await mountEditor({ no_proxy: 'localhost' }, { platform: 'windows' })
+    await wrapper.get('[aria-label="工作时防止自动熄屏"]').setValue(false)
+    await flushPromises()
+    await wrapper.findAll('input')[0].setValue('http://127.0.0.1:7890')
+    await wrapper.findAll('.subhead-actions button')[1].trigger('click')
+    await flushPromises()
+    expect(power).toEqual({ enabled: false, display_while_working: false })
+    expect(stored).toEqual({ proxy: 'http://127.0.0.1:7890', no_proxy: 'localhost', ca_cert: '' })
+    wrapper.unmount()
+    const reopened = mount(CoreGeneralEditor, { props: { requestRpc: rpc, platform: 'windows' } })
+    await flushPromises()
+    expect((reopened.get('[aria-label="工作时防止自动熄屏"]').element as HTMLInputElement).checked).toBe(false)
+    const [proxy, bypass] = reopened.findAll('input')
+    expect((proxy.element as HTMLInputElement).value).toBe('http://127.0.0.1:7890')
+    expect((bypass.element as HTMLInputElement).value).toBe('localhost')
+    reopened.unmount()
   })
 
   it('persists the unattended ask auto-continue toggle', async () => {
@@ -200,7 +240,7 @@ describe('CoreGeneralEditor', () => {
       value: { mode: 'queue' },
     })
     expect(sendBehavior.mode).toBe('queue')
-    expect(wrapper.text()).toContain('已保存')
+    expect(wrapper.get('.general-saved[role="status"]').text()).toBe('已保存')
     expect(wrapper.get('[data-send-behavior-summary]').text()).toContain('Ctrl+Enter 使用另一种方式')
 
     await sendModeOption(wrapper, 'guide').trigger('click')
@@ -240,7 +280,7 @@ describe('CoreGeneralEditor', () => {
     expect(wrapper.get('.general-error').text()).toContain('保存失败')
     expect(coreSendBehaviorMode.mode).toBe('guide')
     expect(sendModeOption(wrapper, 'guide').attributes('aria-checked')).toBe('true')
-    expect(wrapper.text()).not.toContain('已保存')
+    expect(wrapper.find('.general-saved[role="status"]').exists()).toBe(false)
     setCoreSendBehaviorMode('guide')
   })
 

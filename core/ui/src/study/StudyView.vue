@@ -4,7 +4,7 @@ import { t } from '@/i18n/index.ts'
 
 import { computed, defineAsyncComponent, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Node, ViewportTransform } from '@vue-flow/core'
-import { ArrowLeft, ChevronRight } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight  } from 'lucide-vue-next'
 import { useCorePluginModeContext, usePluginModeRuntime } from '@/plugins/context.ts'
 import HistoryLoadingIndicator from '@/components/HistoryLoadingIndicator.vue'
 import StudySidebarHost from '@/study/StudySidebarHost.vue'

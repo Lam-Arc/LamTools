@@ -5,7 +5,7 @@ import { t } from '@/i18n'
 
 const props = defineProps<{ source: string }>()
 const frame = ref<HTMLIFrameElement | null>(null)
-// 说明：
+// user:“交互式的 UI 都大于聊天区高度了…我并没有观测到实际真的需要这么大”
 // +(交互块按内容高度自适应，但上限压到 560px：整块不该比聊天区还高。)
 const MAX_HEIGHT = 560
 const height = ref(300), generation = ref(0), error = ref('')
@@ -20,7 +20,7 @@ function sendTheme() {
     control: read('--theme-control-background'), 'control-text': read('--theme-control-text'), border: read('--theme-main-border'),
   } }, '*')
 }
-// 说明：(只处理本实例的高度与错误消息，不提供主程序操作或工具调用桥)。
+// user:“不要出错”+(只处理本实例的高度与错误消息，不提供主程序操作或工具调用桥)。
 function receive(event: MessageEvent) {
   if (!frame.value?.contentWindow || event.source !== frame.value.contentWindow || !event.data || typeof event.data !== 'object') return
   const data = event.data
@@ -65,9 +65,9 @@ onBeforeUnmount(() => { clearTimeout(deadline); themeObserver?.disconnect(); win
 
 <style scoped>
 .inline-visualization { --text: var(--theme-main-text); color: var(--text); }
-iframe { width: 100%; display: block; max-height: 60vh; border: 0; background: var(--theme-main-soft-background); border-radius: var(--radius); }
+iframe { width: 100%; display: block; max-height: 60vh; border: 0; background: var(--theme-main-soft-background); border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 summary { padding: var(--space-2) 0; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .inline-visualization-error { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); }
-button { background: var(--theme-control-background); color: var(--theme-control-text); border: 0; border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); }
+button { background: var(--theme-control-background); color: var(--theme-control-text); border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); padding: var(--space-1) var(--space-2); }
 button:hover { filter: brightness(.94); }
 </style>

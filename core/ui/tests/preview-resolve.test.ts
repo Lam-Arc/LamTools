@@ -10,7 +10,8 @@ import {
 } from '../src/preview/resolve'
 import { filePreviewTarget, htmlPreviewTarget, previewTargetKey, previewTargetTitle, urlPreviewTarget } from '../src/preview/target'
 
-// 说明：(内容寻址层的验收：三态判定不依赖真实后台)。
+// user:“这些是纯函数，先写单测：按扩展名/MIME 分派、workRoot 拼接、危险 scheme 拒绝、
+// 未知类型落到 unsupported”+(内容寻址层的验收：三态判定不依赖真实后台)。
 function fakeTransport(overrides: Partial<PreviewResolveTransport> = {}): PreviewResolveTransport {
   return {
     url: (path: string) => `http://127.0.0.1:52341/api/core${path}`,
@@ -27,7 +28,7 @@ describe('preview target', () => {
   })
 
   it('keys the same file the same way regardless of separators and case', () => {
-    // 说明：(身份必须只看内容本身)。
+    // user:“两种形态之间移交同一目标不丢失内容”+(身份必须只看内容本身)。
     const a = previewTargetKey(filePreviewTarget('E:\\p\\A.PNG', { workRoot: 'E:/p' }))
     const b = previewTargetKey(filePreviewTarget('e:/p/a.png', { workRoot: 'e:/p/' }))
     expect(a).toBe(b)
@@ -57,7 +58,8 @@ describe('preview resolve: native', () => {
   })
 
   it('joins workRoot as work_root and asks for inline rendering', async () => {
-    // 说明：(解析层必须带上 inline=1，否则预览会退化成下载)。
+    // user:“实测 read-reference 的响应头…FileResponse(..., filename=...) 带出 attachment
+    // 会让 iframe 变成下载”+(解析层必须带上 inline=1，否则预览会退化成下载)。
     const document_ = await resolvePreviewDocument(
       filePreviewTarget('E:/p/a.png', { workRoot: 'E:/p' }),
       fakeTransport(),
@@ -86,7 +88,7 @@ describe('preview resolve: native', () => {
   })
 
   it('refuses to inline when the transport has no absolute backend origin', async () => {
-    // 说明：(相对地址在同源托管下可用，
+    // user:“URL 只允许 http://127.0.0.1:<port> 与内部源”+(相对地址在同源托管下可用，
     // 但指向别处的地址不能冒充本机内联)。
     const document_ = await resolvePreviewDocument(
       filePreviewTarget('a.png'),
@@ -110,7 +112,7 @@ describe('preview resolve: rendered', () => {
   })
 
   it('leaves no executable element or live remote resource in converted html', async () => {
-    // 说明：。
+    // user:“rendered 的 HTML 必须过白名单清理，禁止脚本、禁止远程资源引用”。
     // 转换器把原文里的 HTML 全量转义成纯文本，所以这里按 DOM 校验安全性质本身：
     // 解析后不能有脚本/图片/链接元素，也不存在指向远端的地址。
     const markdown = '# t\n\n<script>alert(1)</script>\n\n<img src="https://evil.example/x.png">\n\n[链接](https://evil.example/a)\n'
@@ -178,7 +180,7 @@ describe('preview resolve: unsupported', () => {
   })
 
   it('does not preview external web pages', async () => {
-    // 说明：
+    // user:“灯箱不提供任何浏览能力…只呈现 resolve.ts 给出的本地内容”+
     // (外部站点既嵌不进来，也不该由预览器承担)。
     const document_ = await resolvePreviewDocument(urlPreviewTarget('https://example.com/a'), fakeTransport())
     expect(document_.mode).toBe('unsupported')

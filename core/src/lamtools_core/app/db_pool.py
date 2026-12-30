@@ -22,7 +22,7 @@ did not have:
   occurrence is diagnosable from one log line instead of a stack trace from an
   innocent caller.
 
-说明：(池满时不能在无关请求上抛 30 秒超时了事：要记录谁占着连接、占多久、排队多久)。
+user:“排查并修复 SQLAlchemy 数据库连接池耗尽问题”+(池满时不能在无关请求上抛 30 秒超时了事：要记录谁占着连接、占多久、排队多久)。
 """
 
 from __future__ import annotations

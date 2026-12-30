@@ -10,7 +10,7 @@ vi.mock('../src/split/native', async importOriginal => ({
   hasSplitNative: () => true,
 }))
 
-// 说明：(原标签全屏、退出还原，全程保留同一个页面)。
+// user:“而且无法进入全屏，不知道为什么？点一下就跳转然后刷新”+(原标签全屏、退出还原，全程保留同一个页面)。
 it('uses the existing Windows browser for the fullscreen event', () => {
   const source = readFileSync(new FileURL('../../desktop/src-tauri/src/browser/mod.rs', import.meta.url), 'utf8')
   const windowsHandler = source.match(/#\[cfg\(windows\)\]\s*pub fn apply_fullscreen\b[\s\S]+?(?=\n#\[cfg)/)?.[0]

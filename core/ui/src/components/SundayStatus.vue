@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SundayStatusMark, { type SundayStatusKind } from './SundayStatusMark.vue'
 
-// 说明：(行内提示、居中空态共享同一个标记；文案、可访问性角色与业务动作仍由调用处提供)。
+// (行内提示、居中空态共享同一个标记；文案、可访问性角色与业务动作仍由调用处提供)。
 defineProps<{ kind: SundayStatusKind; stacked?: boolean }>()
 </script>
 

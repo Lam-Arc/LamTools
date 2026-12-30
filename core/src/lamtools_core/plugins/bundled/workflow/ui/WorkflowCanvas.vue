@@ -196,7 +196,7 @@ const props = defineProps<{
   availableModels?: Array<{ id: string; display_name?: string; model_id?: string }>
   nodeSchemas?: Record<string, WorkflowNodeSchema>
   locked?: boolean
-  /** 说明：(展厅内的复制粘贴只使用画布自身内存)。 */
+  /** user:“交互测试”+(展厅内的复制粘贴只使用画布自身内存)。 */
   isolatedClipboard?: boolean
 }>()
 const emit = defineEmits<{
@@ -435,7 +435,7 @@ watch(() => props.selectedNodeId, (id) => {
 watch(vfNodes, (nodes) => {
   if (syncing) return
   const posById = new Map(nodes.map((n) => [n.id, n.position]))
-  // 说明：(选中或运行状态变化不应伪装成位置修改，避免画布与父页面循环更新)。
+  // user:“确保视觉、功能和交互不退化”+(选中或运行状态变化不应伪装成位置修改，避免画布与父页面循环更新)。
   const moved = [...props.definition.nodes, ...(props.definition.canvas_elements ?? [])].some((item) => {
     const position = posById.get(item.id)
     return position && (position.x !== item.position?.x || position.y !== item.position?.y)
@@ -470,7 +470,7 @@ watch(vfEdges, (edges) => {
         condition: existing?.condition ?? '',
       }
     })
-  // 说明：(选择与绘制变化不产生虚假的连线编辑)。
+  // user:“确保视觉、功能和交互不退化”+(选择与绘制变化不产生虚假的连线编辑)。
   const signature = (edge: WorkflowDef['edges'][number]) => JSON.stringify([edge.id, edge.source, edge.source_port, edge.source_port_id || '', edge.target, edge.target_port, edge.target_port_id || '', edge.transform ?? '', edge.condition ?? ''])
   if (nextEdges.length === props.definition.edges.length && nextEdges.every((edge, index) => signature(edge) === signature(props.definition.edges[index]))) return
   emit('update:definition', { ...props.definition, edges: nextEdges })
@@ -1226,7 +1226,7 @@ async function copySelection(singleId?: string): Promise<void> {
   closeContextMenu()
 }
 async function pasteAt(pos?: MenuPos): Promise<void> {
-  // 说明：(工作流运行期间不能通过粘贴修改画布，包括读取剪贴板期间转为锁定)。
+  // user:“确保视觉、功能和交互不退化”+(工作流运行期间不能通过粘贴修改画布，包括读取剪贴板期间转为锁定)。
   if (props.locked) return
   const payload = props.isolatedClipboard ? clipboard.value : await readWorkflowClipboardPayload()
   if (!payload || props.locked) return
@@ -1392,6 +1392,7 @@ onMounted(() => {
   padding: var(--space-1);
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   box-shadow: var(--shadow-sm);
   transform: none;
@@ -1409,6 +1410,7 @@ onMounted(() => {
   height: 28px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text);
   padding: 0;
@@ -1439,6 +1441,7 @@ onMounted(() => {
 .wf-canvas :deep(.vue-flow__minimap) {
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 92%, transparent);
   box-shadow: var(--shadow-sm);
 }
@@ -1452,6 +1455,7 @@ onMounted(() => {
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--red) 45%, var(--theme-main-border));
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--red);
   box-shadow: var(--shadow-md);

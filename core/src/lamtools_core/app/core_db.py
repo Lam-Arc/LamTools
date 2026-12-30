@@ -16,10 +16,10 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 import uuid
 
-from sqlalchemy import Boolean, DateTime, Float, Index, Integer, JSON, String, UniqueConstraint, delete, event, func, select, text, update
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, LargeBinary, String, UniqueConstraint, delete, event, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, defer, mapped_column
 
 
 from lamtools_core.event import RunItemEvent
@@ -32,6 +32,9 @@ from lamtools_core.runtime.arrange import (
     ArrangeStore,
     SignalEmission,
     next_arrange_run,
+)
+from lamtools_core.runtime.arrange_history import (
+    ARRANGE_ARCHIVE_DELETE_TRIGGER, LegacyArrangeResult, unpack_legacy_result,
 )
 from lamtools_core.runtime.goal import Goal, GoalStatus, GoalStore
 
@@ -129,7 +132,7 @@ class CoreAppEvent(CoreDbBase):
               sqlite_where=text("client_message_id IS NOT NULL")),
         Index("idx_core_events_thread_item_seq", "thread_id", "item_id", "seq",
               sqlite_where=text("item_id IS NOT NULL")),
-        # 说明：(按会话和回合定位首尾事件，无需解码历史)。
+        # user:“分叉/编辑 稳定性/速度 找优化点进行优化”+(按会话和回合定位首尾事件，无需解码历史)。
         Index("idx_core_events_thread_turn_seq", "thread_id", "turn_id", "seq",
               sqlite_where=text("turn_id IS NOT NULL")),
     )
@@ -162,9 +165,9 @@ class CoreThreadSnapshot(CoreDbBase):
     snapshot_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     active_turn_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    # 说明：(桌面本地置顶顺序归原会话行持久化，不写回大型快照JSON)。
+    # user:“宿主能力补齐和接口完善与文档更新”+(桌面本地置顶顺序归原会话行持久化，不写回大型快照JSON)。
     workspace_pin_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # 说明：(项目内会话手动顺序保存在Core原会话行，隐藏会话槽位也一并保留)。
+    # user:“复用原宿主权威”+(项目内会话手动顺序保存在Core原会话行，隐藏会话槽位也一并保留)。
     workspace_session_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
     snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
@@ -195,7 +198,7 @@ class CoreThreadSnapshotItem(CoreDbBase):
     thread_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     item_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # 说明：(记录条目类型供大纲索引直查，避免全量读大JSON文本)
+    # user:“规划并实现”+(记录条目类型供大纲索引直查，避免全量读大JSON文本)
     item_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     item_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
@@ -207,7 +210,7 @@ class CoreThreadSnapshotItem(CoreDbBase):
 
 
 class CoreThreadSnapshotArtifact(CoreDbBase):
-    # 说明：(拆出 core.artifacts 登记表独立增量存盘，避免流式写入反复重写整块十多 MB 的 snapshot_json)
+    # user:“嗯”+(拆出 core.artifacts 登记表独立增量存盘，避免流式写入反复重写整块十多 MB 的 snapshot_json)
 
     __tablename__ = "core_thread_snapshot_artifacts"
 
@@ -218,7 +221,7 @@ class CoreThreadSnapshotArtifact(CoreDbBase):
 
 
 class CoreThreadSnapshotTurn(CoreDbBase):
-    # 说明：(拆出 turns 元数据独立按回合增量存盘，仅更新当前活动回合，免重写全量历史回合)
+    # user:“嗯”+(拆出 turns 元数据独立按回合增量存盘，仅更新当前活动回合，免重写全量历史回合)
 
     __tablename__ = "core_thread_snapshot_turns"
 
@@ -232,6 +235,10 @@ class CoreThreadSnapshotTurn(CoreDbBase):
 
     __table_args__ = (
         Index("idx_core_snapshot_turns_status", "thread_id", "status"),
+        Index(
+            "idx_core_snapshot_turns_latest_completed", "thread_id", "seq", "turn_id",
+            sqlite_where=text("status IN ('completed', 'done')"),
+        ),
     )
 
 
@@ -591,7 +598,7 @@ class CoreArrangeJob(CoreDbBase):
     lease_owner: Mapped[str] = mapped_column(String(128), nullable=False, default="")
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fencing_token: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # 说明：(每次领取一个随机执行标识，
+    # user:“租约 fencing 与旧执行隔离”+(每次领取一个随机执行标识，
     # 旧执行凭它被拒，审计也能按它串起一次具体执行)。
     execution_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     checkpoint_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
@@ -604,7 +611,8 @@ class CoreArrangeJob(CoreDbBase):
 class CoreSuperagentRecord(CoreDbBase):
     """Super-agent 的通用记录表。
 
-    说明：(inbox / ticket / assignment / effect / audit 都用 (kind, id) 一张表承载，
+    user:“实现 Source、Policy、Eval、Ticket、Assignment、独立 Worktree 和可靠结果交付”
+    +(inbox / ticket / assignment / effect / audit 都用 (kind, id) 一张表承载，
     这样去重与幂等直接用主键表达，不必给每类对象单独改既有表结构)。
     """
 
@@ -621,7 +629,7 @@ class CoreSuperagentRecord(CoreDbBase):
 class CoreObserverLifecycle(CoreDbBase):
     """观察器生命周期。
 
-    说明：(正常退出必须落成持久终态，
+    user:“Observer 正常退出与失败重启策略”+(正常退出必须落成持久终态，
     否则宿主重启后 reconcile 会把它当 desired 又拉起来，形成热循环)。
     """
 
@@ -668,6 +676,18 @@ class CoreArrangeOccurrence(CoreDbBase):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class CoreArrangeResultArchive(CoreDbBase):
+    """Lossless legacy result, created only by explicit offline maintenance."""
+
+    __tablename__ = "core_arrange_result_archive"
+    occurrence_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("core_arrange_occurrences.id", ondelete="CASCADE"), primary_key=True
+    )
+    compressed: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    original_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256_hex: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 class CoreCheckpoint(CoreDbBase):
     __tablename__ = "core_checkpoints"
 
@@ -700,7 +720,7 @@ class CoreSyncChange(CoreDbBase):
 
     __tablename__ = "core_sync_changes"
     __table_args__ = (
-        # 说明：(运行时状态是
+        # user:“在这一次的更新中，自动把之前的数据库进行一遍去重和缩小”+(运行时状态是
         # 状态而不是历史：写入侧按 entity 覆盖时需要一个索引才能 O(log n) 找到旧行，
         # 否则每次保存都要扫全表。旧库由 maintenance compact-sync-journal 建这个索引。)
         Index("idx_core_sync_changes_entity", "entity_type", "entity_id", "seq"),
@@ -934,7 +954,7 @@ class CoreArtifact(CoreDbBase):
     # 检索键与质量评价：标签是自由字符串，评分 0 到 5，0 表示未评。
     tags_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     rating: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # 说明：“用完没有痕迹”+(取用要能直接落地，用过要留痕：
+    # user:“素材必须自带用法”“用完没有痕迹”+(取用要能直接落地，用过要留痕：
     # 用法三行存在 usage_json；次数、最后使用时间、使用位置分开存，排序与展示都要用)。
     usage_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     usage_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -981,7 +1001,9 @@ class CoreArtifactAlias(CoreDbBase):
 class CoreFileAsset(CoreDbBase):
     """Library 为本机文件附加的管理信息。
 
-    说明：(全盘搜索命中不落库，只有用户真正
+    user:“任何被索引的文件，都可以在 Library 中搜索和浏览；用户对某个文件
+    执行收藏、评分、添加标签等操作后，Library 为其建立管理记录。不需要复制
+    原文件，也不需要改变原文件的位置”+(全盘搜索命中不落库，只有用户真正
     管理过的文件才有这一行；身份优先用卷序列号 + 文件 ID，移动/重命名后
     仍然指向同一份文件，取不到句柄时才退回路径指纹)。
     """
@@ -1109,14 +1131,14 @@ class SqlAlchemyRuntimeStateStore:
         self._sync_publisher = publisher
 
     async def _publish_sync_change(self, change_id: str | None) -> None:
-        # 说明：(运行状态提交后，通知读取失败不能让执行路径报写入失败)。
+        # user:“失败点是读取 sync 变更”+(运行状态提交后，通知读取失败不能让执行路径报写入失败)。
         from .sync_notifications import publish_committed_changes
         await publish_committed_changes(self._sync_journal, self._sync_publisher, [change_id] if change_id else [])
 
     async def get(self, session_id: str) -> RuntimeState | None:
         rust_db = self._active_rust_db()
         if rust_db is not None:
-            # 说明：(运行时状态读取走 Rust 原生读连接池，避免 SQLAlchemy 连接池竞争)。
+            # user:“加载/切换/多会话多 agent 同时读写”+(运行时状态读取走 Rust 原生读连接池，避免 SQLAlchemy 连接池竞争)。
             row = await rust_db.call("runtime_get", {"session_id": session_id})
             if not row or not row.get("found"):
                 return None
@@ -1254,7 +1276,7 @@ class SqlAlchemyRuntimeStateStore:
         return _json_safe(row.history_json)
 
     async def read_history_page(self, session_id: str, *, after_seq: int = 0, limit: int = 200) -> list[dict[str, Any]]:
-        # 说明：(使用会话与序号索引限制读取数量，召回被压缩视图隐藏的原文)。
+        # user:“上下文应当能够被精确召回”+(使用会话与序号索引限制读取数量，召回被压缩视图隐藏的原文)。
         if type(after_seq) is not int or after_seq < 0 or type(limit) is not int or not 1 <= limit <= 200:
             raise ValueError("Invalid history page bounds")
         rust_db = self._active_rust_db()
@@ -1462,7 +1484,7 @@ class SqlAlchemyRuntimeStateStore:
         )
 
     async def _append_history_rows(self, db: Any, session_id: str, messages: list[dict[str, Any]]) -> None:
-        # 说明：(普通消息与压缩快照共用追加实现，摘要提交时加入同一事务)。
+        # user:“去重构吧”+(普通消息与压缩快照共用追加实现，摘要提交时加入同一事务)。
         max_seq = int(
             (
                 await db.execute(
@@ -1491,13 +1513,13 @@ class SqlAlchemyRuntimeStateStore:
                         )
                     )
                 max_seq = len(row.history_json)
-                # 说明：(旧记录已完整迁入追加表，空尾部不能再回退到旧副本)。
+                # user:“去重构吧”+(旧记录已完整迁入追加表，空尾部不能再回退到旧副本)。
                 row.history_json = []
         for msg in messages:
             max_seq += 1
             # Tag each row with its own seq so context compaction can anchor
             # the resume boundary at the first retained message.
-            # 说明：(实际分配的序号返回调用者，派生视图不猜测消息位置)。
+            # user:“去重构吧”+(实际分配的序号返回调用者，派生视图不猜测消息位置)。
             if isinstance(msg, dict):
                 if not isinstance(msg.get("metadata"), dict):
                     msg["metadata"] = {}
@@ -1745,7 +1767,8 @@ class SqlAlchemyRuntimeStateStore:
     async def release_orphaned_owners(self, *, reason: str = "owner_gone") -> int:
         """Release sessions whose persisted state still claims an in-flight run.
 
-        说明：“优先复用现有 revision、fencing 和任务生命周期机制，通过原子状态
+        user:“服务器重启后，应能够识别已死亡的执行进程，安全释放旧任务占用，使用户可以
+        继续或重试”“优先复用现有 revision、fencing 和任务生命周期机制，通过原子状态
         转移回收失效所有权”“绝不放宽旧 revision 写入限制”
         +(启动时把「看着还在跑、但跑它的进程已经没了」的会话原子地转成终止态。不清掉它，
         后续任何写入都会被并发守卫当成「别的进程在写」而拒绝，用户点重试也起不来。
@@ -1907,7 +1930,7 @@ class SqlAlchemyRuntimeStateStore:
         def blocked_by_live_owner(row: Any) -> bool:
             """Whether the row belongs to a run that is still in flight.
 
-            说明：(这里保持严格：只要
+            user:“监控、处理异常、恢复任务、验证成果并完成交付”+(这里保持严格：只要
             这一行看起来还活着，落后 revision 的写入就一律拒绝，不让两个运行时交叉写同
             一行。强杀之后重试会因此失败一次，那属于运行时的恢复缺口，工单会带原因落到
             blocked，不拿数据安全去换可用性)。
@@ -2049,7 +2072,7 @@ class SqlAlchemyRuntimeStateStore:
         if self._sync_journal is None:
             return None
         if await self._runtime_journal_can_coalesce(db):
-            # 说明：(同一会话的运行时快照只有最新
+            # user:“也不是完全发不出去 反正卡住了好久”+(同一会话的运行时快照只有最新
             # 一份有意义：先删旧行再追加，日志不再随每一步膨胀，客户端的游标仍然只增。
             await db.execute(
                 delete(CoreSyncChange).where(
@@ -2231,6 +2254,8 @@ class SqlAlchemyArrangeStore:
                 if existing is None:
                     raise LookupError(f"Arrange job not found: {job.id}")
                 raise RuntimeError(f"Arrange job revision conflict: {job.id}")
+            if job.status == "cancelled":
+                await self._cancel_pending_occurrences(db, job.id, _utc_datetime(job.updated_at))
             return job
 
         return await self.write_coordinator.run(write)
@@ -2540,6 +2565,8 @@ class SqlAlchemyArrangeStore:
             job_update = await db.execute(statement.values(**_arrange_values(updated)))
             if job_update.rowcount != 1:
                 raise RuntimeError(f"Arrange job lease lost: {job_id}")
+            if next_status == "completed":
+                await self._cancel_pending_occurrences(db, job_id, when)
             return updated
 
         return await self.write_coordinator.run(write)
@@ -2681,7 +2708,7 @@ class SqlAlchemyArrangeStore:
     async def atomic_interrupt(
         self, job_id: str, *, target: Literal["paused", "cancelled"], now: datetime
     ) -> ArrangeJob:
-        # 说明：(目标状态、下一代 token 与执行作废
+        # user:“运行中任务暂停误变取消”+(目标状态、下一代 token 与执行作废
         # 必须在同一个 BEGIN IMMEDIATE 事务里完成，旧执行随后无法回写)。
         when = _utc_datetime(now)
 
@@ -2739,6 +2766,8 @@ class SqlAlchemyArrangeStore:
             )
             if result.rowcount != 1:
                 raise RuntimeError(f"Arrange job changed concurrently: {job_id}")
+            if target == "cancelled":
+                await self._cancel_pending_occurrences(db, job_id, when)
             return updated
 
         return await self.write_coordinator.run(write)
@@ -2817,19 +2846,50 @@ class SqlAlchemyArrangeStore:
 
         return await self.write_coordinator.run(write)
 
-    async def get_occurrence(self, occurrence_id: str) -> ArrangeOccurrence | None:
-        async with self.session_factory() as db:
-            row = await db.get(CoreArrangeOccurrence, occurrence_id)
-        return _occurrence_from_row(row) if row is not None else None
+    @staticmethod
+    def _occurrences_with_archive():
+        return select(CoreArrangeOccurrence, CoreArrangeResultArchive).outerjoin(
+            CoreArrangeResultArchive, CoreArrangeResultArchive.occurrence_id == CoreArrangeOccurrence.id,
+        )
 
-    async def list_occurrences(self, *, job_id: str | None = None) -> list[ArrangeOccurrence]:
-        statement = select(CoreArrangeOccurrence)
+    async def get_occurrence(self, occurrence_id: str) -> ArrangeOccurrence | None:
+        statement = self._occurrences_with_archive().where(CoreArrangeOccurrence.id == occurrence_id)
+        async with self.session_factory() as db:
+            matched = (await db.execute(statement)).one_or_none()
+        if matched is None:
+            return None
+        row, archive = matched
+        if archive is None:
+            return _occurrence_from_row(row)
+        return await asyncio.to_thread(_occurrence_from_row, row, archive=archive)
+
+    async def list_occurrences(self, *, job_id: str | None = None, include_result: bool = True) -> list[ArrangeOccurrence]:
+        statement = self._occurrences_with_archive() if include_result else select(
+            CoreArrangeOccurrence
+        ).options(defer(CoreArrangeOccurrence.result_json, raiseload=True))
         if job_id is not None:
             statement = statement.where(CoreArrangeOccurrence.job_id == job_id)
         statement = statement.order_by(CoreArrangeOccurrence.created_at, CoreArrangeOccurrence.id)
         async with self.session_factory() as db:
-            rows = (await db.execute(statement)).scalars().all()
-        return [_occurrence_from_row(row) for row in rows]
+            rows = (await db.execute(statement)).all()
+        if not include_result:
+            return [_occurrence_from_row(row[0], include_result=False) for row in rows]
+        if any(archive is not None for _, archive in rows):
+            return await asyncio.to_thread(
+                lambda: [_occurrence_from_row(row, archive=archive) for row, archive in rows]
+            )
+        return [_occurrence_from_row(row) for row, _ in rows]
+
+    @staticmethod
+    async def _cancel_pending_occurrences(db: Any, job_id: str, when: datetime) -> None:
+        await db.execute(
+            update(CoreArrangeOccurrence)
+            .where(
+                CoreArrangeOccurrence.job_id == job_id,
+                CoreArrangeOccurrence.status == "pending",
+            )
+            .values(status="cancelled", completed_at=when, updated_at=when)
+        )
 
     @staticmethod
     async def _has_pending_occurrence(db: Any, job_id: str) -> bool:
@@ -2937,7 +2997,7 @@ class CoreAppDb:
     sync_journal: Any
     workspace_id: str
     persistence: AppPersistenceHost
-    # 说明：(生命周期持久化，跨进程重启仍生效)。
+    # user:“Observer 正常退出与失败重启策略”+(生命周期持久化，跨进程重启仍生效)。
     observer_lifecycle: Any = None
     superagent_store: Any = None
     member_defaults: dict = field(default_factory=dict)
@@ -2953,7 +3013,7 @@ class CoreAppDb:
         if self.rust_db is not None:
             self.rust_db.close()
         register_rust_db(self.session_factory, None)
-        # 说明：(退出前先停观测并把池的最终占用写进日志，留下“连接有没有回落”的证据，再释放所有池内连接)。
+        # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(退出前先停观测并把池的最终占用写进日志，留下“连接有没有回落”的证据，再释放所有池内连接)。
         write_telemetry = self.write_pool_telemetry
         if write_telemetry is not None:
             await write_telemetry.stop()
@@ -2964,7 +3024,7 @@ class CoreAppDb:
             if write_final is not None:
                 log = _logger.warning if write_final.checked_out else _logger.info
                 log("[db:pool] write pool shutdown %s", write_final.as_dict())
-        # 说明：(退出前收口一次：不让本轮留下的 WAL 跨会话累积)。
+        # user:“WAL 不允许持续无界增长”+(退出前收口一次：不让本轮留下的 WAL 跨会话累积)。
         try:
             await wal_maintenance_once(self.session_factory, aggressive=True)
         except Exception:  # noqa: BLE001 - shutdown must never fail on housekeeping
@@ -2996,11 +3056,11 @@ async def open_core_app_db(
     async with _database_startup_phase("path and engine setup"):
         db_path = Path(path)
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        # 说明：(复用有上限的连接，避免每次读写重复建连、设置 PRAGMA 和关闭最后连接时的检查点)。
+        # user:“长回合 + 多子代理时数据库被锁死”+(复用有上限的连接，避免每次读写重复建连、设置 PRAGMA 和关闭最后连接时的检查点)。
         engine = create_async_engine(
             _sqlite_url(db_path),
             future=True,
-            # 说明：(用带等待统计的池，池满时能定位到占用者，而不是只在别的请求上抛超时)。
+            # user:“QueuePool limit of size 4 overflow 4 reached, connection timed out, timeout 30.00”+(用带等待统计的池，池满时能定位到占用者，而不是只在别的请求上抛超时)。
             poolclass=InstrumentedAsyncQueuePool,
             pool_size=DEFAULT_POOL_SIZE,
             max_overflow=DEFAULT_MAX_OVERFLOW,
@@ -3009,7 +3069,7 @@ async def open_core_app_db(
         )
         configure_sqlite_engine(engine)
         pool_telemetry = attach_pool_telemetry(engine, checkout_timeout=DEFAULT_POOL_TIMEOUT).start()
-        # 说明：(写是回合的关键路径，
+        # user:“Unexpected error: QueuePool limit of size 8 overflow 8 reached”+(写是回合的关键路径，
         # 不能和并发的读抢同一个池：读占满时写拿不到连接，整轮对话会被判失败)。
         write_engine = create_async_engine(
             _sqlite_url(db_path),
@@ -3038,7 +3098,7 @@ async def open_core_app_db(
         )
 
     async with _database_startup_phase("connection and initial PRAGMAs"):
-        # 说明：(启动中途失败也要把引擎和它已建的连接放回去，否则一次失败的重启会留下孤儿池)。
+        # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(启动中途失败也要把引擎和它已建的连接放回去，否则一次失败的重启会留下孤儿池)。
         try:
             connection = await engine.connect()
         except BaseException:
@@ -3053,6 +3113,7 @@ async def open_core_app_db(
             async with connection.begin():
                 async with _database_startup_phase("table creation"):
                     await connection.run_sync(CoreDbBase.metadata.create_all)
+                    await connection.execute(text(ARRANGE_ARCHIVE_DELETE_TRIGGER))
                 async with _database_startup_phase("workspace identity check"):
                     resolved_workspace_id = await _ensure_workspace_identity(
                         connection,
@@ -3081,8 +3142,13 @@ async def open_core_app_db(
                         index for index in CoreAppEvent.__table__.indexes
                         if index.name == "idx_core_events_client_message"
                     ).create(conn, checkfirst=True))
+                async with _database_startup_phase("sidebar completion lookup index"):
+                    await connection.run_sync(lambda conn: next(
+                        index for index in CoreThreadSnapshotTurn.__table__.indexes
+                        if index.name == "idx_core_snapshot_turns_latest_completed"
+                    ).create(conn, checkfirst=True))
     except BaseException:
-        # 说明：(迁移/建表失败同样必须释放池，不能留下半开的引擎)。
+        # user:“覆盖异常中断、任务取消、超时、并发竞争、数据库断连及应用退出等场景”+(迁移/建表失败同样必须释放池，不能留下半开的引擎)。
         await pool_telemetry.stop()
         await write_pool_telemetry.stop()
         await engine.dispose()
@@ -3091,7 +3157,7 @@ async def open_core_app_db(
     finally:
         await connection.close()
 
-    # 说明：(上次异常退出可能留下几百 MB 的 WAL；启动时还没有并发读，
+    # user:“WAL 不允许持续无界增长”+(上次异常退出可能留下几百 MB 的 WAL；启动时还没有并发读，
     # 是唯一能安全截断的时刻，也让崩溃恢复不必从巨大的 WAL 重放)。
     try:
         await wal_maintenance_once(
@@ -3194,7 +3260,7 @@ async def persist_core_run_items(db: CoreAppDb, run_items: list[RunItemEvent]) -
     if not run_items:
         return None
     if db.persistence.can_use_rust_write:
-        # 说明：(批量事件落库与快照增量投影直接走 Rust 单次事务，提交后立即刷新缓存)。
+        # user:“实现，我需要最后可感觉到的体验优化”+(批量事件落库与快照增量投影直接走 Rust 单次事务，提交后立即刷新缓存)。
         _, snapshot = await db.persistence.append_batch_atomic(
             run_item_events=run_items,
             return_state=True,
@@ -3317,7 +3383,7 @@ _LATE_COLUMNS: dict[str, dict[str, str]] = {
         "folder": "VARCHAR(512) NOT NULL DEFAULT ''",
         "tags_json": "JSON NOT NULL DEFAULT '[]'",
         "rating": "INTEGER NOT NULL DEFAULT 0",
-        # 说明：“用完没有痕迹”+(旧库补上用法与使用痕迹四列)。
+        # user:“素材必须自带用法”“用完没有痕迹”+(旧库补上用法与使用痕迹四列)。
         "usage_json": "JSON NOT NULL DEFAULT '{}'",
         "usage_count": "INTEGER NOT NULL DEFAULT 0",
         "last_used_at": "DATETIME",
@@ -3330,7 +3396,7 @@ _LATE_COLUMNS: dict[str, dict[str, str]] = {
         "color_key": "VARCHAR(32) NOT NULL DEFAULT 'gray'",
     },
     "core_arrange_jobs": {
-        # 说明：(走 PRAGMA 差集补列，
+        # user:“新增数据库字段必须使用安全、可重复的迁移”+(走 PRAGMA 差集补列，
         # 不依赖 schema_version 门控，已升级的库再缺列也能补上)。
         "execution_id": "VARCHAR(64) NOT NULL DEFAULT ''",
     },
@@ -3403,7 +3469,7 @@ def _declared_type_is_temporal(declared: object) -> bool:
 async def _repair_artifact_last_used_at(connection: Any) -> None:
     """把历史遗留下来的 TEXT last_used_at 重建为可空 DateTime。
 
-    说明：(上传会在成果登记时读 core_artifacts，
+    user:“附件上传总是失败，排查”+(上传会在成果登记时读 core_artifacts，
     空串日期让这一步直接抛错；启动时必须先把这列修好，空串还原成 NULL)。
     只在列声明不是时间类型时动作，且整体幂等：修好之后每次启动都跳过。
     """
@@ -3456,7 +3522,7 @@ async def _repair_artifact_last_used_at(connection: Any) -> None:
 #: Marker recording that the one-time thread-revision repair has been applied.
 THREAD_REVISION_REPAIR_MARKER = "thread_revision_repair_v1"
 
-#: 说明：(一条快照的 revision 落后就会触发
+#: user:“刚才启动 constant 的时候，后端启动失败了”+(一条快照的 revision 落后就会触发
 #: 全量修补；大库上单条 SQL 跑了几十分钟，超过桌面端 90 秒的等待就报启动失败。)
 #: 每次启动给修补留的预算；超出的快照留到下次启动，绝不让修补挡住应用可用。
 THREAD_REVISION_REPAIR_BUDGET_SECONDS = 5.0
@@ -3528,7 +3594,7 @@ async def _repair_thread_revisions(connection: Any) -> bool:
     发消息、编辑全部失败（2026-10-04：本机开发库 d638…4b 的会话行上是 0、
     事件里已到 363，症状即"无法压缩，压缩失败"）。
 
-    说明：(原实现对每条快照执行一次
+    user:“刚才启动 constant 的时候，后端启动失败了”+(原实现对每条快照执行一次
     ``MAX(revision)`` 相关子查询；24GB 的库里一条 589 行的会话就要 5 秒，179 条
     快照直接把启动拖过 90 秒的健康检查。)
     修订号本应随 seq 单调，因此先只读该会话按 seq 最新的那一条事件（走
@@ -4098,7 +4164,16 @@ def _occurrence_row(item: ArrangeOccurrence) -> CoreArrangeOccurrence:
     return CoreArrangeOccurrence(id=item.id, **_occurrence_values(item))
 
 
-def _occurrence_from_row(row: CoreArrangeOccurrence) -> ArrangeOccurrence:
+def _occurrence_from_row(
+    row: CoreArrangeOccurrence, *, archive: CoreArrangeResultArchive | None = None,
+    include_result: bool = True,
+) -> ArrangeOccurrence:
+    if archive is not None:
+        result = json.loads(unpack_legacy_result(LegacyArrangeResult(
+            archive.compressed, archive.original_size, archive.sha256_hex,
+        )))
+    else:
+        result = _json_safe(row.result_json or {}) if include_result else {}
     return ArrangeOccurrence(
         id=row.id,
         job_id=row.job_id,
@@ -4110,7 +4185,7 @@ def _occurrence_from_row(row: CoreArrangeOccurrence) -> ArrangeOccurrence:
         completed_at=_utc_datetime(row.completed_at) if row.completed_at else None,
         attempt_count=int(row.attempt_count or 0),
         last_error=row.last_error or "",
-        result=_json_safe(row.result_json or {}),
+        result=result,
         created_at=_utc_datetime(row.created_at),
         updated_at=_utc_datetime(row.updated_at),
     )

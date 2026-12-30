@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 
-// 说明：(用真实按键短按暂停、长按终止，终止前保留确认)。
+// user:“按钮是否包含主输入栏内的发送/暂停/停止按钮？UI 请按语义整理并展示”+(用真实按键短按暂停、长按终止，终止前保留确认)。
 it('shows the composer action lifecycle and confirms long-press termination', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })
   await server.listen()

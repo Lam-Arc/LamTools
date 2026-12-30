@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(笔记树导航只更新展厅中的本地选择)。
+// user:“直接渲染项目真实组件…交互测试”+(笔记树导航只更新展厅中的本地选择)。
 it('previews the real note tree, keyboard navigation and error state', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

@@ -22,7 +22,7 @@ class Skill:
     content: str
     allow_implicit_invocation: bool = True
     modes: tuple[str, ...] = ()
-    # 说明：(保留静态技能默认策略，内存技能分别控制模型和用户调用且不伪造路径)。
+    # user:“每一个地方 sunday 都有等价或者近似接口”+(保留静态技能默认策略，内存技能分别控制模型和用户调用且不伪造路径)。
     model_invocable: bool = True
     user_invocable: bool = True
     plugin: str = ""
@@ -56,7 +56,7 @@ class SkillRegistry:
         self._cached_index: str | None = None
 
     def available(self, work_root: str | Path | None) -> list[Skill]:
-        # 说明：(磁盘缓存保持原优先级，动态贡献每次读取当前状态，停用后旧注册表不能继续命中缓存)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(磁盘缓存保持原优先级，动态贡献每次读取当前状态，停用后旧注册表不能继续命中缓存)。
         static = self._filesystem_available(work_root)
         if self._runtime_skills is None:
             return static
@@ -342,7 +342,7 @@ class SkillStateStore:
         self._save(data)
 
     # ── 分组管理 ──────────────────────────────────────────────────────────
-    # 说明：(分组与启用状态同账本存储：
+    # user:“skill 界面也做成瀑布流，并分组管理”+(分组与启用状态同账本存储：
     # 有序去重的分组名列表 + 每个技能一个 group 字段，未分组即空串。)
 
     @staticmethod
@@ -442,7 +442,7 @@ class SkillStateStore:
 class SkillUsageStore:
     """Per-skill invocation ledger shared by load_skill and slash commands.
 
-    说明：(用量与启停／分组账本
+    user:“我希望能够在插件界面中看见 skill 的调用统计”+(用量与启停／分组账本
     分开存：技能被删除或状态文件被重写都不该抹掉历史用量)。
     """
 

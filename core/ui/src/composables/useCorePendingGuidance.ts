@@ -157,7 +157,7 @@ export function useCorePendingGuidance(options: CorePendingGuidanceOptions) {
     const landed: Array<{ key: string; pairKey: string }> = []
     const ended: PendingGuidanceEntry[] = []
     const threadId = String(options.activeThreadId.value || '')
-    // 说明：(新会话加载时暂不使用旧会话的回合状态判断引导是否结束)。
+    // user:“全做”+(新会话加载时暂不使用旧会话的回合状态判断引导是否结束)。
     const snapshot = options.snapshot.value
     if (snapshot && snapshot.thread_id !== threadId) return { visible, landed, ended }
     const countsByTurn = new Map<string, Map<string, number>>()
@@ -227,7 +227,7 @@ export function useCorePendingGuidance(options: CorePendingGuidanceOptions) {
     try {
       await options.queueInput(entry.threadId, [{ type: 'text', text: entry.text }])
     } catch (error) {
-      // 说明：(异步失败只把引导交还原会话，避免切换后把文字或错误放进另一个会话)。
+      // user:“全做”+(异步失败只把引导交还原会话，避免切换后把文字或错误放进另一个会话)。
       if (options.activeThreadId.value === entry.threadId) {
         appendToComposer(entry.text)
         options.onError?.(error instanceof Error ? error.message : String(error))
@@ -269,7 +269,7 @@ export function useCorePendingGuidance(options: CorePendingGuidanceOptions) {
     for (const entry of landed) parts.delete(entry.key)
     for (const entry of ended) {
       parts.delete(entry.key)
-      // 说明：(服务端已持久接收的引导由服务端补投，前端只恢复自己持有的旧式引导)。
+      // user:“全做”+(服务端已持久接收的引导由服务端补投，前端只恢复自己持有的旧式引导)。
       if (!entry.serverOwnsRecovery) void returnToUser(entry)
     }
   })

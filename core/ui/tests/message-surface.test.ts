@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import CoreMessageSurface from '../src/components/CoreMessageSurface.vue'
 
 /**
- * 说明：
+ * user:“全部统一以这个为示例 可复用化，可调参数为胶囊/卡片,填充颜色,是否玻璃”
  * +(气泡外壳只有三个参数：形状、填充、玻璃；默认值与样例一致为玻璃卡片。
  *   组件只负责翻译参数，材质配方在 styles/message-surface.css)。
  */

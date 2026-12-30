@@ -1,4 +1,6 @@
-// 说明：
+// user:“还有浏览器的页显示应当可以设比例，而不是死板的填充分屏，以及包括分屏这个概念也是 分屏是为了便于交互，
+// 如果有什么其他的你认为在 Sunday 中可以便于交互的方式，也可以自行设计，比如灯箱、分屏、全屏（agent 退居）、悬浮窗等，
+// 自由设计，目的是易用，第一性原则”+
 // (先回答“用户和内容打交道的意图有几种”，再决定“形态有几种”。结论是三种可写意图——
 //  同时看（分屏）/ 只看它（聚焦全屏）/ 瞥一眼（悬浮窗）——加上只读确认用的灯箱，正好四种、不再多。
 //  这个文件只放纯逻辑：浮窗矩形、内缩、约束、缩放归一化；组件只负责把结论变成一次 CSS 布局和一次 browser_bounds。)
@@ -10,7 +12,7 @@ export type SurfaceMode = 'split' | 'focus' | 'float'
 export interface SurfaceFrame { x: number; y: number; width: number; height: number }
 export interface SurfaceViewport { width: number; height: number }
 
-// 说明：
+// user:“悬浮窗：可拖动、可缩放的小窗…原生 webview 没有圆角与阴影，所以浮窗外观要用 DOM 边框 + 内缩（webview 区域略小于外框）”+
 // (网页矩形四边都往内让这么多，DOM 的边框、圆角、阴影才有地方露在网页外面——这是浮窗看起来“是一个窗口”的唯一手段)。
 export const FLOAT_FRAME_INSET = 8
 export const FLOAT_MIN_WIDTH = 320
@@ -19,7 +21,7 @@ export const FLOAT_VIEWPORT_MARGIN = 12
 /** 浮窗默认落点要给主区输入框留出的高度：浮窗是“瞥一眼”，不该压住正在打字的地方。 */
 export const FLOAT_COMPOSER_RESERVE = 132
 
-// 说明：
+// user:“全屏（agent 退居）…对话退居为可输入的窄条或可呼出的浮层”+
 // (这条窄条是聚焦全屏时 Agent 唯一还露在外面的地方：够放一个输入框，其余全部让给内容)。
 export const FOCUS_STRIP_HEIGHT = 96
 
@@ -31,7 +33,7 @@ const clampNumber = (value: number, min: number, max: number) => Math.min(max, M
 
 /**
  * 形态本身不持久化。
- * 说明：(重启后回到分屏：开机就被锁在全屏里、找不到对话，是把便利做成了陷阱)。
+ * user:“自由设计，目的是易用”+(重启后回到分屏：开机就被锁在全屏里、找不到对话，是把便利做成了陷阱)。
  */
 export function initialSurface(): SurfaceMode { return 'split' }
 
@@ -98,7 +100,7 @@ export function resizeFloatFrame(frame: SurfaceFrame, delta: { dx: number; dy: n
 }
 
 /**
- * 说明：
+ * user:“不打断当前布局…不遮输入框（或可一键置底）”+
  * (浮窗是“瞥一眼”，不是“占住屏幕”：先夹进给它的活动区域，再确保它没有压到输入框上沿。
  *  压到了就往上收高度，而不是把用户刚摆好的位置挪走——挪位置会让人以为自己没拖动成功)。
  */
@@ -107,7 +109,7 @@ export function fitFloatFrame(frame: SurfaceFrame, viewport: SurfaceViewport, bo
 }
 
 /**
- * 说明：
+ * user:“独立页面缩放：工具栏提供缩放（与 browser_zoom 已有命令对接），并与 pane 比例分开记忆”+
  * (比例是分屏树里的 ratio、缩放是标签自己的 zoom，两件事分开存；这里只把 zoom 归一化，脏数据回落 1)。
  */
 export function normalizeZoom(value: unknown): number {
@@ -129,7 +131,7 @@ export function focusStripRect(viewport: SurfaceViewport, composerInset = 0, exp
 
 /**
  * 聚焦全屏时各个屏的显示矩形：内容屏铺满，其余屏消失，主区（对话）退到底部窄条。
- * 说明：
+ * user:“全屏（agent 退居）…对话退居为可输入的窄条”+
  * (唯一的例外是内容本身就住在主区：那时主区没有第二块地方可以退居，
  *  只能让主区自己铺满，对话只剩输入框那一条——网页矩形由 clampedHostRect 按输入框真实上沿收住，
  *  否则“铺满”就是把输入框盖掉)。
@@ -143,7 +145,7 @@ export function focusPaneRects(paneIds: string[], focusPane: string, focusRect: 
 }
 
 /**
- * 说明：
+ * user:“全屏时输入框可用…原生 webview 的 bounds 必须跟着窗口尺寸变化同步，不能出现「网页盖住输入框」”+
  * (输入框现在是浮在同一块内容上的 DOM，原生网页永远画在 DOM 之上——所以窄条必须按输入框的**真实**高度算，
  *  而不是一个拍出来的常数：多行、附件托盘、排队面板都会把输入框顶高，常数迟早会盖住它)。
  */
@@ -180,7 +182,7 @@ export function clampFrameTopLimit(frame: SurfaceFrame, topLimit: number, gap = 
 /**
  * 同一种“离开分屏网格”的形态里，只有「聚焦全屏」必须独占：它靠把内容铺满整块工作区来占地方，
  * 两份同时成立时谁盖谁无法解释。
- * 说明：(浮层各自有矩形，可以并存：
+ * user:“浮层不参与矩形分屏、可多开；浮层层级用 z 序管理”+(浮层各自有矩形，可以并存：
  * 新开一个浮层不再把别的浮层踢回分屏，先后关系交给 floatOrder)。
  * 返回需要被复位成 split 的其它标签 id。
  */
@@ -188,7 +190,7 @@ export function exclusiveSurfaceOwners(tabs: Array<{ id: string; surface?: Surfa
   return tabs.filter(tab => tab.id !== keep && tab.surface === 'focus').map(tab => tab.id)
 }
 
-// 说明：
+// user:“要让「分屏 / 聚焦全屏 / 悬浮」三态在任何内容类型上都可判读（对不支持形态的内容，按钮置灰并给原因，不要点了没反应）”+
 // (能离开分屏网格的只有真装了网页的标签：编辑器/预览/页面还没有形态实现，空浏览器标签没有网页可搬。
 //  这里一次算清“能不能”和“为什么不能”，按钮、菜单、快捷键都读这一份结论，谁也不会各说一套)。
 export type SurfaceBlockReason = 'not-browser' | 'no-page'

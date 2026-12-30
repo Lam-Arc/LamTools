@@ -80,7 +80,7 @@ class SubAgentEventForwardingSink:
     def _follow_delivery_source(self) -> None:
         """Follow the instruction the child is working on right now.
 
-        说明：(补充消息被消化后，子代理后续事件必须归属到这条补充的调用行：
+        user:“修”+(补充消息被消化后，子代理后续事件必须归属到这条补充的调用行：
         界面按 ``sub_agent.parent_call_id`` 认亲，归属不切换就会把补充画在它触发的
         输出后面，读起来像父代理在事后补充)。
         """

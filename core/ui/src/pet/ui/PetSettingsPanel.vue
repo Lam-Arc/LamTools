@@ -5,12 +5,12 @@
  * 所有默认值都来自 config.ts，改完即时生效并落盘（带版本号）。
  */
 import { computed, ref, type PropType } from 'vue'
-import { DEFAULT_PING_PROMPTS, defaultConfig, type PingSectorConfig } from '../config.ts'
+import { activePingHotkey, DEFAULT_PING_PROMPTS, defaultConfig, type PingSectorConfig } from '../config.ts'
 import type { PetRuntime } from './usePetRuntime.ts'
 import PetHotkeyField from './PetHotkeyField.vue'
 import UiSelect from '@/components/UiSelect.vue'
 import { petQualityOptions, petZModeOptions } from '../settingsOptions'
-// 说明：(独立桌宠窗口也加载相同的控件样式)
+// user:“存量迁移：将现有页面逐步接入统一组件库”+(独立桌宠窗口也加载相同的控件样式)
 import '@/styles/sunday-controls.css'
 
 const props = defineProps<{ runtime: PetRuntime }>()
@@ -18,7 +18,7 @@ const emit = defineEmits<{ close: [] }>()
 
 const sectors = computed(() => props.runtime.config.ping.sectors)
 
-// 说明：(默认值只认 config.ts 一处，界面不再手写 accelerator。)
+// user:“恢复默认回到 Ctrl+Alt+Space”+(默认值只认 config.ts 一处，界面不再手写 accelerator。)
 const defaultHotkey = defaultConfig().ping.hotkey
 const defaultOverlayHotkey = defaultConfig().overlay.captureHotkey
 /** 字体下拉：只列系统里基本都在的几套。 */
@@ -31,7 +31,7 @@ const danmakuFonts = [
   { value: "'JetBrains Mono', Consolas, monospace", label: '等宽' },
 ]
 
-// 说明：(内环=中心盘独立可调；未设置时按外径 42% 自动算，
+// user:“这个内外环半径可调节吗”+(内环=中心盘独立可调；未设置时按外径 42% 自动算，
 // 外环继续由「环半径 + 环身宽度」决定。)
 const hubRadius = computed({
   get: () => props.runtime.config.ping.hubRadius
@@ -42,7 +42,7 @@ const hubRadius = computed({
   },
 })
 
-// 说明：(Ping 环背景支持 PNG/JPEG/WebP/GIF：读成 data URL
+// user:“支持图片或动图背景”+(Ping 环背景支持 PNG/JPEG/WebP/GIF：读成 data URL
 // 存进配置，图片和动图都由页面直接渲染，不需要额外路径权限。)
 const BACKGROUND_MAX_BYTES = 4 * 1024 * 1024
 const backgroundError = ref('')
@@ -113,16 +113,16 @@ function resetPrompt(sector: PingSectorConfig): void {
   props.runtime.schedulePingSave()
 }
 
-// 说明：(录制控件只产出 accelerator，写配置与重注册仍走这一条：
+// user:“点一下、按一下，就绑定好”+(录制控件只产出 accelerator，写配置与重注册仍走这一条：
 // 先落盘，再让桌面端把旧热键换成新的；清空值等于解绑。)
 async function applyHotkey(value: string): Promise<void> {
   props.runtime.config.ping.hotkey = value
   props.runtime.schedulePingSave()
   const bridge = await import('../bridge.ts')
-  await bridge.setPingHotkey(value).catch(() => {})
+  await bridge.setPingHotkey(activePingHotkey(props.runtime.config.ping)).catch(() => {})
 }
 
-// 说明：(标注层圈选热键和 Ping 同一条通道：
+// user:“把它的入口设成跟 ping 一样就行”+(标注层圈选热键和 Ping 同一条通道：
 // 先落盘再让桌面端换键，清空即解绑)。
 async function applyOverlayHotkey(value: string): Promise<void> {
   props.runtime.config.overlay.captureHotkey = value
@@ -131,7 +131,7 @@ async function applyOverlayHotkey(value: string): Promise<void> {
   await bridge.setOverlayCaptureHotkey(value).catch(() => {})
 }
 
-// 说明：(改完立刻通知交互层重读，不用重启)。
+// user:“设置中支持调节倍速、字体、字号”+(改完立刻通知交互层重读，不用重启)。
 async function applyOverlayDanmaku(): Promise<void> {
   props.runtime.scheduleSave()
   const bridge = await import('../bridge.ts')
@@ -203,7 +203,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
           <h4>桌面与地形</h4>
           <label class="settings__row">
             <span>真实遮挡模式</span>
-            <!-- 说明：(独立窗口共用主设置的选项和下拉控件，保留窗口操作) -->
+            <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(独立窗口共用主设置的选项和下拉控件，保留窗口操作) -->
             <UiSelect :model-value="runtime.config.zMode" :options="[...petZModeOptions]" aria-label="真实遮挡模式" :menu-min-width="180" @update:model-value="applyZMode($event as 'top' | 'behind' | 'clip')" />
           </label>
           <label class="settings__row">
@@ -400,6 +400,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   display: flex;
   flex-direction: column;
   border-radius: 16px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(19, 22, 28, 0.95);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.48);
@@ -408,7 +409,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   overflow: hidden;
 }
 
-/* 说明：(桌宠设置面板保留深色底，复选框边框跟随该面板文字色) */
+/* user:“通过参数、变体和组合保留必要差异”+(桌宠设置面板保留深色底，复选框边框跟随该面板文字色) */
 .settings__panel .sunday-checkbox { --checkbox-area-text: #e9eff9; }
 
 .settings__head {
@@ -460,6 +461,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
 .settings__group button {
   padding: 4px 10px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
   color: inherit;
@@ -471,6 +473,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
 .settings__row input[type='number'] {
   padding: 3px 8px;
   border-radius: 7px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.3);
   color: inherit;
@@ -522,6 +525,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   gap: 6px;
   padding: 6px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(255, 255, 255, 0.04);
 }
 
@@ -530,6 +534,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   text-align: center;
   padding: 2px 4px;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.28);
   color: inherit;
@@ -540,6 +545,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   min-width: 90px;
   padding: 2px 6px;
   border-radius: 6px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.28);
   color: inherit;
@@ -550,6 +556,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   resize: vertical;
   padding: 5px 7px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(0, 0, 0, 0.28);
   color: inherit;
@@ -566,6 +573,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   align-items: center;
   padding: 3px 10px;
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.28);
   font-size: 11px;
@@ -581,6 +589,7 @@ function hasBlocky(record: { actions: Record<string, unknown> }): boolean {
   max-width: 180px;
   max-height: 120px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(255, 255, 255, 0.12);
   object-fit: cover;
 }

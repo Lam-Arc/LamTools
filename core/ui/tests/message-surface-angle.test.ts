@@ -4,7 +4,7 @@ import CoreMessageSurface from '../src/components/CoreMessageSurface.vue'
 import { messageSurfaceEdgeAngle } from '../src/helpers/messageSurfaceAngle'
 
 /**
- * 说明：(玻璃边的角度按元素宽高算，不再固定 45°)。
+ * user:“按对角线”+(玻璃边的角度按元素宽高算，不再固定 45°)。
  */
 describe('messageSurfaceEdgeAngle', () => {
   it('uses the box diagonal: atan2(width, height)', () => {

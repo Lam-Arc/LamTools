@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(在深浅主题验证工作流工具栏状态与操作)。
+// user:“确保视觉、功能和交互不退化”+(在深浅主题验证工作流工具栏状态与操作)。
 describe('workflow controls gallery browser', () => {
   it('keeps compact controls and disabled behavior in both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

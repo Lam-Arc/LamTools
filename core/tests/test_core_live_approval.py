@@ -66,7 +66,17 @@ async def test_resolve_turn_approval_policy_reads_allow_access_outside_workdir()
     )
 
     assert resolved["allow_access_outside_workdir"] is True
-    assert resolved["approval_policy"] == "require"
+    assert resolved["approval_policy"] == "auto_approve"
+
+    # Explicit ask remains authoritative, regardless of outside access.
+    explicit = await _resolve_turn_approval_policy(
+        context=_FakePolicyContext(
+            {"permission_mode": "full_edit", "allow_access_outside_workdir": True, "permission_preset": "ask"}
+        ),
+        params={},
+    )
+    assert explicit["allow_access_outside_workdir"] is True
+    assert explicit["approval_policy"] == "require"
 
 
 @pytest.mark.asyncio

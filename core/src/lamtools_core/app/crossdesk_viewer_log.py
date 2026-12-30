@@ -3,8 +3,6 @@
 The stream is a fresh client audit label, not a lease or device ID. Its rows can
 be retransmitted under a *new current* grant to the same Windows/paired peer.
 Metrics and elapsed clocks stay in their source domains; no content fields.
-Failed opens without a grant use the same ledger but a disjoint stream key
-and a smaller, phase-only schema bound to the current paired control peer.
 """
 
 from __future__ import annotations
@@ -24,8 +22,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 VERSION = "crossDeskDiagnosticsVersion"
 LEASE_TAG = "crossDeskDiagnosticLeaseTag"
 ENVELOPE = "crossDeskDiagnostics"
-ATTEMPT_ENVELOPE = "crossDeskAttemptDiagnostics"
-ATTEMPT_VERSION = "crossDeskAttemptDiagnosticsVersion"
 MAX_SEQ = (1 << 53) - 1
 MAX_STREAMS = 2048
 MAX_BATCHES = 32768
@@ -148,40 +144,18 @@ class Media(Row):
     totalLossPpm: Loss | None = None
 
 
-class AttemptPhase(BaseModel):
-    # Deliberately not Row: a pre-grant report never contains a lease tag,
-    # SDK metrics, media, arbitrary error messages, or any session identifier.
-    model_config = ConfigDict(extra="forbid", strict=True)
-    kind: Literal["phase"]
-    stage: Literal[
-        "device-open-start", "device-link-unavailable", "device-link-timeout",
-        "device-link-aborted", "native-bridge-unavailable", "request-start",
-        "request-response", "request-failed", "native-open-start", "native-open-return",
-        "native-open-failed", "first-frame-timeout", "native-ended", "viewer-closed",
-    ]
-    ms: Ms
-
-
-class _OrderedBatch[T](BaseModel):
+class Batch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     version: int = Field(ge=1, le=1)
     stream: str = Field(pattern=r"^[0-9a-f]{24}$", min_length=24, max_length=24)
     firstSeq: int = Field(ge=1, le=MAX_SEQ)
-    rows: list[T] = Field(min_length=1, max_length=32)
+    rows: list[Annotated[Phase | Media | Gap, Field(discriminator="kind")]] = Field(min_length=1, max_length=32)
 
     @model_validator(mode="after")
     def end_in_range(self):
         if self.firstSeq + len(self.rows) - 1 > MAX_SEQ:
             raise ValueError("Out of sequence range")
         return self
-
-
-class Batch(_OrderedBatch[Annotated[Phase | Media | Gap, Field(discriminator="kind")]]):
-    """Reports requiring an active or recently retired diagnostic grant."""
-
-
-class AttemptBatch(_OrderedBatch[AttemptPhase]):
-    """Bounded startup reports from an authorized control peer without a grant."""
 
 
 class Refused(Exception):
@@ -225,19 +199,11 @@ class ViewerLedger:
             self._db = conn
         return self._db
 
-    def receive(self, peer: str, batch: Batch | AttemptBatch) -> dict:
-        attempt = isinstance(batch, AttemptBatch)
-        # A grant-bound wire label is exactly 24 lowercase hex digits. This
-        # prefix can never alias it, including in a pre-existing database.
-        stream = "attempt:" + batch.stream if attempt else batch.stream
-        if attempt and self.path is None:
-            # A sender may discard its only copy after our ACK. The diagnostic
-            # memory-only fallback is for the older, grant-bound reports only.
-            raise Refused(503, "Durable diagnostic storage unavailable")
+    def receive(self, peer: str, batch: Batch) -> dict:
         # Different stream labels for the same device are unlinkable in storage.
         # This equality token is never returned or printed; it is not authorization.
-        owner = sha256((stream + ":" + peer).encode("ascii")).digest()
-        first = batch.firstSeq
+        owner = sha256((batch.stream + ":" + peer).encode("ascii")).digest()
+        stream, first = batch.stream, batch.firstSeq
         end = first + len(batch.rows) - 1
         rows = [row.model_dump(exclude_unset=True) for row in batch.rows]
         now = int(time.time())
@@ -280,7 +246,7 @@ class ViewerLedger:
                         ack = end
                 if publish is not None:
                     self.log.warning("crossdesk_viewer_diagnostics stream=%s firstSeq=%d ackedThrough=%d rows=%s", *publish)
-            return {ATTEMPT_VERSION if attempt else VERSION: 1, "ackedThrough": ack}
+            return {VERSION: 1, "ackedThrough": ack}
         except (OSError, sqlite3.Error) as exc:
             # Never ACK I/O failure and never echo path, SQL, or request data.
             raise Refused(503, "Diagnostic storage unavailable") from exc

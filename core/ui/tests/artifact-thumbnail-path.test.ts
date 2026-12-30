@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { artifactHttpPath } from '../src/artifacts/model'
 
 /**
- * 说明：(卡片墙只取服务端压好的小封面，不再把原图/原视频整份搬进渲染进程)。
+ * user:“桌面端出字卡卡的”+(卡片墙只取服务端压好的小封面，不再把原图/原视频整份搬进渲染进程)。
  */
 describe('artifactHttpPath thumbnails', () => {
   const artifact = {

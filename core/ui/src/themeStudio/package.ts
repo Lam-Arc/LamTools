@@ -7,7 +7,9 @@ import { validateStudioDocument } from './validate.ts'
 /**
  * 主题包：`.sunday-theme` 是一个 ZIP，装清单、文档和素材原件。
  *
- * 说明：
+ * user:“采用版本化主题包（如 .sunday-theme / ZIP + manifest + assets），
+ * 包括 schemaVersion、资源哈希、预设和布局配置，不含会话正文、密钥、
+ * 用户绝对路径或任意脚本。导入时先隔离解包与验证，允许预览，不直接覆盖现行主题。”+
  * (文档里只留素材引用与哈希，素材字节单独成文件；导入先校验再进草稿。)
  */
 

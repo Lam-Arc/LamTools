@@ -1,7 +1,7 @@
 /**
  * 内容层统一根入口（左上角「Agent ▾」）。
  *
- * 说明：
+ * user:“所有的 UI 设计都走简洁大气、高可自定义性”+
  * (同一个按钮两种落点，只差密度：主区标题栏里是紧凑的控件，会话栏顶端是这一列的标题。
  *  颜色、字号、圆角、间距全部读语义令牌，装饰只用一个箭头，不加描边也不加阴影。)
  */
@@ -14,6 +14,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--theme-main-text);
   font: inherit;
@@ -58,12 +59,12 @@
 }
 
 /* Agent 纵向标签轴的顶端：这一列的标题，不是按钮样式的控件。
-   说明：
+   user:“Agent 根入口在左上角，项目/会话在其下方纵向排列”+
    (它比项目名略重一点点就够了，靠字号和留白拉开层级，不额外加背景块)。 */
 .content-root--axis {
   padding: var(--space-1) 0;
   color: var(--sidebar-text-primary, var(--theme-main-text));
-  /* 说明：(只调整左上模式入口)。 */
+  /* user:“‘agent’的字号改大一些，一眼就能看见”+(只调整左上模式入口)。 */
   font-size: var(--type-lg);
 }
 .content-root--axis .content-root__label {
@@ -80,4 +81,15 @@
 }
 .content-root--axis[aria-expanded='true'] .content-root__chevron {
   transform: rotate(180deg);
+}
+
+.content-root--icon-only {
+  justify-content: center;
+  width: var(--interaction-height-sm);
+  min-height: var(--interaction-height-sm);
+  padding: 0;
+}
+.content-root--icon-only:hover,
+.content-root--icon-only[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
 }

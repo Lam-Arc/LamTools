@@ -1,5 +1,5 @@
 <script lang="ts">
-// 说明：(运行、暂停、完成保留示意图的负形与比例；接缝透出所在表面)。
+// (运行、暂停、完成保留示意图的负形与比例；接缝透出所在表面)。
 export type SundayStatusKind = 'notice' | 'loading' | 'paused' | 'empty' | 'success' | 'error'
 
 // 业务状态只在展示层归类。等待不代表暂停，未知值也不显示为已完成。
@@ -14,7 +14,7 @@ export function taskStatusKind(status: string): SundayStatusKind {
   }
 }
 
-// 说明：(每个面四个对应顶点，顶部保留两个可收为点的镂空，换形过程无需叠放新旧图标)。
+// (每个面四个对应顶点，顶部保留两个可收为点的镂空，换形过程无需叠放新旧图标)。
 function point(x: number, y: number) {
   return 'M' + Array(4).fill(`${x} ${y}`).join(' ') + 'Z'
 }
@@ -22,7 +22,7 @@ function solid(face: string, x: number, y: number) {
   return face + point(x, y).repeat(2)
 }
 
-// 说明：(提示类独用俯视投影，符号只镂在顶面；不改变三态图形)。
+// (提示类独用俯视投影，符号只镂在顶面；不改变三态图形)。
 function signal(cutout: string): string[] {
   return [
     'M20 .4 39.8 17.6 20 36 .2 17.6Z' + cutout,
@@ -59,7 +59,7 @@ import { nextTick, ref, watch } from 'vue'
 const props = withDefaults(defineProps<{ kind?: SundayStatusKind; size?: number }>(), { kind: 'notice', size: 40 })
 const mark = ref<SVGSVGElement>()
 
-// 说明：(换态时保留三面当下的亮度；空终点让浏览器接力到运动中的新亮度)。
+// (换态时保留三面当下的亮度；空终点让浏览器接力到运动中的新亮度)。
 watch(() => props.kind, async kind => {
   const svg = mark.value
   if (!svg?.animate || svg.closest('.sunday-motion-preview-reduced')) return
@@ -108,9 +108,9 @@ watch(() => props.kind, async kind => {
 :is([data-sunday-state="notice"], [data-sunday-state="error"], [data-sunday-state="empty"]) path:nth-child(3) { opacity: .21; }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* 说明：(连续改态由浏览器从屏幕当前形状接续，不推迟文字和按钮)。 */
+  /* (连续改态由浏览器从屏幕当前形状接续，不推迟文字和按钮)。 */
   .sunday-status-mark path { transition: d 240ms cubic-bezier(.32,0,.18,1); }
-  /* 说明：(元素顺序为顶、左、右；错开三分之一周期，亮度在相邻两面间交接)。 */
+  /* (元素顺序为顶、左、右；错开三分之一周期，亮度在相邻两面间交接)。 */
   [data-sunday-state="loading"] path { animation: sunday-relay 1.65s ease-in-out infinite; }
   [data-sunday-state="loading"] path:nth-child(2) { animation-delay: -.55s; }
   [data-sunday-state="loading"] path:nth-child(3) { animation-delay: -1.1s; }

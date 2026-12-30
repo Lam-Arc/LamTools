@@ -33,8 +33,11 @@ it('retains grouped remote bitrate options and converts monitor/bitrate values t
   await choose(monitor, '屏幕 1 · 1920×1080')
   expect(wrapper.emitted('display')?.at(-1)).toEqual([17, 'balanced'])
   await wrapper.setProps({ originalNative: true })
-  expect(wrapper.find('button[aria-label="码率（画质）"]').exists()).toBe(false)
-  expect(wrapper.find('button[aria-label="显示器"]').exists()).toBe(false)
+  expect(quality.attributes('disabled')).toBeDefined()
+  expect(monitor.attributes('disabled')).toBeDefined()
+  expect(quality.text()).toBe('本次不可调整')
+  expect(monitor.text()).toBe('未确认显示器')
+  await quality.trigger('click')
   expect(document.querySelector('.ui-select-menu:not([inert])')).toBeNull()
 })
 

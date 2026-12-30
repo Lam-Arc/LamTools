@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(网络首页只操作隔离的示例数据)。
+// user:“直接渲染项目真实组件…交互测试”+(网络首页只操作隔离的示例数据)。
 it('exercises real network home actions without network services', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

@@ -18,7 +18,7 @@ import {
   unpinArea,
 } from '../src/workspace/ops'
 
-// 说明：(ops 层只钉语义与不变量)。
+// user:“切布局 = 改 Placement；失败给原因、成功给新 model”+(ops 层只钉语义与不变量)。
 
 const refs: SurfaceRef[] = [
   { id: 'agent', kind: 'agent', title: 'Agent' },

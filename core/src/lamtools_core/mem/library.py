@@ -57,7 +57,7 @@ SCOPE_PROJECT = "project"
 
 INDEX_FILENAME = "INDEX.md"
 
-# 说明：(核心认知是档位根目录里的
+# user:“引入以 memory.md 为核心的主动认知机制，复用现有记忆系统”+(核心认知是档位根目录里的
 # 一个真实 Markdown 文档，自动注入；它属于记忆库本身，不是第二套存储)。
 CORE_FILENAME = "memory.md"
 
@@ -301,7 +301,7 @@ def _serialize_memory_mutation(func):
 def write_memory(scope: str, work_root: str | Path | None, path: str, content: str) -> MemoryEntry:
     relative = _require_relative(path)
     if relative == CORE_FILENAME:
-        # 说明：(核心认知走带版本快照的写入路径)。
+        # user:“用户明确要求记住…直接处理”+(核心认知走带版本快照的写入路径)。
         return write_core_document(scope, work_root, content)
     target = resolve_memory_path(scope, work_root, relative)
     if target.is_dir():
@@ -386,7 +386,7 @@ def edit_memory(
         start = text.find(old, scan)
         scan = start + len(old)
     updated = text[:start] + str(new_string or "") + text[start + len(old):]
-    # 说明：(正文编辑与新来源链接使用一次原子写入，避免仅保存其中一半)。
+    # user:“记忆也应当保存记忆时的精确位置”+(正文编辑与新来源链接使用一次原子写入，避免仅保存其中一半)。
     updated += context_links
     if _clean_relative(path) == CORE_FILENAME:
         return write_core_document(scope, work_root, updated)

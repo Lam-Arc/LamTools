@@ -38,7 +38,7 @@ class LoadToolMode:
 
 LoadTools = dict[ModeName, LoadToolMode]
 
-# 说明：(旧名字不再是一等模式，
+# user:“将现有的consider，excute迭代为 super Agent、chat、work”+(旧名字不再是一等模式，
 # 读旧配置时映射到新名字；用户自己写的工具清单原样带过去，只改名不改内容)。
 LEGACY_MODE_NAMES: dict[str, str] = {"consider": "chat", "execute": "work", "superagent": "auto"}
 
@@ -93,7 +93,7 @@ def _parse_loadtools(path: Path | str) -> LoadTools:
 def _with_default_modes(loaded: LoadTools) -> LoadTools:
     """Rename legacy modes and fill in any mode the file does not define.
 
-    说明：(三种模式必须始终存在，否则新建会话选不出
+    user:“新建会话时选择好，就不可变动了”+(三种模式必须始终存在，否则新建会话选不出
     模式；旧配置里只有 consider/execute 时也要能开起来)。
     """
     merged: LoadTools = {}
@@ -178,10 +178,10 @@ def serialize_loadtools(load_tools: LoadTools) -> str:
 
 
 _READ_ONLY_TOOLS: list[str] = [
-    "read_file", "list_dir", "search_files", "search_content",
+    "run_code", "read_file", "list_dir", "search_files", "search_content",
     "web_search", "web_fetch", "git_status", "git_diff",
     "load_skill", "memory", "message",
-    # 说明：(分析模式也可查阅当前会话的历史原文)。
+    # user:“ok，那就这么做”+(分析模式也可查阅当前会话的历史原文)。
     "search_context", "recall_context",
 ]
 
@@ -189,7 +189,8 @@ _READ_ONLY_TOOLS: list[str] = [
 def default_load_tools() -> LoadTools:
     """Return the built-in modes: chat, work, auto.
 
-    说明：(三种模式的区别是这条会话自己留下多少活：聊天一点不干，工作全干，
+    user:“我觉得它应该是一种运行模式，将现有的consider，excute迭代为 super Agent、
+    chat、work”+(三种模式的区别是这条会话自己留下多少活：聊天一点不干，工作全干，
     Super Agent 只留对话、判断和派工，活交给带独立工作区的子代理)。
     """
     return LoadTools({

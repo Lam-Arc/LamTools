@@ -1,5 +1,5 @@
 <script setup>
-// 说明：(加速、代理、DNS、连接、防护、定时检查都在设置页里切换，不再各占一个左栏位置)。
+// user:“代理和高级网络设置置于设置页，不新增大量平级入口”+(加速、代理、DNS、连接、防护、定时检查都在设置页里切换，不再各占一个左栏位置)。
 import { computed } from "vue";
 import {
   Zap,
@@ -17,6 +17,7 @@ import SecurityView from "./SecurityView.vue";
 import AdvancedView from "./AdvancedView.vue";
 const props = defineProps({
   session: Object,
+  standalone: Boolean,
   section: { type: String, default: "acceleration" },
   sections: { type: Array, default: () => [] },
 });
@@ -49,8 +50,8 @@ const currentId = computed(() =>
 const view = computed(() => views[currentId.value]);
 </script>
 <template>
-  <div class="nx2-page nx2-settings" data-settings-page>
-    <nav class="nx2-settings-tabs" aria-label="设置分区">
+  <div class="nx2-page" :class="{ 'nx2-settings': !standalone }" :data-easynet-section="currentId" data-settings-page>
+    <nav v-if="!standalone" class="nx2-settings-tabs" aria-label="设置分区">
       <button
         v-for="tab in tabs"
         :key="tab.id"

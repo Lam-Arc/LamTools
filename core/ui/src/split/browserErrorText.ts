@@ -1,4 +1,4 @@
-// 说明：(原生浏览器命令失败时 reject 的是一个对象
+// user:“地址栏下方出现 [object Object] 文本”+(原生浏览器命令失败时 reject 的是一个对象
 //  `{code, message, retriable}`（Rust 的 BrowserError 就是这么序列化的），
 //  任何地方写 String(错误) 都只会得到 "[object Object]" —— 所以前端只允许经过这里取一句人话)。
 //
@@ -56,7 +56,7 @@ function protocolNoise(text: string): boolean {
 
 /**
  * 任何失败值 → 一句可读的中文。
- * 说明：
+ * user:“失败时给出可读原因（不是静默、不是 [object Object]、不是英文协议原文）”+
  * (顺序是「真消息 → 错误码对应的说明 → 兜底句」；调用方只负责决定兜底句说什么)。
  */
 export function errorText(value: unknown, fallback = '操作没有完成，请再试一次'): string {

@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * 说明：
+ * user:“先调查有什么规定了布局规则的值；然后把它全部都做成变量。
+ *  不要再有写死的值和无法被改变的值”+
  * (布局几何统一走 --layout-* 覆盖链：会话抽屉宽度一变，主区域等派生位置自动跟随。)
  */
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8')
@@ -14,7 +15,7 @@ const titleBar = read('src/components/TitleBar.vue')
 const registry = read('src/uiRegistry/registry.ts')
 
 describe('布局规则变量统一', () => {
-  // 说明：
+  // user:“就是为了适配这个编辑器，原有的层级数值你可以给它进行调整，让它更直观”+
   // (z 令牌按编辑器图层体系每 100 一层：背景→1、舞台→2、主表面→3、边缘→4、输入→5、浮层→6、模态→7、提示→8、全屏→9)
   it('层级令牌按每 100 一层重新分段', () => {
     const order = [
@@ -32,7 +33,7 @@ describe('布局规则变量统一', () => {
     const indexes = order.map((token) => variablesCss.indexOf(token))
     expect([...indexes].sort((left, right) => left - right)).toEqual(indexes)
   })
-  // 说明：(分屏是内容区的布局模式子节点，不是平级区域)
+  // user:“我认为主区和分屏本质是一个容器”+(分屏是内容区的布局模式子节点，不是平级区域)
   it('分屏挂在内容区之下，是同一个容器的布局模式', () => {
     expect(registry).toMatch(/id: 'shell\.split',[\s\S]*?parent: 'shell\.main'/)
     expect(registry).toMatch(/id: 'shell\.main',[\s\S]*?label: '内容区'/)

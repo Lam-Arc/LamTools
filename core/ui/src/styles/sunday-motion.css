@@ -1,4 +1,4 @@
-/* 说明：(浮层开合、列表和消息入场共用动作；减少动效时直接到达可用状态)。 */
+/* user:“做”+(浮层开合、列表和消息入场共用动作；减少动效时直接到达可用状态)。 */
 .sunday-motion-popover {
   animation: popover-in var(--dur-base) var(--ease-out);
 }
@@ -13,7 +13,7 @@
 .sunday-motion-fade-enter-from,
 .sunday-motion-fade-leave-to { opacity: 0; }
 
-/* 说明：(入场动画原先用 fill-mode: both，结束后仍留着
+/* user:“添加供应商后背景变黑但配置卡片没出现”+(入场动画原先用 fill-mode: both，结束后仍留着
    一个单位矩阵 transform；transform 会把 position: fixed 的子孙改成相对这块面板定位，供应商
    卡片于是被推到屏幕外。改成 backwards：结束后回到元素自身样式，不再留下 transform)。 */
 .sunday-motion-row,

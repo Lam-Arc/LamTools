@@ -1,4 +1,4 @@
-"""说明：(只控制当前插件拥有且会话可见的真实作业)。"""
+"""user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(只控制当前插件拥有且会话可见的真实作业)。"""
 import asyncio
 import base64
 import copy
@@ -25,13 +25,13 @@ class PluginJobController:
 
     async def _admit(self, session_id):
         from .session_controller import _cancel_owned_read
-        # 说明：(重复取消等待原会话准入及其作用域清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(重复取消等待原会话准入及其作用域清理)。
         return await _cancel_owned_read(self._admit_owned(session_id), name="job-session-admission")
 
     async def _admit_owned(self, session_id):
         self._check()
         state = await self._host.for_scope(self._scope).get(session_id)
-        # 说明：(先检查会话可见性和原项目归属，再按现有插件作业的会话标签过滤)。
+        # user:“复用原宿主权威”+(先检查会话可见性和原项目归属，再按现有插件作业的会话标签过滤)。
         self._check()
         if Path(state.project_root).resolve() != self._root:
             raise JobAccessError("job/not-found", "Session is unavailable in this project")
@@ -53,7 +53,7 @@ class PluginJobController:
             raise ValueError("Polling interval must be between 0.01 and 2 seconds")
         previous = None
         while True:
-            # 说明：(每次轮询重新校验会话，并仅发布现有插件作业的变化快照)。
+            # user:“复用原宿主权威”+(每次轮询重新校验会话，并仅发布现有插件作业的变化快照)。
             current = await self.list(session_id)
             if current != previous:
                 previous = copy.deepcopy(current)
@@ -72,7 +72,7 @@ class PluginJobController:
         self._visible(session_id, job_id)
         try:
             result = await self._jobs.kill(job_id)
-            # 说明：(停止结算后复核原会话和作业标签，失效不发布旧结果)。
+            # user:“第二阶段结束后 就继续开展第三阶段”+(停止结算后复核原会话和作业标签，失效不发布旧结果)。
             await self._admit(session_id)
             self._visible(session_id, job_id)
             self._check()
@@ -95,7 +95,7 @@ class PluginJobController:
         self._check()
         yield {"kind": "opened", "job": job}
         while True:
-            # 说明：(每次读取重新检查会话可见性与原作业标签，使用已有非消耗双路字节偏移)。
+            # user:“复用原宿主权威”+(每次读取重新检查会话可见性与原作业标签，使用已有非消耗双路字节偏移)。
             output = await self.read(session_id, job_id, stdout_after=stdout_after, stderr_after=stderr_after)
             stdout_after, stderr_after = output.stdout_offset, output.stderr_offset
             if output.stdout or output.stderr or output.stdout_lost or output.stderr_lost:

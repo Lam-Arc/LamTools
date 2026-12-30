@@ -1,6 +1,6 @@
 """Python bridge to the native Rust database engine (`sunday_core_db`).
 
-说明：(通过 ctypes CDLL 调用 Rust 原生引擎，每次数据库操作自动释放 Python GIL，绕开 SQLAlchemy/aiosqlite/greenlet 开销)。
+user:“加载/切换/多会话多 agent 同时读写”+(通过 ctypes CDLL 调用 Rust 原生引擎，每次数据库操作自动释放 Python GIL，绕开 SQLAlchemy/aiosqlite/greenlet 开销)。
 """
 
 from __future__ import annotations
@@ -237,7 +237,7 @@ class RustCoreDb:
         return parsed.get("data")
 
     async def call(self, op: str, payload: dict[str, Any] | None = None) -> Any:
-        # 说明：(Rust 写操作共用 Python SQLiteWriteCoordinator 写锁，避免双锁撞车引发 5 秒 busy_timeout 与 database is locked)
+        # user:“规划并实现”+(Rust 写操作共用 Python SQLiteWriteCoordinator 写锁，避免双锁撞车引发 5 秒 busy_timeout 与 database is locked)
         if op in _RUST_WRITE_OPS:
             from .sqlite_write import async_write_lock_for_identity
 
@@ -300,7 +300,7 @@ def borrow_rust_db_for_path(db_path: Path | str) -> RustCoreDb | None:
 def acquire_rust_db_for_path(db_path: Path | str) -> tuple[RustCoreDb | None, bool]:
     """Acquire a shared or ref-counted `RustCoreDb` for ``db_path``.
 
-    说明：(若核心库已打开同一路径则直接复用同一个 Rust 引擎，否则按路径引用计数打开，关闭时自动释放句柄)。
+    user:“开始”+(若核心库已打开同一路径则直接复用同一个 Rust 引擎，否则按路径引用计数打开，关闭时自动释放句柄)。
     Returns ``(rust_db, owns_ref)`` where ``owns_ref`` tells ``release_rust_db_for_path``
     whether to decrement the ref-count on close.
     """

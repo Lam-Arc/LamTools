@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(截图发送中和错误状态可在展厅切换)。
+// user:“实时预览、参数调整、变体对比”+(截图发送中和错误状态可在展厅切换)。
 it('previews capture busy and error states', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

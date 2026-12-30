@@ -181,7 +181,7 @@ export function startStartupSplash(): void {
   })
 }
 
-// 说明：(启动期一旦抛错，界面必须说清失败原因，不能无限转圈)：
+// user:“dev 界面一直卡在加载中”+(启动期一旦抛错，界面必须说清失败原因，不能无限转圈)：
 // 纯函数只负责文案，DOM 触点在下面单独一层，方便单测覆盖。
 export function formatStartupFailure(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? '')

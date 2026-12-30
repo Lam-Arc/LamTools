@@ -8,7 +8,7 @@ vi.mock('@/components/CoreSendStopButton.vue', () => ({
 }))
 
 /**
- * 说明：(同一个组件换形态：
+ * user:“把胶囊做了…它只是现在输入栏的形态变体，不是新样式”+(同一个组件换形态：
  * 根节点带形态类、发送键仍在、插槽照旧；外观差异全部由 CSS 承接。)
  */
 describe('ComposerBar compact variant', () => {
@@ -38,7 +38,7 @@ describe('ComposerBar compact variant', () => {
   })
 })
 
-// 说明：
+// user:“把胶囊做了……它只是现在输入栏的形态变体，不是新样式”+
 // (展厅里必须能看到这个形态，否则版本一合并它就会静默消失。)
 it('shows the compact form in the design system gallery', async () => {
   const ComposerPreview = (await import('@/design-system/ComposerPreview.vue')).default

@@ -44,7 +44,8 @@ import { readDevices, type PairedDevice } from '@/app/remoteSession.ts'
 /**
  * 文件 → 已信任设备 的发送入口。
  *
- * 说明：
+ * user:“发送入口：文件树、资料库、预览器里对文件加「发送到设备」——列出已信任设备（含在线
+ * 状态与直连/中继），选中后开始传输；对端离线/未配对给可读原因，不要静默失败”+
  * (菜单里每一行都由「可信名单 + 在线名册 + 本机是否有票」三件事合成：能发的直接发，
  * 不能发的当场写清为什么，不让用户点一个灰按钮猜原因)。
  */
@@ -57,7 +58,7 @@ const props = defineProps<{
   size?: number
   /** 宿主命令通道；单测/展厅里注入替身。 */
   invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>
-  /** 说明：(展厅不读取实际配对票据，也不登记真实发送记录)。 */
+  /** user:“交互测试”+(展厅不读取实际配对票据，也不登记真实发送记录)。 */
   previewServices?: { devices: () => PairedDevice[]; sent: typeof trackSendSource }
 }>()
 
@@ -97,7 +98,7 @@ function host(): ((command: string, args?: Record<string, unknown>) => Promise<u
 /**
  * 读三份事实：可信名单（宿主）、在线名册（宿主状态）、本机票据（界面记住的配对）。
  *
- * 说明：(可信名单管「谁允许收」，在线名册管
+ * user:“列出已信任设备（含在线状态与直连/中继）”+(可信名单管「谁允许收」，在线名册管
  * 「谁现在连得上」，票据管「本机拨得动谁」；三份缺一份都会变成「点了没反应」)。
  */
 async function load(): Promise<void> {
@@ -177,6 +178,7 @@ defineExpose({ reload: load })
   padding: 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: var(--radius-md, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-surface, Canvas);
   color: inherit;
   box-shadow: 0 10px 28px color-mix(in srgb, #000 22%, transparent);
@@ -242,6 +244,7 @@ defineExpose({ reload: load })
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 10%, transparent);
   border-radius: var(--radius-sm, 8px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;

@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { expect, it } from 'vitest'
 
-// 说明：(完整、胶囊和小栏都使用 1.75px 描边，接缝只画一条边)。
+// user:“同时，改为1.75px宽”+(完整、胶囊和小栏都使用 1.75px 描边，接缝只画一条边)。
 it('draws an even 1.75px rounded edge and balances the send button', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { host: '127.0.0.1', port: 0 } })
   await server.listen()
@@ -40,7 +40,7 @@ it('draws an even 1.75px rounded edge and balances the send button', async () =>
       const compactEdge = await edge('[data-gallery-composer-compact] form')
       expect(compactEdge).toEqual({ ...formEdge, radius: compactEdge.hostRadius, hostRadius: compactEdge.hostRadius })
 
-      // 说明：(在默认主题下验证较淡的高光和独立的磨砂底板)。
+      // user:“让光影效果更弱 上面的小栏 磨砂玻璃化”+(在默认主题下验证较淡的高光和独立的磨砂底板)。
       const material = await example.evaluate(element => {
         const form = getComputedStyle(element.querySelector('form')!)
         const tray = getComputedStyle(element.querySelector('.core-queued-input-tray')!)
@@ -81,7 +81,7 @@ it('draws an even 1.75px rounded edge and balances the send button', async () =>
 
       const editor = example.getByRole('textbox', { name: '消息输入框' })
       const send = example.getByRole('button', { name: '发送', exact: true })
-      // 说明：(发送键与工具居中对齐，右侧和底部的可见留白相近)。
+      // user:“把输入框组件光学对齐一下”+(发送键与工具居中对齐，右侧和底部的可见留白相近)。
       const alignment = await send.evaluate(button => {
         const key = button.getBoundingClientRect()
         const frame = button.closest('form')!.getBoundingClientRect()
@@ -129,7 +129,7 @@ it('draws an even 1.75px rounded edge and balances the send button', async () =>
   }
 }, 60_000)
 
-// 说明：、“点击后将小栏折叠到一行高”+(验证实际桌面布局中的滚动终点和折叠动作)。
+// user:“哨兵是否永远高于小栏不会被小栏遮挡？”、“点击后将小栏折叠到一行高”+(验证实际桌面布局中的滚动终点和折叠动作)。
 it('keeps the followed tail above the tray in regular and split layouts while the tray changes height', async () => {
   const server = await createServer({
     configFile: 'vite.config.ts', server: { host: '127.0.0.1', port: 0 },
@@ -187,7 +187,7 @@ it('keeps the followed tail above the tray in regular and split layouts while th
         }, { message: `tail clearance (${layout || 'regular'})` }).toBe('clear')
         expect(await tray.locator('.core-queued-input-row:visible').count()).toBe(2)
         expect(await toggle.getAttribute('aria-expanded')).toBe('true')
-        // 说明：“缩小‘v’的胶囊大小”+(桌面消息在底部淡出，折叠键保留原点击范围)。
+        // user:“用渐隐而不是强制截断”“缩小‘v’的胶囊大小”+(桌面消息在底部淡出，折叠键保留原点击范围)。
         const thread = page.locator('.thread:has(> .thread-bottom-sentinel)')
         expect(await thread.evaluate(element => getComputedStyle(element).maskImage)).toMatch(/rgb\(0, 0, 0\) calc\(100% - 24px\), rgba\(0, 0, 0, 0\) 100%/)
         expect(await toggle.evaluate(button => {
@@ -240,4 +240,149 @@ it('keeps the followed tail above the tray in regular and split layouts while th
   } finally {
     await server.close()
   }
+}, 60_000)
+
+
+it('keeps mobile G2 composer single-line until real text wraps, then shrinks again', async () => {
+  const server = await createServer({
+    configFile: 'vite.config.ts', server: { host: '127.0.0.1', port: 0 },
+    plugins: [{ name: 'mobile-composer-fixture', configureServer(server) {
+      server.middlewares.use('/mobile-composer-test', (_request, response) => {
+        response.setHeader('Content-Type', 'text/html')
+        response.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/tests/fixtures/composer-tray-page.ts"></script>')
+      })
+    } }],
+  })
+  await server.listen()
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.LAMTOOLS_TEST_BROWSER })
+    try {
+      const page = await browser.newPage({ viewport: { width: 412, height: 892 }, reducedMotion: 'reduce' })
+      for (const [width, height] of [[320, 640], [412, 892], [892, 412]]) {
+        await page.setViewportSize({ width, height })
+        await page.goto(server.resolvedUrls!.local[0] + 'mobile-composer-test?mobile')
+        const composer = page.locator('.composer-bar--floating')
+        await composer.waitFor()
+        const geometry = await composer.evaluate(form => {
+          const style = getComputedStyle(form)
+          const bounds = form.getBoundingClientRect()
+          return { radius: style.borderTopLeftRadius, edgeRadius: getComputedStyle(form,'::before').borderTopLeftRadius,
+            left: bounds.left, right: bounds.right, viewport: window.innerWidth }
+        })
+        expect(geometry.radius).toBe('26px')
+        expect(geometry.edgeRadius).toBe(geometry.radius)
+        expect(geometry.left).toBeGreaterThanOrEqual(0)
+        expect(geometry.right).toBeLessThanOrEqual(geometry.viewport + 1)
+        const card = composer.locator('.composer-mobile-card')
+        const editor = composer.locator('.cm-content')
+        const plus = composer.locator('.composer-attachment-button')
+        const send = composer.locator('.core-send-stop-button')
+        const secondary = composer.locator('.composer-mobile-secondary')
+        await expect.poll(() => card.evaluate(e => e.classList.contains('is-expanded'))).toBe(false)
+        expect(await secondary.isVisible()).toBe(false)
+        expect(await plus.isVisible()).toBe(true)
+        expect(await send.isVisible()).toBe(true)
+        const emptyHeight = (await composer.boundingBox())!.height
+        expect(emptyHeight).toBeLessThanOrEqual(60)
+        await editor.fill('你好 Sunday')
+        await expect.poll(() => card.evaluate(e => e.classList.contains('is-expanded'))).toBe(false)
+        expect((await composer.boundingBox())!.height).toBeCloseTo(emptyHeight, 0)
+        expect(await send.isEnabled()).toBe(true)
+        const compactTextWidth = (await editor.boundingBox())!.width
+        const glyph = await send.evaluate(button => {
+          const style = getComputedStyle(button, '::before')
+          return { width: style.width, height: style.height, button: button.getBoundingClientRect().width }
+        })
+        expect(glyph).toEqual({ width: '20px', height: '20px', button: 36 })
+        await plus.click()
+        expect(await composer.locator('.attachment-source__menu').isVisible()).toBe(true)
+        await editor.click()
+        await page.getByRole('button', { name: 'Input options' }).click()
+        expect(await secondary.isVisible()).toBe(true)
+        await page.getByRole('button', { name: 'Input options' }).click()
+        expect(await secondary.isVisible()).toBe(false)
+        await editor.fill('这是一段需要自然换行的中文内容。'.repeat(3))
+        await expect.poll(() => card.evaluate(e => e.classList.contains('is-expanded'))).toBe(true)
+        expect(await secondary.isVisible()).toBe(true)
+        expect((await editor.boundingBox())!.width).toBeGreaterThan(compactTextWidth + 40)
+        const plusBox = (await plus.boundingBox())!
+        const sendBox = (await send.boundingBox())!
+        expect(Math.abs((plusBox.y + plusBox.height / 2) - (sendBox.y + sendBox.height / 2))).toBeLessThan(1)
+        expect((await editor.boundingBox())!.y + (await editor.boundingBox())!.height).toBeLessThanOrEqual(plusBox.y)
+        expect(await composer.evaluate(form => getComputedStyle(form).borderTopLeftRadius)).toBe('24px')
+        expect((await composer.boundingBox())!.height).toBeGreaterThan(emptyHeight + 20)
+        const captures = process.env.LAMTOOLS_COMPOSER_TEST_CAPTURES
+        if (captures && width === 412) {
+          await mkdir(captures, { recursive: true })
+          await composer.screenshot({ path: join(captures, 'mobile-composer-expanded.png') })
+        }
+        const threshold = 'W'.repeat(Math.ceil(compactTextWidth / 13) + 2)
+        await editor.fill(threshold)
+        await expect.poll(() => card.evaluate(e => e.classList.contains('is-expanded'))).toBe(true)
+        await page.waitForTimeout(150)
+        expect(await card.evaluate(e => e.classList.contains('is-expanded'))).toBe(true)
+        await editor.fill('短句')
+        await expect.poll(() => card.evaluate(e => e.classList.contains('is-expanded'))).toBe(false)
+        expect(await secondary.isVisible()).toBe(false)
+        expect((await composer.boundingBox())!.height).toBeCloseTo(emptyHeight, 0)
+
+        if (captures && width === 412) {
+          await mkdir(captures, { recursive: true })
+          await composer.screenshot({ path: join(captures,'mobile-composer-radius.png') })
+        }
+      }
+      await page.setViewportSize({width: 412, height: 892})
+      await page.goto(server.resolvedUrls!.local[0] + 'mobile-composer-test?mobile-compact')
+      const compact = page.locator('.composer-bar--compact')
+      await compact.waitFor()
+      expect(await compact.evaluate(form => getComputedStyle(form).borderTopLeftRadius)).toBe('9999px')
+      const touch = await browser.newPage({ viewport: { width: 412, height: 892 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
+      await touch.goto(server.resolvedUrls!.local[0] + 'mobile-composer-test?mobile')
+      const touchEditor = touch.locator('.composer-mobile-card .cm-content')
+      await touchEditor.fill('你好 Sunday')
+      const touchSend = touch.locator('.composer-mobile-card .core-send-stop-button')
+      expect(await touchSend.evaluate(button => ({ coarse: matchMedia('(pointer: coarse)').matches,
+        glyph: getComputedStyle(button, '::before').width, button: button.getBoundingClientRect().width })))
+        .toEqual({ coarse: true, glyph: '20px', button: 36 })
+      if (process.env.LAMTOOLS_COMPOSER_TEST_CAPTURES) {
+        await touch.locator('.composer-bar--floating').screenshot({ path: join(process.env.LAMTOOLS_COMPOSER_TEST_CAPTURES, 'mobile-send-glyph.png') })
+      }
+      await touch.close()
+      const motion = await browser.newPage({ viewport: { width: 412, height: 892 }, isMobile: true, hasTouch: true, reducedMotion: 'no-preference' })
+      await motion.addInitScript(() => {
+        const original = Element.prototype.animate
+        const events: Array<{ selector: string, frames: unknown, finished: boolean }> = []
+        Object.assign(window, { composerMorphEvents: events })
+        Element.prototype.animate = function(frames, options) {
+          const animation = original.call(this, frames, options)
+          if (this.matches('.composer-bar--floating, .composer-mobile-card')) {
+            const event = { selector: this.className, frames, finished: false }
+            events.push(event)
+            void animation.finished.then(() => { event.finished = true }).catch(() => {})
+          }
+          return animation
+        }
+      })
+      await motion.goto(server.resolvedUrls!.local[0] + 'mobile-composer-test?mobile')
+      const motionEditor = motion.locator('.composer-mobile-card .cm-content')
+      const motionCard = motion.locator('.composer-mobile-card')
+      const motionForm = motion.locator('.composer-bar--floating')
+      await motionEditor.fill('Short')
+      await expect.poll(() => motionCard.evaluate(e => e.classList.contains('is-expanded'))).toBe(false)
+      await motion.waitForTimeout(80)
+      const initialHeight = (await motionForm.boundingBox())!.height
+      await motionEditor.fill('A long draft that wraps naturally across the mobile composer width. '.repeat(3))
+      await expect.poll(() => motionCard.evaluate(e => e.classList.contains('is-expanded'))).toBe(true)
+      await expect.poll(() => motion.evaluate(() => (window as any).composerMorphEvents.filter((event: any) => event.finished).length)).toBe(2)
+      const expandedHeight = (await motionForm.boundingBox())!.height
+      expect(expandedHeight).toBeGreaterThan(initialHeight + 20)
+      await motionEditor.fill('Short')
+      await expect.poll(() => motionCard.evaluate(e => e.classList.contains('is-expanded'))).toBe(false)
+      await expect.poll(() => motion.evaluate(() => (window as any).composerMorphEvents.filter((event: any) => event.finished).length)).toBe(4)
+      expect((await motionForm.boundingBox())!.height).toBeCloseTo(initialHeight, 0)
+      expect(await motionEditor.evaluate(e => document.activeElement === e)).toBe(true)
+      await motion.close()
+
+    } finally { await browser.close() }
+  } finally { await server.close() }
 }, 60_000)

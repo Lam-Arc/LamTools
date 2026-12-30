@@ -1,4 +1,4 @@
-// 说明：(大目录可按供应商与完整模型 ID 查找，选中结果即带入真实模型。)
+// user:“同时因数量激增，UI同步重做”+(大目录可按供应商与完整模型 ID 查找，选中结果即带入真实模型。)
 import { afterEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import CoreModelCatalog from '@/components/CoreModelCatalog.vue'

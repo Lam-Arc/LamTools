@@ -1,7 +1,7 @@
 /**
  * 交互层与宿主的桥接。
  *
- * 说明：(覆盖层只调用宿主命令和 Core HTTP：
+ * user:“AI 直接在屏幕上标记、绘制、互动”+(覆盖层只调用宿主命令和 Core HTTP：
  * 建窗、报命中矩形、心跳、取窗口几何；不直接碰文件或系统 API)。
  */
 import {
@@ -85,7 +85,7 @@ export async function fetchState(base: string): Promise<OverlayStateResponse> {
 
 /**
  * 取一次挂起的圈选请求：热键先按下、页面后加载时靠它补上。
- * 说明：
+ * user:“没必要搞那个圈选批注的键，就是把它的入口设成跟 ping 一样就行”+
  * (入口改成全局热键，工具条上不再常驻一个框)。
  */
 export async function takeCaptureRequest(): Promise<boolean> {
@@ -100,7 +100,7 @@ export async function onCaptureRequest(handler: () => void): Promise<() => void>
 
 /** 圈选交给 Ping 的截图编辑器：交互层自己不再收输入。 */
 export async function openCaptureRegion(region: [number, number, number, number]): Promise<void> {
-  // 说明：(圈选直接进 Ping 的截图编辑器，带选区过去)。
+  // user:“合并，这样更干净”+(圈选直接进 Ping 的截图编辑器，带选区过去)。
   await invoke('pet_ping_capture_open', { region })
 }
 

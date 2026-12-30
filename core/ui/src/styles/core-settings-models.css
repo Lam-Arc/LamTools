@@ -1,15 +1,41 @@
-/* 说明：(由 core-settings.css 按区块拆出：模型与供应商资源管理；
+/* user:“还有大文件拆分，以及你的分类是否覆盖了所有样式”+(由 core-settings.css 按区块拆出：模型与供应商资源管理；
    各分片按原文件顺序挂到 CoreSettings.vue 的多个 <style scoped src>，层叠顺序与拆分前一致)。 */
 /* ── 模型与供应商：资源管理页 ── */
 .models-panel {
   gap: var(--space-5);
 }
 
-/* 说明：(子视图切换贴着分区顶部、左对齐，不加卡片)。 */
+/* user:“放进设置-模型与供应商里面作为一个子功能，自行设计”+(子视图切换贴着分区顶部、左对齐，不加卡片)。 */
 .models-view-switch {
   display: flex;
   align-items: center;
   justify-content: flex-start;
+}
+
+/* (三项入口与内容左缘对齐；窄屏保留三个可点击标签。) */
+.models-view-switch--desktop {
+  container-type: inline-size;
+  width: min(100%, 1030px);
+  margin-inline: auto;
+  padding: 12px clamp(0px, 2vw, 20px) 0;
+  box-sizing: border-box;
+}
+.models-view-switch--desktop :deep(.sunday-segmented),
+.models-view-switch--desktop :deep(.sunday-segmented__indicator),
+.models-view-switch--desktop :deep(.sunday-segmented__item) { border-radius: 24px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
+.models-view-switch--desktop :deep(.sunday-segmented__item) { font-weight: 450; }
+@media (max-width: 560px) {
+  .models-view-switch--desktop { padding: 0; }
+}
+@container (max-width: 406px) {
+  .models-view-switch--desktop :deep(.sunday-segmented) { width: 100%; }
+  .models-view-switch--desktop :deep(.sunday-segmented__item) {
+    flex: 1 1 auto;
+    font-size: 11px;
+    padding-inline: 5px;
+    white-space: normal;
+    line-height: 1.2;
+  }
 }
 
 .models-view-body {
@@ -37,6 +63,7 @@
   min-height: 42px;
   padding: var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -82,6 +109,7 @@
 .models-empty-state .btn--secondary {
   min-height: 36px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 0 var(--space-4);
   font-weight: 650;
 }
@@ -186,6 +214,7 @@
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 13%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 2%, transparent);
 }
 
@@ -205,6 +234,7 @@
   place-items: center;
   flex: 0 0 auto;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 10%, transparent);
   color: var(--settings-main-text, var(--theme-main-text, #fff));
   font-size: 15px;
@@ -254,6 +284,7 @@
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 42%, transparent);
 }
 
@@ -281,6 +312,7 @@
   margin-top: 0;
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 8%, transparent);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 72%, transparent);
   font-size: 11px;
@@ -371,6 +403,7 @@
   padding: 2px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #fff)) 24%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--settings-control-text, var(--theme-control-text, #fff)) 74%, transparent);
   font-size: 10px;
@@ -406,6 +439,7 @@
   margin-left: 0;
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 9%, transparent);
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 62%, transparent);
   font-size: 10px;
@@ -473,6 +507,7 @@
   gap: var(--space-4);
   border: 1px dashed color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 20%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 3%, transparent);
 }
 
@@ -484,6 +519,7 @@
   flex: 0 0 auto;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 16%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 64%, transparent);
   font-size: 24px;
   font-weight: 350;

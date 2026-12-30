@@ -1,4 +1,4 @@
-// 说明：(可选内核只监听本机，使用随机口令和受控子进程，不接管系统网络)。
+// user:“实现这个插件，也正好实验我们的新插件架构”+(可选内核只监听本机，使用随机口令和受控子进程，不接管系统网络)。
 use crate::{
     observe::http_url,
     state::{Controller, Reply},
@@ -46,7 +46,7 @@ impl AriaRpcError {
     }
 }
 
-// 说明：(aria2 的错误码翻成人话，界面不再只说「链接可能失效」)。
+// user:“失败任务显示具体原因”+(aria2 的错误码翻成人话，界面不再只说「链接可能失效」)。
 pub fn aria_error_text(code: &str) -> String {
     match code {
         "1" => "下载内核报告未知错误",
@@ -189,9 +189,11 @@ async fn delay_probe(
             }
         }
         Ok(response) if response.status().as_u16() == 404 => {
-            // 说明：(provider 下发的节点不在 /proxies 顶层，普通测速接口 404；改走 provider 健康检查再回读延迟，否则这些线路永远显示未测速)。
+            // user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(provider 下发的节点不在 /proxies 顶层，普通测速接口 404；改走 provider 健康检查再回读延迟，否则这些线路永远显示未测速)。
             match provider_delay_probe(client, port, &secret, &name, &target).await {
-                Ok(delay) => json!({"name":name,"delay":delay,"ms":started.elapsed().as_millis() as u64}),
+                Ok(delay) => {
+                    json!({"name":name,"delay":delay,"ms":started.elapsed().as_millis() as u64})
+                }
                 Err(error) => json!({"name":name,"error":error}),
             }
         }
@@ -220,23 +222,22 @@ async fn fetch_providers(
         .await
         .map_err(|_| "控制接口返回无效数据".to_string())
 }
-/// 说明：(先定位这个节点属于哪个 provider，才能触发它的健康检查)。
+/// user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(先定位这个节点属于哪个 provider，才能触发它的健康检查)。
 fn provider_of(providers: &Value, name: &str) -> Option<String> {
     let groups = providers["providers"].as_object()?;
     for (key, provider) in groups {
         let Some(nodes) = provider["proxies"].as_array() else {
             continue;
         };
-        if nodes
-            .iter()
-            .any(|node| node["name"].as_str() == Some(name) && node["provider-name"].as_str().is_some())
-        {
+        if nodes.iter().any(|node| {
+            node["name"].as_str() == Some(name) && node["provider-name"].as_str().is_some()
+        }) {
             return Some(key.clone());
         }
     }
     None
 }
-/// 说明：(provider 健康检查不返回延迟本身，测完要回读该节点的历史)。
+/// user:“延迟正常显示”+(provider 健康检查不返回延迟本身，测完要回读该节点的历史)。
 fn last_delay(providers: &Value, name: &str) -> Option<u64> {
     let groups = providers["providers"].as_object()?;
     for provider in groups.values() {
@@ -285,7 +286,7 @@ async fn provider_delay_probe(
     let after = fetch_providers(&client, port, secret).await?;
     last_delay(&after, name).ok_or_else(|| "线路不可达".to_string())
 }
-/// 说明：(provider 节点只在 /providers/proxies 里，按名字并进主表；同名以内联节点为准，provider 不覆盖)。
+/// user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(provider 节点只在 /providers/proxies 里，按名字并进主表；同名以内联节点为准，provider 不覆盖)。
 fn merge_provider_nodes(table: &mut serde_json::Map<String, Value>, providers: &Value) -> usize {
     let Some(groups) = providers["providers"].as_object() else {
         return 0;
@@ -371,14 +372,14 @@ impl Engines {
             self.proxy_started = None;
             return json!({"running":false,"mode":"direct","traffic_source":"mihomo_only","config_saved":config_saved});
         }
-        // 说明：(首页显示真实连接时长，控制器只报告启动时刻)。
+        // user:“样式示例：不必照抄，只是方向”+(首页显示真实连接时长，控制器只报告启动时刻)。
         let started = self
             .proxy_started
             .map(|value| value.to_rfc3339())
             .unwrap_or_default();
         match self.proxy_request("GET", "/traffic", None).await {
             Ok(traffic) => {
-                json!({"running":true,"traffic":traffic,"traffic_source":"mihomo_only","controller":"127.0.0.1","mode":"managed","started_at":started,"config_saved":config_saved})
+                json!({"running":true,"healthy":true,"traffic":traffic,"traffic_source":"mihomo_only","controller":"127.0.0.1","mode":"managed","started_at":started,"config_saved":config_saved})
             }
             Err(_) => {
                 json!({"running":true,"healthy":false,"traffic_source":"mihomo_only","started_at":started,"config_saved":config_saved})
@@ -418,66 +419,24 @@ impl Engines {
         }
         serde_json::from_slice(&bytes).map_err(|_| "Mihomo 返回无效数据".into())
     }
-    pub async fn proxy_config(&mut self, p: Value) -> Reply {
-        if self.proxy.is_some() {
-            return Err("请先停止代理再导入配置".into());
-        }
-        let mut content = p["content"].as_str().unwrap_or("").to_string();
-        if let Some(source) = p["subscription"].as_str() {
-            let url = http_url(source)?;
-            if url.scheme() != "https" {
-                return Err("订阅必须使用 HTTPS".into());
-            }
-            // 说明：(订阅主机直连很慢，优先借系统现有代理下载，并给足超时)。
-            let (client, used_proxy) = subscription_client().await;
-            let response = match client.get(url.clone()).send().await {
-                Ok(response) => response,
-                Err(_error) if used_proxy => {
-                    let direct = reqwest::Client::builder()
-                        .no_proxy()
-                        .timeout(Duration::from_secs(25))
-                        .build()
-                        .map_err(|_| "订阅客户端初始化失败")?;
-                    direct
-                        .get(url)
-                        .send()
-                        .await
-                        .map_err(|error| subscription_error(&error))?
-                }
-                Err(error) => return Err(subscription_error(&error)),
-            };
-            let response = response
-                .error_for_status()
-                .map_err(|_| "订阅服务返回错误")?;
-            if response.content_length().unwrap_or(0) > 2 * 1024 * 1024 {
-                return Err("订阅过大".into());
-            }
-            let mut response = response;
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|error| subscription_error(&error))?
-            {
-                if bytes.len() + chunk.len() > 2 * 1024 * 1024 {
-                    return Err("订阅过大".into());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            content = String::from_utf8(bytes).map_err(|_| "订阅不是 UTF-8 YAML")?;
-        }
-        sanitize_config(&content, 12345, &self.secret)?;
-        let cipher = protect(&content).await?;
+    pub fn validate_profile(&self, content: &str) -> Result<(), String> {
+        sanitize_config(content, 12345, &self.secret)?;
+        Ok(())
+    }
+    pub async fn prepare_profile(&self, content: &str) -> Result<(), String> {
+        self.validate_profile(content)?;
+        let cipher = protect(content).await?;
+        self.write_profile("proxy.config.prepared", &cipher).await
+    }
+    pub async fn write_profile(&self, name: &str, cipher: &str) -> Result<(), String> {
         let temporary = self.data.join("proxy.config.next");
         tokio::fs::write(&temporary, cipher)
             .await
-            .map_err(|e| e.to_string())?;
-        tokio::fs::rename(temporary, self.data.join("proxy.config.secure"))
+            .map_err(|_| "无法写入代理配置")?;
+        tokio::fs::rename(temporary, self.data.join(name))
             .await
-            .map_err(|e| e.to_string())?;
-        Ok(
-            json!({"saved":true,"credentials":"Windows DPAPI 当前用户加密","tun":false,"system_proxy":false}),
-        )
+            .map_err(|_| "无法保存代理配置")?;
+        Ok(())
     }
     pub async fn start_proxy(&mut self, _p: Value) -> Reply {
         if let Some(process) = self.proxy.as_mut() {
@@ -491,7 +450,7 @@ impl Engines {
             self.proxy = None;
         }
         let binary = self.binary("mihomo")?;
-        let mixed_listener = std::net::TcpListener::bind("127.0.0.1:17890")
+        let mixed_listener = std::net::TcpListener::bind(("127.0.0.1", crate::routes::MIXED))
             .map_err(|_| "代理端口 17890 已被占用，请先停止占用该端口的程序")?;
         drop(mixed_listener);
         let path = self.data.join("runtime");
@@ -504,10 +463,7 @@ impl Engines {
         self.proxy_port = free_port()?;
         let raw = unprotect(&cipher).await?;
         let config = sanitize_config(&raw, self.proxy_port, &self.secret)?;
-        let mut config: serde_yaml::Value =
-            serde_yaml::from_str(&config).map_err(|_| "配置无法解析")?;
-        apply_common_acceleration(&mut config)?;
-        let config = serde_yaml::to_string(&config).map_err(|_| "配置无法序列化")?;
+        // user:“尤其是代理、加速和下载的关系”+(普通代理保留订阅规则顺序，常用站点仅由本机加速器处理)
         tokio::fs::write(path.join("mihomo.yaml"), config)
             .await
             .map_err(|e| e.to_string())?;
@@ -520,13 +476,13 @@ impl Engines {
                 .spawn()
                 .map_err(|_| "无法启动 Mihomo")?,
         );
-        // 说明：(内核起不来时必须尽快给出原因；原来最多等 50 次、每次带 8 秒超时，会超过宿主 90 秒上限，整个插件被判死)。
+        // user:“改名儿是小事儿 主要是够不够 easy 和Stable”+(内核起不来时必须尽快给出原因；原来最多等 50 次、每次带 8 秒超时，会超过宿主 90 秒上限，整个插件被判死)。
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             if self.proxy_request("GET", "/version", None).await.is_ok() {
                 self.proxy_started = Some(chrono::Utc::now());
                 return Ok(
-                    json!({"running":true,"mixed_port":17890,"tun":false,"system_proxy":false}),
+                    json!({"running":true,"mixed_port":crate::routes::MIXED,"tun":false,"system_proxy":false}),
                 );
             }
             let exited = self
@@ -557,7 +513,7 @@ impl Engines {
         let mut proxies = self.proxy_request("GET", "/proxies", None).await?["proxies"].clone();
         let rules = self.proxy_request("GET", "/rules", None).await?;
         let configs = self.proxy_request("GET", "/configs", None).await?;
-        // 说明：(订阅用 proxy-providers 下发节点时，/proxies 顶层不列这些节点，界面因此永远显示未测速；把 provider 节点并进同一张表，延迟和切换才有数据)。
+        // user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(订阅用 proxy-providers 下发节点时，/proxies 顶层不列这些节点，界面因此永远显示未测速；把 provider 节点并进同一张表，延迟和切换才有数据)。
         if let Ok(providers) = self.proxy_request("GET", "/providers/proxies", None).await {
             if let Some(table) = proxies.as_object_mut() {
                 merge_provider_nodes(table, &providers);
@@ -595,7 +551,7 @@ impl Engines {
             .await;
         match direct {
             Ok(value) => Ok(value),
-            // 说明：(provider 节点在 /proxies 上测速会 404，这里回退到所属 provider 的健康检查，界面上单行测速才不会整列失败)。
+            // user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(provider 节点在 /proxies 上测速会 404，这里回退到所属 provider 的健康检查，界面上单行测速才不会整列失败)。
             Err(error) if error.contains("404") => {
                 match provider_delay_probe(
                     self.client.clone(),
@@ -613,7 +569,7 @@ impl Engines {
             Err(error) => Err(error),
         }
     }
-    // 说明：(一次点击测完分组内真实节点并切到最快可达线路，失败节点保留证据且不切换)。
+    // user:“继续进行网络工具插件的开发”+(一次点击测完分组内真实节点并切到最快可达线路，失败节点保留证据且不切换)。
     pub async fn proxy_optimize(&self, p: Value) -> Reply {
         let proxies = self.proxy_request("GET", "/proxies", None).await?["proxies"].clone();
         let group = match p["group"].as_str() {
@@ -690,7 +646,7 @@ impl Engines {
             .map_err(|error| error.message().to_string())
     }
 
-    // 说明：(明确拒绝和回执丢失分开处理，后者可能已在下载)。
+    // user:“修”+(明确拒绝和回执丢失分开处理，后者可能已在下载)。
     async fn aria_rpc_outcome(
         &self,
         method: &str,
@@ -726,12 +682,12 @@ impl Engines {
             }
         }
         self.aria_port = free_port()?;
-        // 说明：(设置页保存的值在启动内核时生效)。
+        // user:“并发数量、限速、重试策略可设置”+(设置页保存的值在启动内核时生效)。
         let (concurrency, max_tries, overall_limit) = self.download;
         let binary = self.binary("aria2c")?;
         self.aria = Some(
             command(binary)
-                // 说明：(下载线路由统一服务明确选择，不受启动进程的环境代理干扰)。
+                // user:“修”+(下载线路由统一服务明确选择，不受启动进程的环境代理干扰)。
                 .env_remove("http_proxy")
                 .env_remove("https_proxy")
                 .env_remove("all_proxy")
@@ -741,6 +697,7 @@ impl Engines {
                 .env_remove("ALL_PROXY")
                 .env_remove("NO_PROXY")
                 .args([
+                    "--no-conf=true",
                     "--enable-rpc=true",
                     "--rpc-listen-all=false",
                     "--rpc-allow-origin-all=false",
@@ -774,6 +731,13 @@ impl Engines {
         Err("aria2 启动失败".into())
     }
     pub async fn downloads(&mut self) -> Reply {
+        // A dead child cannot own the old RPC port. Keep persisted rows available for recovery.
+        if let Some(child) = self.aria.as_mut() {
+            if child.try_wait().map_err(|_| "无法检查下载内核")?.is_some() {
+                self.aria = None;
+                self.aria_port = 0;
+            }
+        }
         if self.aria.is_none() {
             return Ok(json!({"tasks":[],"running":false}));
         }
@@ -787,7 +751,8 @@ impl Engines {
             "connections",
             "errorCode"
         ]);
-        let mut rows = Vec::new();
+        let mut rows: Vec<Value> = Vec::new();
+        let mut positions = std::collections::HashMap::new();
         for (method, mut args) in [
             ("tellActive", vec![]),
             ("tellWaiting", vec![json!(0), json!(1000)]),
@@ -796,7 +761,16 @@ impl Engines {
             args.push(keys.clone());
             let value = self.aria_rpc(method, args).await?;
             if let Some(items) = value.as_array() {
-                rows.extend(items.clone());
+                // A task can finish between tellActive and tellStopped.
+                for task in items {
+                    let gid = task["gid"].as_str().ok_or("下载内核未返回任务 ID")?;
+                    if let Some(&index) = positions.get(gid) {
+                        rows[index] = task.clone();
+                    } else {
+                        positions.insert(gid.to_owned(), rows.len());
+                        rows.push(task.clone());
+                    }
+                }
             }
         }
         Ok(json!({"tasks":rows,"running":true}))
@@ -837,7 +811,7 @@ impl Engines {
     }
 }
 
-// 说明：(内置常用站点规则，启动代理时排在最前面，不需要用户自己写规则)。
+// user:“点一下‘一键加速’，然后就把 GitHub等常用的那些网站全部都加速了”+(内置常用站点仅用于加速器匹配)。
 const COMMON_ACCELERATION: &[&[&str]] = &[
     &[
         "github.com",
@@ -905,7 +879,7 @@ const COMMON_ACCELERATION: &[&[&str]] = &[
         "vercel.app",
     ],
 ];
-// 说明：(照 FastGithub/Watt Toolkit 的域名匹配方式：精确域名或子域名)。
+// user:“本机加速层 你学习一下呗…它该抄就抄”+(照 FastGithub/Watt Toolkit 的域名匹配方式：精确域名或子域名)。
 pub fn is_common_acceleration_host(host: &str) -> bool {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty() {
@@ -921,147 +895,6 @@ pub fn is_common_acceleration_host(host: &str) -> bool {
                     && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
         })
 }
-fn acceleration_target(config: &serde_yaml::Value) -> Option<String> {
-    let usable = |name: &str| {
-        !name.is_empty()
-            && !name.contains(',')
-            && !name.contains('\n')
-            && !matches!(name, "DIRECT" | "REJECT" | "REJECT-DROP")
-    };
-    if let Some(groups) = config
-        .get("proxy-groups")
-        .and_then(serde_yaml::Value::as_sequence)
-    {
-        for group in groups {
-            let Some(name) = group.get("name").and_then(serde_yaml::Value::as_str) else {
-                continue;
-            };
-            let kind = group
-                .get("type")
-                .and_then(serde_yaml::Value::as_str)
-                .unwrap_or("");
-            if matches!(
-                kind,
-                "select" | "url-test" | "fallback" | "load-balance" | "relay"
-            ) && usable(name)
-            {
-                return Some(name.to_string());
-            }
-        }
-        if let Some(name) = groups
-            .iter()
-            .filter_map(|group| group.get("name").and_then(serde_yaml::Value::as_str))
-            .find(|name| usable(name))
-        {
-            return Some(name.to_string());
-        }
-    }
-    config
-        .get("proxies")
-        .and_then(serde_yaml::Value::as_sequence)
-        .and_then(|proxies| proxies.first())
-        .and_then(|proxy| proxy.get("name"))
-        .and_then(serde_yaml::Value::as_str)
-        .filter(|name| usable(name))
-        .map(str::to_string)
-}
-fn apply_common_acceleration(config: &mut serde_yaml::Value) -> Result<(), String> {
-    let Some(target) = acceleration_target(config) else {
-        return Ok(());
-    };
-    let preset: Vec<String> = COMMON_ACCELERATION
-        .iter()
-        .flat_map(|domains| domains.iter())
-        .map(|domain| format!("DOMAIN-SUFFIX,{domain},{target}"))
-        .collect();
-    match config
-        .get_mut("rules")
-        .and_then(serde_yaml::Value::as_sequence_mut)
-    {
-        Some(rules) => {
-            let existing: std::collections::HashSet<String> = rules
-                .iter()
-                .filter_map(serde_yaml::Value::as_str)
-                .map(str::to_string)
-                .collect();
-            for rule in preset.into_iter().rev() {
-                if !existing.contains(&rule) {
-                    rules.insert(0, serde_yaml::Value::String(rule));
-                }
-            }
-        }
-        None => {
-            config["rules"] = serde_yaml::Value::Sequence(
-                preset.into_iter().map(serde_yaml::Value::String).collect(),
-            );
-        }
-    }
-    Ok(())
-}
-
-fn subscription_proxy(server: &str) -> Option<String> {
-    let parts: Vec<&str> = server
-        .split(';')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect();
-    let candidate = parts
-        .iter()
-        .find_map(|part| part.strip_prefix("https="))
-        .or_else(|| parts.iter().find_map(|part| part.strip_prefix("http=")))
-        .or_else(|| {
-            if parts.len() == 1 && !parts[0].contains('=') {
-                Some(parts[0])
-            } else {
-                None
-            }
-        })?
-        .trim();
-    if candidate.is_empty() || candidate == "127.0.0.1:17890" || candidate == "localhost:17890" {
-        return None;
-    }
-    Some(candidate.to_string())
-}
-async fn subscription_client() -> (reqwest::Client, bool) {
-    let proxied = match crate::system::inspect(json!({"kind":"proxy"})).await {
-        Ok(value) if value["enabled"].as_i64() == Some(1) => {
-            value["server"].as_str().and_then(subscription_proxy)
-        }
-        _ => None,
-    };
-    if let Some(candidate) = proxied {
-        let url = if candidate.contains("://") {
-            candidate
-        } else {
-            format!("http://{candidate}")
-        };
-        if let Ok(proxy) = reqwest::Proxy::all(&url) {
-            if let Ok(client) = reqwest::Client::builder()
-                .proxy(proxy)
-                .timeout(Duration::from_secs(55))
-                .build()
-            {
-                return (client, true);
-            }
-        }
-    }
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(75))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
-    (client, false)
-}
-fn subscription_error(error: &reqwest::Error) -> String {
-    if error.is_timeout() {
-        "订阅下载超时。可先在系统代理里连接一个可用节点，再回来重试".into()
-    } else if error.is_connect() {
-        "订阅连接失败，请检查地址或网络".into()
-    } else {
-        "订阅下载失败".into()
-    }
-}
-
 fn sanitize_config(raw: &str, port: u16, secret: &str) -> Result<String, String> {
     if raw.len() > 2 * 1024 * 1024 {
         return Err("配置文件超过 2 MB".into());
@@ -1114,7 +947,7 @@ fn sanitize_config(raw: &str, port: u16, secret: &str) -> Result<String, String>
     object.insert("secret".into(), json!(secret));
     object.insert("allow-lan".into(), json!(false));
     object.insert("bind-address".into(), json!("127.0.0.1"));
-    object.insert("mixed-port".into(), json!(17890));
+    object.insert("mixed-port".into(), json!(crate::routes::MIXED));
     object.insert("port".into(), json!(0));
     object.insert("socks-port".into(), json!(0));
     object.insert("redir-port".into(), json!(0));
@@ -1126,13 +959,46 @@ fn sanitize_config(raw: &str, port: u16, secret: &str) -> Result<String, String>
 }
 
 impl Controller {
-    // 说明：(加速启停时同步自动下载任务的端口，不能让重试请求继续访问已关闭的服务)。
+    // user:“尤其是代理、加速和下载的关系”+(关闭显式代理前按原 GID 暂停，不允许静默转成直连)
+    pub async fn pause_proxy_downloads(&mut self) -> Result<(), String> {
+        let snapshot = self.engines.downloads().await?;
+        let owned = format!("http://127.0.0.1:{}", crate::routes::MIXED);
+        for task in snapshot["tasks"].as_array().into_iter().flatten() {
+            if !matches!(task["status"].as_str(), Some("active" | "waiting")) {
+                continue;
+            }
+            let gid = &task["gid"];
+            let Some(row) = self.saved.downloads.iter().find(|row| row["gid"] == *gid) else {
+                continue;
+            };
+            let needs_pause = if row["route"] == "proxy" {
+                true
+            } else if row["route"] == "auto" {
+                // Use aria2's applied route, not today's settings or an old row.
+                // Never persist this response: it can contain proxy credentials.
+                let options = match self.engines.aria_rpc_outcome("getOption", vec![gid.clone()]).await {
+                    Ok(options) => options,
+                    // The download can finish after the snapshot.
+                    Err(AriaRpcError::Rejected) => continue,
+                    Err(error) => return Err(error.message().into()),
+                };
+                options["all-proxy"].as_str().is_some_and(|proxy| proxy.trim_end_matches('/') == owned)
+            } else {
+                false
+            };
+            if needs_pause {
+                self.engines.aria_rpc("forcePause", vec![gid.clone()]).await?;
+            }
+        }
+        Ok(())
+    }
+
+    // user:“修”+(加速启停时同步自动下载任务的端口，不能让重试请求继续访问已关闭的服务)。
     pub async fn reroute_auto_downloads(&mut self, port: Option<u16>) -> Result<(), String> {
         let tasks = self.engines.downloads().await?["tasks"]
             .as_array()
             .cloned()
             .unwrap_or_default();
-        let (_, proxy_url) = crate::transfer::route(&json!({}), port, false)?;
         for task in tasks {
             if !matches!(
                 task["status"].as_str(),
@@ -1140,12 +1006,15 @@ impl Controller {
             ) {
                 continue;
             }
-            if self
-                .saved
-                .downloads
-                .iter()
-                .any(|row| row["gid"] == task["gid"] && row["route"] == "auto")
-            {
+            if let Some(row) = self.saved.downloads.iter().find(|row| {
+                row["gid"] == task["gid"]
+                    && row["route"] == "auto"
+                    && !crate::routes::loopback(row["host"].as_str().unwrap_or(""))
+            }) {
+                let (_, proxy_url) = self.download_route(
+                    &json!({"route":"auto"}), row["host"].as_str().unwrap_or(""),
+                    row["scheme"].as_str().unwrap_or("https"), port,
+                )?;
                 self.engines
                     .aria_rpc(
                         "changeOption",
@@ -1158,13 +1027,11 @@ impl Controller {
     }
     pub async fn add_download(&mut self, p: Value) -> Reply {
         let p = crate::transfer::normalize(p)?;
-        let (route, proxy_url) = crate::transfer::route(
-            &p,
-            (self.accelerator.port > 0).then_some(self.accelerator.port),
-            self.engines.proxy.is_some(),
-        )?;
         let url = p["url"].as_str().ok_or("缺少下载地址")?;
         let parsed = http_url(url)?;
+        let (route, proxy_url) = self.download_route(
+            &p, parsed.host_str().unwrap_or(""), parsed.scheme(), Some(self.accelerator.port),
+        )?;
         let name = p["filename"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -1182,7 +1049,7 @@ impl Controller {
         if !(1..=16).contains(&connections) {
             return Err("下载连接数应为 1–16".into());
         }
-        // 说明：(设置里存了默认目录就用它，没存才回落到插件私有目录)。
+        // user:“知不知道怎么修改下载默认位置”+(设置里存了默认目录就用它，没存才回落到插件私有目录)。
         let configured = self.saved.settings["download"]["directory"]
             .as_str()
             .map(str::trim)
@@ -1199,11 +1066,50 @@ impl Controller {
         if self.saved.downloads.len() >= 1000 {
             return Err("下载记录已达 1000 条，请先归档历史记录".into());
         }
-        if self.saved.downloads.iter().any(|row| {
-            row["directory"].as_str() == dir.to_str()
-                && row["filename"] == name
+        if let Some(existing) = self.saved.downloads.iter().find(|row| {
+            row["filename"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
                 && !matches!(row["status"].as_str(), Some("complete" | "removed"))
+                && row["directory"]
+                    .as_str()
+                    .is_some_and(|d| same_target(d, &dir))
         }) {
+            // user:“尤其是代理、加速和下载的关系”+(浏览器重复移交只返回已有任务，不把凭据或地址回传给页面)
+            if p["source"] == "model" && existing["source"] == "model"
+                && !p["sha256"].as_str().unwrap_or("").is_empty()
+                && p["sha256"] == existing["sha256"]
+            {
+                return Ok(json!({"gid":existing["gid"],"filename":existing["filename"],
+                    "directory":existing["directory"],"route":route,"status":existing["status"],"reused":true}));
+            }
+            if p["source"] == "browser"
+                && existing["source"] == "browser"
+                && existing["route"] == route
+                && existing["sha256"].as_str().unwrap_or("") == p["sha256"].as_str().unwrap_or("")
+                && matches!(
+                    existing["status"].as_str(),
+                    Some("active" | "waiting" | "paused")
+                )
+            {
+                let raw = unprotect(
+                    existing["protected_request"]
+                        .as_str()
+                        .ok_or("下载记录缺少凭据")?,
+                )
+                .await?;
+                let request: Value = serde_json::from_str(&raw).map_err(|_| "下载记录损坏")?;
+                let headers = crate::transfer::header_lines(&p["headers"]);
+                let saved = request["options"]["header"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                if request["url"] == url && json!(headers) == json!(saved) {
+                    return Ok(
+                        json!({"gid":existing["gid"],"filename":existing["filename"],"directory":existing["directory"],"route":route,"status":existing["status"],"reused":true}),
+                    );
+                }
+            }
             return Err("同一目标文件已有任务，请恢复已有任务".into());
         }
         if dir.join(name).exists() {
@@ -1249,16 +1155,16 @@ impl Controller {
         if !hash.is_empty() {
             options["checksum"] = json!(format!("sha-256={hash}"));
         }
-        options["all-proxy"] = json!(proxy_url);
-        // 说明：(请求头只进加密请求记录，不回传、不写日志)。
+        // user:“接管时把 Cookie 和 User-Agent 传给 aria2”+(请求头只进加密请求记录，不回传、不写日志)。
         let header_lines = crate::transfer::header_lines(&p["headers"]);
         if !header_lines.is_empty() {
             options["header"] = json!(header_lines);
         }
         let source = p["source"].as_str().unwrap_or("page");
         let cipher = protect(&json!({"url":url,"options":options}).to_string()).await?;
-        let record = json!({"gid":gid.clone(),"filename":name,"directory":dir.clone(),"host":parsed.host_str(),"route":route,"source":source,"sha256":hash,"protected_request":cipher,"status":"waiting","created":chrono::Utc::now().to_rfc3339()});
-        // 说明：(先确认内核可用，再记录任务。明确拒绝时释放文件名，回执不明时保留任务供恢复)。
+        options["all-proxy"] = json!(proxy_url);
+        let record = json!({"gid":gid.clone(),"filename":name,"directory":dir.clone(),"host":parsed.host_str(),"scheme":parsed.scheme(),"route":route,"source":source,"sha256":hash,"protected_request":cipher,"bytes_per_second":p["bytes_per_second"].as_u64().unwrap_or(0),"status":"waiting","created":chrono::Utc::now().to_rfc3339()});
+        // user:“修”+(先确认内核可用，再记录任务。明确拒绝时释放文件名，回执不明时保留任务供恢复)。
         self.apply_download_settings();
         self.engines.start_aria().await?;
         self.saved.downloads.push(record);
@@ -1273,7 +1179,11 @@ impl Controller {
         let status = match outcome {
             Ok(result) if result.as_str() == Some(gid.as_str()) => "waiting",
             Err(AriaRpcError::Rejected) => {
-                let rejected = self.saved.downloads.pop().expect("just persisted this download");
+                let rejected = self
+                    .saved
+                    .downloads
+                    .pop()
+                    .expect("just persisted this download");
                 if self.persist().is_ok() {
                     return Err(AriaRpcError::Rejected.message().into());
                 }
@@ -1282,7 +1192,11 @@ impl Controller {
             }
             _ => "recoverable",
         };
-        let message = if status == "waiting" { "新增下载任务" } else { "下载任务等待确认" };
+        let message = if status == "waiting" {
+            "新增下载任务"
+        } else {
+            "下载任务等待确认"
+        };
         self.event("transfer", message);
         // The task is already durable. A failure to save the activity log must not trigger a second download.
         let _ = self.persist();
@@ -1292,19 +1206,21 @@ impl Controller {
         let saved = self.saved.downloads.clone();
         let mut recovered = 0;
         for row in saved {
+            if row["backend"] == "pinned_http" { continue; }
             if matches!(row["status"].as_str(), Some("complete" | "removed")) {
                 continue;
             }
             let gid = row["gid"].as_str().ok_or("下载记录缺少 ID")?;
             self.apply_download_settings();
             self.engines.start_aria().await?;
-            if self
+            match self
                 .engines
-                .aria_rpc("tellStatus", vec![json!(gid), json!(["gid"])])
+                .aria_rpc_outcome("tellStatus", vec![json!(gid), json!(["gid"])])
                 .await
-                .is_ok()
             {
-                continue;
+                Ok(_) => continue,
+                Err(AriaRpcError::Rejected) => {}
+                Err(error) => return Err(error.message().into()),
             }
             let raw = unprotect(
                 row["protected_request"]
@@ -1314,18 +1230,21 @@ impl Controller {
             .await?;
             let request: Value = serde_json::from_str(&raw).map_err(|_| "下载记录损坏")?;
             let mut options = request["options"].clone();
-            // 说明：(重启后根据当前服务重新选择线路，不复用已经失效的随机端口)。
-            let routing = if row.get("route").is_some() {
-                json!({"route":row["route"]})
-            } else {
-                json!({"proxy":options["all-proxy"] == "http://127.0.0.1:17890"})
-            };
-            let (_, proxy_url) = crate::transfer::route(
-                &routing,
-                (self.accelerator.port > 0).then_some(self.accelerator.port),
-                true,
-            )?;
-            options["all-proxy"] = json!(proxy_url);
+            if let Some(limit) = row["bytes_per_second"].as_u64() {
+                options["max-download-limit"] = json!(limit.to_string());
+            }
+            // user:“修”+(重启后根据当前服务重新选择线路，不复用已经失效的随机端口)。
+            let mode = crate::routes::legacy(&row, &options)?;
+            if row.get("route").is_none() || row.get("scheme").is_none() {
+                let parsed = http_url(request["url"].as_str().ok_or("下载记录缺少地址")?)?;
+                if let Some(record) = self.saved.downloads.iter_mut().find(|x| x["gid"] == gid) {
+                    record["route"] = json!(mode);
+                    record["scheme"] = json!(parsed.scheme());
+                }
+                self.persist()?;
+            }
+            // Recovered tasks are paused. Resume resolves the current route before any request.
+            options["all-proxy"] = json!("");
             options["pause"] = json!("true");
             self.engines
                 .aria_rpc("addUri", vec![json!([request["url"]]), options])
@@ -1362,7 +1281,7 @@ impl Controller {
         if changed {
             self.persist()?;
         }
-        // 说明：(状态接口与列表接口返回同一份包含文件信息的任务快照)。
+        // user:“修”+(状态接口与列表接口返回同一份包含文件信息的任务快照)。
         let mut tasks: Vec<Value> = active
             .into_iter()
             .map(|task| {
@@ -1383,7 +1302,13 @@ impl Controller {
         for row in &self.saved.downloads {
             if !tasks.iter().any(|t| t["gid"] == row["gid"]) {
                 let mut visible = row.clone();
-                visible.as_object_mut().unwrap().remove("protected_request");
+                let fields = visible.as_object_mut().unwrap();
+                fields.remove("protected_request");
+                fields.remove("recipe");
+                if row["backend"] == "pinned_http" {
+                    tasks.push(visible);
+                    continue;
+                }
                 if !matches!(
                     visible["status"].as_str(),
                     Some("complete" | "removed" | "error")
@@ -1393,11 +1318,13 @@ impl Controller {
                 tasks.push(visible);
             }
         }
-        // 说明：(错误码翻成人话，并标出这个来源能不能续传)。
+        // user:“失败任务显示具体原因及恢复操作”+(错误码翻成人话，并标出这个来源能不能续传)。
         for task in tasks.iter_mut() {
+            if task["backend"] == "pinned_http" { continue; }
             let code = task["errorCode"].as_str().unwrap_or("").to_string();
             if task["status"] == "error" {
                 task["errorText"] = json!(aria_error_text(&code));
+                task["canRetry"] = json!(code != "8" && task["source"].is_string());
             }
             if code == "8" {
                 task["canResume"] = json!(false);
@@ -1405,9 +1332,63 @@ impl Controller {
         }
         Ok(json!({"tasks":tasks,"running":result["running"]}))
     }
+    async fn retry_download(&mut self, gid: &str) -> Reply {
+        let row = self.saved.downloads.iter().find(|row| row["gid"] == gid).cloned()
+            .ok_or("任务不存在")?;
+        if row["status"] != "error" && !(row["source"] == "model" && row["status"] == "removed") {
+            return Err("只有失败的下载可以重试".into());
+        }
+        if row["errorCode"] == "8" {
+            return Err("此来源不支持断点续传，原有数据未清除".into());
+        }
+        self.apply_download_settings();
+        self.engines.start_aria().await?;
+        match self.engines.aria_rpc_outcome("tellStatus", vec![json!(gid), json!(["status"])]).await {
+            Ok(result) if matches!(result["status"].as_str(), Some("error" | "removed")) => {
+                self.engines.aria_rpc("removeDownloadResult", vec![json!(gid)]).await?;
+            }
+            Ok(_) => return Err("此任务已恢复或仍在运行".into()),
+            Err(AriaRpcError::Rejected) => {}
+            Err(error) => return Err(error.message().into()),
+        }
+        let raw = unprotect(row["protected_request"].as_str().ok_or("下载记录缺少凭据")?).await?;
+        let request: Value = serde_json::from_str(&raw).map_err(|_| "下载记录损坏")?;
+        let mut options = request["options"].clone();
+        if let Some(limit) = row["bytes_per_second"].as_u64() {
+            options["max-download-limit"] = json!(limit.to_string());
+        }
+        let routing = row.get("route").map(|mode| json!({"route":mode})).ok_or("请先恢复旧任务的线路")?;
+        let (_, proxy_url) = self.download_route(&routing, row["host"].as_str().unwrap_or(""),
+            row["scheme"].as_str().unwrap_or("https"), Some(self.accelerator.port))?;
+        options["all-proxy"] = json!(proxy_url);
+        // Keep both the stable GID and aria2's .aria2 piece map.
+        let result = self.engines.aria_rpc("addUri", vec![json!([request["url"]]), options]).await?;
+        if let Some(saved) = self.saved.downloads.iter_mut().find(|record| record["gid"] == gid) {
+            saved["status"] = json!("waiting");
+            saved.as_object_mut().unwrap().remove("errorCode");
+        }
+        self.persist()?;
+        let _ = self.download_snapshot().await;
+        Ok(json!({"result":result}))
+    }
     pub async fn transfer_action(&mut self, p: Value) -> Reply {
+        if let Some(index) = self.saved.downloads.iter().position(|row| {
+            row["gid"] == p["gid"] && row["backend"] == "pinned_http"
+        }) {
+            let action = p["action"].as_str().ok_or("缺少下载操作")?;
+            let before = self.saved.downloads[index].clone();
+            let task = crate::pinned_tasks::act(&mut self.saved.downloads[index],action)?;
+            if let Err(error) = self.persist() {
+                self.saved.downloads[index] = before;
+                return Err(crate::state::pinned_storage_error(error));
+            }
+            return Ok(json!({"result":task}));
+        }
+        if p["action"] == "retry" {
+            return self.retry_download(p["gid"].as_str().ok_or("缺少任务 ID")?).await;
+        }
         if p["action"] == "resume" {
-            // 说明：(继续任务时重新选择当前端口；明确选代理但代理未启动时给出一致错误)。
+            // user:“修”+(继续任务时重新选择当前端口；明确选代理但代理未启动时给出一致错误)。
             if let Some(row) = self
                 .saved
                 .downloads
@@ -1417,11 +1398,10 @@ impl Controller {
                 let routing = row
                     .get("route")
                     .map(|mode| json!({"route":mode}))
-                    .unwrap_or(json!({}));
-                let (_, proxy_url) = crate::transfer::route(
-                    &routing,
-                    (self.accelerator.port > 0).then_some(self.accelerator.port),
-                    self.engines.proxy.is_some(),
+                    .ok_or("请先恢复旧任务的线路")?;
+                let (_, proxy_url) = self.download_route(
+                    &routing, row["host"].as_str().unwrap_or(""),
+                    row["scheme"].as_str().unwrap_or("https"), Some(self.accelerator.port),
                 )?;
                 self.engines
                     .aria_rpc(
@@ -1432,6 +1412,12 @@ impl Controller {
             }
         }
         let result = self.engines.download_action(p.clone()).await?;
+        if p["action"] == "limit" {
+            if let Some(row) = self.saved.downloads.iter_mut().find(|r| r["gid"] == p["gid"]) {
+                row["bytes_per_second"] = p["bytes_per_second"].clone();
+                self.persist()?;
+            }
+        }
         if p["action"] == "cancel" {
             if let Some(row) = self
                 .saved
@@ -1483,7 +1469,7 @@ mod tests {
     use super::*;
     #[test]
     fn aria_error_codes_become_actionable_reasons() {
-        // 说明：(常见错误码必须给出可执行原因，未知码也要有兜底)。
+        // user:“失败任务显示具体原因”+(常见错误码必须给出可执行原因，未知码也要有兜底)。
         assert!(aria_error_text("3").contains("404"));
         assert!(aria_error_text("6").contains("中断"));
         assert!(aria_error_text("8").contains("续传"));
@@ -1494,10 +1480,13 @@ mod tests {
     }
     #[tokio::test]
     async fn failed_download_reports_a_readable_reason() {
-        // 说明：(任务列表里直接带 errorText，界面不必自己猜)。
+        // user:“失败任务显示具体原因及恢复操作”+(任务列表里直接带 errorText，界面不必自己猜)。
         let dir = std::env::temp_dir().join(format!("failed-download-{}", uuid::Uuid::new_v4()));
         let mut controller = crate::state::Controller::new(dir.clone()).unwrap();
-        controller.saved.downloads.push(json!({"gid":"bad", "filename":"x.zip", "status":"error", "errorCode":"3"}));
+        controller
+            .saved
+            .downloads
+            .push(json!({"gid":"bad", "filename":"x.zip", "status":"error", "errorCode":"3"}));
         let list = controller.call("transfer.list", json!({})).await.unwrap();
         let row = &list["tasks"][0];
         assert_eq!(row["status"], "error");
@@ -1506,7 +1495,7 @@ mod tests {
     }
     #[test]
     fn optimize_skips_builtin_targets_and_deduplicates() {
-        // 说明：(自动选线只测真实节点，不把直连/拒绝当成代理线路)。
+        // user:“继续进行网络工具插件的开发”+(自动选线只测真实节点，不把直连/拒绝当成代理线路)。
         let proxies = json!({
             "Auto":{"type":"Selector","now":"Tokyo","all":["DIRECT","REJECT","Tokyo","Auto2","Tokyo"]},
             "Tokyo":{"type":"Shadowsocks","history":[{"delay":26}]}
@@ -1533,7 +1522,7 @@ mod tests {
     }
     #[tokio::test]
     async fn status_reports_whether_a_proxy_configuration_is_saved() {
-        // 说明：“把操作傻瓜化”+(首页据此决定先显示添加订阅还是直接开启代理)。
+        // user:“添加不了订阅”“把操作傻瓜化”+(首页据此决定先显示添加订阅还是直接开启代理)。
         let data =
             std::env::temp_dir().join(format!("sunday-network-engines-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&data).unwrap();
@@ -1544,30 +1533,17 @@ mod tests {
         std::fs::remove_dir_all(data).unwrap();
     }
     #[test]
-    fn common_acceleration_rules_precede_subscription_rules() {
-        // 说明：(内置站点优先于订阅规则)。
-        let mut config: serde_yaml::Value = serde_yaml::from_str(
-            "proxy-groups:\n  - name: 节点选择\n    type: select\n    proxies: [a]\nrules:\n  - MATCH,DIRECT\n",
-        )
-        .unwrap();
-        apply_common_acceleration(&mut config).unwrap();
-        let rules = config["rules"].as_sequence().unwrap();
-        assert_eq!(rules[0].as_str(), Some("DOMAIN-SUFFIX,github.com,节点选择"));
-        assert_eq!(rules.last().unwrap().as_str(), Some("MATCH,DIRECT"));
-        assert!(rules
-            .iter()
-            .any(|rule| rule.as_str() == Some("DOMAIN-SUFFIX,huggingface.co,节点选择")));
-    }
-    #[test]
-    fn common_acceleration_leaves_configs_without_a_target_unchanged() {
-        let mut config: serde_yaml::Value =
-            serde_yaml::from_str("rules:\n  - MATCH,DIRECT\n").unwrap();
-        apply_common_acceleration(&mut config).unwrap();
-        assert_eq!(config["rules"].as_sequence().unwrap().len(), 1);
+    fn route_preserves_subscription_rules() {
+        for yaml in ["rules: [REJECT]", "proxy-groups: [{name: Fixture, type: select, proxies: [DIRECT]}]\nrules: ['DOMAIN-SUFFIX,github.com,REJECT','MATCH,DIRECT']"] {
+            let config = sanitize_config(yaml, 4000, "secret").unwrap();
+            let original: Value=serde_yaml::from_str(yaml).unwrap();
+            let result: Value=serde_yaml::from_str(&config).unwrap();
+            assert_eq!(original["rules"], result["rules"]);
+        }
     }
     #[test]
     fn proxy_api_paths_keep_the_group_and_node_segments() {
-        // 说明：(节点/分组名必须作为独立路径段传给 Mihomo)。
+        // user:“ValueError: Mihomo 返回 404”+(节点/分组名必须作为独立路径段传给 Mihomo)。
         let mut url = reqwest::Url::parse("http://localhost/proxies").unwrap();
         url.path_segments_mut().unwrap().push("GLOBAL");
         assert_eq!(url.path(), "/proxies/GLOBAL");
@@ -1579,20 +1555,6 @@ mod tests {
         assert_eq!(url.path(), "/proxies/US-CF-BOOT/delay");
     }
     #[test]
-    fn subscription_proxy_prefers_https_and_skips_the_plugin_port() {
-        // 说明：(订阅下载优先走系统代理，避开插件自己的端口)。
-        assert_eq!(
-            subscription_proxy("http=127.0.0.1:7890;https=127.0.0.1:7891"),
-            Some("127.0.0.1:7891".to_string())
-        );
-        assert_eq!(
-            subscription_proxy("127.0.0.1:7890"),
-            Some("127.0.0.1:7890".to_string())
-        );
-        assert_eq!(subscription_proxy("127.0.0.1:17890"), None);
-        assert_eq!(subscription_proxy(""), None);
-    }
-    #[test]
     fn imported_config_cannot_enable_tun_or_remote_api() {
         let value:Value=serde_yaml::from_str(&sanitize_config("mixed-port: 9000\nallow-lan: true\nexternal-controller: 0.0.0.0:1234\ntun:\n  enable: true\n",4000,"secret").unwrap()).unwrap();
         assert_eq!(value["tun"]["enable"], false);
@@ -1602,7 +1564,7 @@ mod tests {
     }
     #[test]
     fn provider_nodes_join_the_main_table_with_their_delays() {
-        // 说明：(provider 下发的节点必须能和内联节点一样出现在线路表里，并带着实测延迟)。
+        // user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(provider 下发的节点必须能和内联节点一样出现在线路表里，并带着实测延迟)。
         let mut table = json!({"US-CF-BOOT":{"type":"Trojan","history":[{"delay":180}]}})
             .as_object()
             .cloned()
@@ -1635,7 +1597,7 @@ mod tests {
     }
     #[test]
     fn provider_lookup_finds_the_owner_and_reads_the_latest_delay() {
-        // 说明：(provider 健康检查不返回延迟，必须先按节点名找到所属 provider，测完再回读它自己的历史)。
+        // user:“延迟正常显示”+(provider 健康检查不返回延迟，必须先按节点名找到所属 provider，测完再回读它自己的历史)。
         let providers = json!({"providers":{
             "Proxy":{"proxies":[{"name":"美国","type":"URLTest","history":[]}]},
             "cf-nodes":{"proxies":[
@@ -1643,12 +1605,29 @@ mod tests {
                 {"name":"CF-2","provider-name":"cf-nodes","history":[{"delay":0}]}
             ]}
         }});
-        assert_eq!(provider_of(&providers, "CF-1"), Some("cf-nodes".to_string()));
-        assert_eq!(provider_of(&providers, "CF-2"), Some("cf-nodes".to_string()));
+        assert_eq!(
+            provider_of(&providers, "CF-1"),
+            Some("cf-nodes".to_string())
+        );
+        assert_eq!(
+            provider_of(&providers, "CF-2"),
+            Some("cf-nodes".to_string())
+        );
         assert_eq!(provider_of(&providers, "美国"), None);
         assert_eq!(provider_of(&providers, "no-such-node"), None);
         assert_eq!(last_delay(&providers, "CF-1"), Some(562));
         assert_eq!(last_delay(&providers, "CF-2"), None);
         assert_eq!(last_delay(&json!({}), "CF-1"), None);
     }
+}
+
+// user:“尤其是代理、加速和下载的关系”+(Windows 路径别名不能创建第二个写入任务)
+fn same_target(saved: &str, requested: &std::path::Path) -> bool {
+    let key = |p: &std::path::Path| {
+        p.canonicalize()
+            .unwrap_or_else(|_| p.components().collect())
+            .to_string_lossy()
+            .to_lowercase()
+    };
+    key(std::path::Path::new(saved)) == key(requested)
 }

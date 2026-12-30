@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：“让后续开发及 Agent 能快速检索”+(按完整源码路径查找并复制项目相对路径)。
+// user:“源码定位”“让后续开发及 Agent 能快速检索”+(按完整源码路径查找并复制项目相对路径)。
 describe('gallery source location', () => {
   it('finds and copies component and bundled plugin paths', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

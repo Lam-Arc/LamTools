@@ -1,7 +1,8 @@
 /**
  * 消息流（Message Stream）样式的唯一数据源。
  *
- * 说明：
+ * user:“在「设置 → 界面」新增「消息流（Message Stream）」配置模块，把配置落成全局 CSS 变量 + 根元素 data 属性，
+ * 供会话内过程行与正文消费”
  * +(设置页只改这一份配置；会话里的正文与过程行通过 document.documentElement 上的
  *   --ms-* 变量与 data-ms-* 属性消费，两边不互相 import 组件)。
  */
@@ -77,10 +78,10 @@ export const DEFAULT_MESSAGE_STREAM: MessageStreamSettings = {
   bodyFont: 'system',
   bodyFontCustom: '',
   bodyFontSize: 14,
-  // 说明：(默认取会话正文现有观感 14px/1.5，装好设置项后
+  // user:“消息正文 行距 1.2~2.0”+(默认取会话正文现有观感 14px/1.5，装好设置项后
   // 不改设置时排版与之前完全一致。)
   bodyLineHeight: 1.5,
-  // 说明：(默认段距收紧，已保存的段距仍由用户设置决定)。
+  // user:“感觉markdown间距过大，不方便我阅读了”+(默认段距收紧，已保存的段距仍由用户设置决定)。
   bodyParaGap: 8,
   bodyContainer: 'none',
 
@@ -93,11 +94,11 @@ export const DEFAULT_MESSAGE_STREAM: MessageStreamSettings = {
   procBodyFont: 'inherit',
   procBodyFontCustom: '',
   procBodyFontSize: 12,
-  // 说明：(与过程行已写死的兜底 6/10/1.65 对齐，设置项一动观感才不跳)。
+  // user:“--ms-proc-body-line-height 默认 1.65（范围 1.2~1.8）”+(与过程行已写死的兜底 6/10/1.65 对齐，设置项一动观感才不跳)。
   procBodyLineHeight: 1.65,
   procLines1: 6,
   procLines2: 10,
-  // 说明：“思考过程 推荐默认
+  // user:“所有过程行展开后均需配备专属容器，严禁直接裸露纯文本”+“思考过程 推荐默认
   // 容器形态 卡片式”+(过程行展开内容的默认容器是卡片，不是裸文本。)
   procBodyContainer: 'card',
 
@@ -205,7 +206,7 @@ export function normalizeMessageStream(input: unknown): MessageStreamSettings {
     bodyFont: pickOption(source.bodyFont, ['system', 'sans', 'serif', 'mono', 'custom'] as const, d.bodyFont),
     bodyFontCustom: sanitizeFontName(source.bodyFontCustom),
     bodyFontSize: clampNumber(source.bodyFontSize, 12, 20, d.bodyFontSize, 1),
-    // 说明：(1.65 不在 0.1 的网格上，行距统一按 0.05 吸附：
+    // user:“--ms-proc-body-line-height 默认 1.65”+(1.65 不在 0.1 的网格上，行距统一按 0.05 吸附：
     // 滑条仍是 0.1 步长，导入/默认值也不会被改写成 1.6)。
     bodyLineHeight: clampNumber(source.bodyLineHeight, 1.2, 2, d.bodyLineHeight, 0.05),
     bodyParaGap: clampNumber(source.bodyParaGap, 0, 24, d.bodyParaGap, 2),
@@ -248,7 +249,7 @@ function accentColor(settings: MessageStreamSettings): string {
 }
 
 function resolveFill(settings: MessageStreamSettings, themeMode: 'light' | 'dark'): { color: string; gradient: string } {
-  // 说明：
+  // user:“浅色模式自动用高饱和通透的 Vibrant 渐变色阶，深色模式自动切低明度防刺眼的 Muted/Neon-Dark”
   // +(幻彩主题不吃填充预设：它的色阶只由 effectiveThemeMode 决定，不允许手动挑。)
   if (settings.colorTheme === 'chromatic') {
     const palette = CHROMATIC_PALETTES[themeMode]
@@ -275,7 +276,8 @@ function resolveShimmerColor(settings: MessageStreamSettings, themeMode: 'light'
 }
 
 /**
- * 说明：
+ * user:“边框粗细分容器：新增 --ms-proc-border-width-bordered（1/1.5/2/3 可选），
+ * 把现有的 --ms-proc-border-width 留给 pill/card 恒为 2px”
  * +(两条变量各管一边：bordered 与 card 同时存在时不会再互相拉扯。)
  */
 
@@ -325,7 +327,7 @@ export function messageStreamCssVars(
     // —— 容器共用 ——
     '--ms-proc-radius-sm': '8px',
     '--ms-proc-radius-lg': '12px',
-    // 说明：(bordered 走下面那条)。
+    // user:“把现有的 --ms-proc-border-width 留给 pill/card 恒为 2px”+(bordered 走下面那条)。
     '--ms-proc-border-width': `${MESSAGE_STREAM_SIGNATURE_BORDER_WIDTH}px`,
     '--ms-proc-border-width-bordered': `${borderedWidth}px`,
     '--ms-proc-border-style': settings.borderStyle,

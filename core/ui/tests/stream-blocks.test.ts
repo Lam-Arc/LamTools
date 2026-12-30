@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { lastNewlineFrom, markBlockEnter } from '../src/components/streamBlocks'
 
-// 说明：(块级落定：源文本出现换行 = 这一块写完；只给新出现的可见文字包一次动画)。
+// user:“做C”+(块级落定：源文本出现换行 = 这一块写完；只给新出现的可见文字包一次动画)。
 describe('块级落定：什么时候算写完', () => {
   it('没有换行就不算写完', () => {
     expect(lastNewlineFrom('只有一行还没换行', 0)).toBe(-1)
@@ -74,7 +74,7 @@ describe('块级落定：动画节点', () => {
     container.remove()
   })
 
-  // 说明：(长回复落定时只记录需要动画的新文字，同一批普通段落不逐节点检查祖先)。
+  // user:“优化完继续track，找到下一个最大卡顿点，然后修复”+(长回复落定时只记录需要动画的新文字，同一批普通段落不逐节点检查祖先)。
   it('avoids per-node selector checks on a long plain reply', () => {
     const previousBlocks = 2000
     const container = mount('<p>旧段</p>'.repeat(previousBlocks) + '<p>新段</p>')

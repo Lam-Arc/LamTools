@@ -1,4 +1,4 @@
-// 说明：(几何只在一个地方算：computeWorkspace 是矩形唯一来源，
+// user:“分屏是为了便于交互…第一性原则”+(几何只在一个地方算：computeWorkspace 是矩形唯一来源，
 // 组件不再测量 DOM。树只存 ratio，像素在这里算；空间不足按固定顺序降级，绝不靠“藏屏”凑合)。
 
 import { SPLIT_TAB_BAR_HEIGHT, WORKSPACE_HEADER_HEIGHT } from './constants'
@@ -15,7 +15,7 @@ import {
 export interface SizeLimits { main: { width: number; height: number }; aux: { width: number; height: number } }
 export interface ChromeSpec { tabbar: number; header: number }
 
-// 说明：(need/have 都是实数，界面可以直接说“需要 Npx / 当前 Mpx”)。
+// user:“insufficient 时给出实数字据而不是空白”+(need/have 都是实数，界面可以直接说“需要 Npx / 当前 Mpx”)。
 export type Issue =
   | { code: 'insufficient'; areaId: AreaId; need: { width: number; height: number }; have: { width: number; height: number } }
 
@@ -33,7 +33,7 @@ export interface WorkspaceGeometry {
   issues: Issue[]
 }
 
-// 说明：(主区 420/320、辅助 320/240；紧凑模式只降横向下限——窄窗口的问题只出在宽度)。
+// user:“最小宽高”+(主区 420/320、辅助 320/240；紧凑模式只降横向下限——窄窗口的问题只出在宽度)。
 export const DEFAULT_LIMITS: SizeLimits = { main: { width: 420, height: 320 }, aux: { width: 320, height: 240 } }
 export const DEFAULT_CHROME: ChromeSpec = { tabbar: SPLIT_TAB_BAR_HEIGHT, header: WORKSPACE_HEADER_HEIGHT }
 export const DEFAULT_GAP = 0
@@ -61,7 +61,7 @@ export function minimumSizeOf(tree: SplitNode, limits: SizeLimits = DEFAULT_LIMI
 
 
 /**
- * 说明：
+ * user:“任意随机树 × 任意视口 → 铺满、两两不重叠、每区 ≥ 下限 或 insufficient”+
  * (ratio 只在“两侧都放得下最小值”时被夹到合法区间；放不下就按比例尽力，同时记 insufficient，
 //  但绝不产生重叠或负尺寸——这是几何层唯一不可让步的东西)。
  */
@@ -73,7 +73,7 @@ export function computeWorkspace(
   const gap = Math.max(0, Math.round(opts.gap ?? DEFAULT_GAP))
   const chrome = opts.chrome ?? DEFAULT_CHROME
   const base = opts.limits ?? DEFAULT_LIMITS
-  // 说明：
+  // user:“降级顺序：标签条 full→compact；换成 prefs.compact 的 limits；仍不足才 insufficient”+
   // (prefs.compact 是用户的显式选择：它决定这一份 limits 用哪套；标签条密度只影响内容区高度)。
   const limits = model.prefs.compact ? compactLimits(base) : base
   const x = Math.round(viewport.x)
@@ -144,7 +144,7 @@ export function computeWorkspace(
     }
   }
 
-  // 说明：(只收进可视区，不改用户摆过的尺寸语义)。
+  // user:“浮层矩形夹进视口（允许贴边），宽高不小于 1”+(只收进可视区，不改用户摆过的尺寸语义)。
   const floats: Record<SurfaceId, Rect> = {}
   for (const box of model.floats) {
     const w = Math.max(1, Math.min(Math.round(box.rect.width || DEFAULT_FLOAT_RECT.width), Math.max(1, width)))
@@ -172,7 +172,7 @@ export interface YieldInsets {
 /**
  * 自由让位（Free Yield）：根据开启让位的浮层与主区交集，计算主区应主动让出的安全边距。
  *
- * 说明：
+ * user:“依旧不可见，你来完成新布局系统的开发工作：# Sunday UI 与统一工作区布局系统”+
  * (当某个浮层开启自由让位且主区避让后仍保留 >= minUsable 空间时，按遮挡面积最小的一侧避让；
  *  若任何方向避让都会把主区压到不可读，则自动回退为 0 边距的普通浮层覆盖)。
  */

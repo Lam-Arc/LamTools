@@ -1,7 +1,7 @@
 """Threads responsibilities."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import json
 from typing import Any
@@ -36,7 +36,7 @@ async def handle_thread_write_receipts_operation(
     if not await _thread_is_reachable(session_store, thread_id):
         return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message="thread not found"))
 
-    # 说明：(断线后按原编号和会话查询已提交的接收事件，不会再次执行写请求)。
+    # user:“全修”+(断线后按原编号和会话查询已提交的接收事件，不会再次执行写请求)。
     events = []
     methods = {"turn/accepted", "turn/started", "turn/steered", "queue/itemAccepted"}
     async with context.session_factory() as db:
@@ -105,7 +105,7 @@ async def handle_thread_resume_operation(
     include_snapshot = params.get("include_snapshot") is not False
     full_journal = params.get("full_journal") is True
     page_limit = max(1, min(_int_param(params.get("limit"), default=500), 500))
-    # 说明：
+    # user:“手机端进度到 3 了，中间没有收到 4，电脑更新 5，这时候需要把 45 都传过来”+
     # (远程补漏只读事件日志，按连续序号和字节分页；不为了读取游标加载整份会话。)
     if not include_snapshot and "replay_page_bytes" in params:
         byte_budget = max(64 * 1024, min(_int_param(params["replay_page_bytes"], default=256 * 1024), 256 * 1024))
@@ -113,6 +113,7 @@ async def handle_thread_resume_operation(
         async with context.session_factory() as db:
             candidates = await context.persistence.list_after(
                 db, thread_id=thread_id, after_seq=after_seq, limit=page_limit + 1,
+                replay_page_bytes=byte_budget,
             )
         events = []
         used = 0
@@ -361,7 +362,7 @@ async def handle_thread_history_operation(
         thread_id=thread_id,
         params=params,
         before_item_id=before_item_id or None,
-        # 说明：(只传 before_item_id 未传 before_seq 时应交由 Rust 解析锚点 seq，不能把默认 0 当作 seq<0 过滤)
+        # user:“规划并实现”+(只传 before_item_id 未传 before_seq 时应交由 Rust 解析锚点 seq，不能把默认 0 当作 seq<0 过滤)
         before_seq=before_seq if before_seq > 0 else None,
     )
     if rust_wire is not None:
@@ -422,7 +423,8 @@ async def handle_thread_page_around_operation(
 ) -> CoreLiveOperationOutcome:
     """Return the one history window that contains ``item_id``.
 
-    说明：The client used to walk ``thread.history`` page by page until the searched
+    user:“高效搜索跳转：根据消息索引直接定位目标窗口，避免循环扩大历史窗口”
+    The client used to walk ``thread.history`` page by page until the searched
     message landed in the DOM, which is one round trip per page and loads every
     page in between. The store can resolve the message's thread-global seq, so
     the page that ends at it is a single bounded read.
@@ -610,6 +612,13 @@ async def handle_thread_start_operation(
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id is required")
         )
+    from ..session_architecture import is_protagonist_session, validate_live_role
+    if is_protagonist_session(thread_id):
+        return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message="Sunday protagonist is already provisioned"))
+    try:
+        await validate_live_role(context, thread_id, params)
+    except ValueError as exc:
+        return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc)))
     try:
         expected_revision = _expected_revision(params)
     except ValueError as exc:
@@ -641,7 +650,7 @@ async def handle_thread_start_operation(
         event = envelopes[0] if envelopes else None
     else:
         async def write(db: AsyncSession):
-            # 说明：(插件创建新会话必须在事务内排除已有实体，不能覆盖 revision=0 的项目空白会话)。
+            # user:“宿主能力补齐和接口完善与文档更新”+(插件创建新会话必须在事务内排除已有实体，不能覆盖 revision=0 的项目空白会话)。
             if params.get("require_new") is True:
                 row = await db.get(context.persistence.snapshot_store.snapshot_model, thread_id)
                 if row is not None:
@@ -670,7 +679,7 @@ async def handle_thread_start_operation(
             data={"code": "SESSION_ALREADY_EXISTS"},
         ))
     await context.hub.publish(event)
-    # 说明：
+    # user:“如果在电脑的库里面，那我没看见，很有可能的原因就是电脑这边没有前端更新”+
     # (thread/started 只发给订阅了这条会话的连接；别的客户端开着另一个会话，就收不到
     #  任何通知，会话列表要手动刷新才出现。这里补一条全局通知，所有连接都会刷新列表)。
     await context.hub.broadcast({

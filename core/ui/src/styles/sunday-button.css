@@ -1,5 +1,5 @@
-/* 说明：(主应用和独立插件共用按钮配方)。 */
-/* 说明：
+/* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(主应用和独立插件共用按钮配方)。 */
+/* user:“把功能相近或者实际相似的样式和组件，统一成一套，并且可复用”+
    (按钮收成一个基件：.btn 管几何与过渡，角色由 .btn--secondary/primary/quiet/ghost/danger 决定；
     原来 .btn--secondary 与 .btn--ghost 两套各写一遍的配方并入这里)。 */
 .btn {
@@ -33,16 +33,17 @@
   min-height: 32px;
   padding: 8px 11px;
   border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 13px;
 }
 
-/* 说明：(主按钮遵循控制区反色配对，次要按钮使用当前区域的中性色并保留可辨识层级) */
+/* user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(主按钮遵循控制区反色配对，次要按钮使用当前区域的中性色并保留可辨识层级) */
 .btn--primary {
   background: var(--settings-control-solid, var(--theme-control-solid, #fbf7f0));
   color: var(--settings-control-text, var(--theme-control-text, #2e3138));
 }
 
-/* 说明：(可选材质变体保留控件区的渐变、图片和玻璃效果)。 */
+/* user:“通过参数、变体和组合保留必要差异”+(可选材质变体保留控件区的渐变、图片和玻璃效果)。 */
 .btn--primary.btn--material {
   background: var(--settings-control-background, var(--theme-control-background, var(--theme-control-solid, #fbf7f0)));
   background-image: var(--theme-control-image, none);
@@ -66,7 +67,7 @@
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #f2efeb)) var(--alpha-press), transparent);
 }
 
-/* 说明：(轻量操作共用一套颜色和状态，旧 ghost 名继续兼容已有的紧凑布局)。 */
+/* user:“UI 请按语义整理并展示”+(轻量操作共用一套颜色和状态，旧 ghost 名继续兼容已有的紧凑布局)。 */
 :is(.btn--quiet, .btn--ghost) {
   background: transparent;
   color: var(--settings-main-text, var(--theme-main-text, #f2efeb));
@@ -84,11 +85,12 @@
   min-height: 32px;
   padding: 0 7px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
 }
 
 .btn--danger {
-  /* 说明：(危险文字保留红色语义，同时随浅暗背景保证可读) */
+  /* user:“确保视觉、功能和交互不退化”+(危险文字保留红色语义，同时随浅暗背景保证可读) */
   color: color-mix(in srgb, var(--red) 55%, var(--settings-main-text, var(--theme-main-text, #f2efeb)));
 }
 
@@ -96,15 +98,16 @@
   color: color-mix(in srgb, var(--red) 55%, var(--settings-main-text, var(--theme-main-text, #f2efeb)));
   background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #f2efeb)) var(--alpha-hover), transparent);
 }
-/* 说明：(紧凑按钮保持原有 30px 操作密度)。 */
+/* user:“通过参数、变体和组合保留必要差异”+(紧凑按钮保持原有 30px 操作密度)。 */
 .btn.btn--sm {
   min-height: 30px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 12px;
 }
 
-/* 说明：(减少动态效果时，共享按钮不播放状态过渡或按压位移) */
+/* user:“确保视觉、功能和交互不退化”+(减少动态效果时，共享按钮不播放状态过渡或按压位移) */
 @media (prefers-reduced-motion: reduce) {
   .btn { transition: none; }
   .btn:not(:disabled):active { transform: none; }

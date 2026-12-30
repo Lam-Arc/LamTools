@@ -1,5 +1,6 @@
 import { effectScope, nextTick } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { applyOverlayAction, createOverlayDraftHandoff } from '../src/core-app/overlayAction'
 import {
   CORE_COMPOSER_DRAFT_PREFIX,
   clearComposerDraft,
@@ -177,5 +178,44 @@ describe('workbench composer draft isolation', () => {
     expect(window.localStorage.getItem(composerDraftStorageKey('thread-y'))).toBeNull()
     scope.stop()
     noStoreScope.stop()
+  })
+})
+
+describe('mobile Ping cold-start handoff', () => {
+  it('preserves a prompt arriving before the initial session is selected', async () => {
+    window.localStorage.clear()
+    const scope = effectScope()
+    const runtime = scope.run(() => createWorkbench({ transport: new FakeTransport() }))!
+    writeComposerDraft(window.localStorage, 'thread-a', 'existing')
+    const ready = vi.fn()
+    let workspace = 'local'
+    const fillComposer = scope.run(() => createOverlayDraftHandoff({
+      sessionId: runtime.activeSessionId,
+      composerText: runtime.composerText,
+      workspace: () => workspace,
+      onDeferredReady: ready,
+    }))!
+    const host = { fillComposer, openChat: vi.fn(), openSessions: vi.fn() }
+    applyOverlayAction({ action: 'question', text: 'prompt' }, host)
+    expect(runtime.composerText.value).toBe('')
+    // A different device must not receive a queued prompt.
+    workspace = 'remote'
+    runtime.activeSessionId.value = 'thread-remote'
+    await flush()
+    expect(runtime.composerText.value).toBe('')
+    expect(ready).not.toHaveBeenCalled()
+    workspace = 'local'
+    runtime.activeSessionId.value = 'thread-a'
+    await flush()
+    expect(runtime.composerText.value).toBe('existing prompt')
+    expect(ready).toHaveBeenCalledTimes(1)
+    runtime.activeSessionId.value = 'thread-b'
+    await flush()
+    expect(runtime.composerText.value).toBe('')
+    runtime.activeSessionId.value = 'thread-a'
+    await flush()
+    expect(runtime.composerText.value).toBe('existing prompt')
+    expect(ready).toHaveBeenCalledTimes(1)
+    scope.stop()
   })
 })

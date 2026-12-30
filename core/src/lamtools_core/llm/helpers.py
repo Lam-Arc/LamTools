@@ -627,7 +627,7 @@ def merge_tool_call_deltas(
 def split_folded_tool_arguments(args_str: Any) -> list[dict[str, Any]]:
     """Return the distinct JSON objects a folded arguments string carries.
 
-    说明：
+    user:"还有这条配置路径，最好不要直调，而是走 Sunday 本身用户能接触到的配置模式"+
     有的供应商/中转会把同一响应里的多个并行 function call 折进同一个 tool_call
     index：首片给出 id 与函数名，之后每个调用只再发一段**完整** JSON 参数，既不带
     id 也不带 name。拼接结果形如 ``{"path":"a.txt"}{"path":"b.txt"}``，严格
@@ -680,7 +680,7 @@ def _folded_call_id(base_id: str, position: int) -> str:
 def folded_tool_call_repair_enabled(config: Any) -> bool:
     """Whether folded parallel tool calls may be split back into one call each.
 
-    说明：
+    user:“还有这条配置路径，最好不要直调，而是走 Sunday 本身用户能接触到的配置模式”+
     是否复原被供应商折叠的并行工具调用，按供应商/模型配置决定：provider 与 model 的
     extra 都能写 ``folded_tool_call_repair: false`` 关掉（模型配置优先），默认开启。
     默认开启是安全的：只有参数串真正是「多个完整 JSON 对象拼接」时才触发，正常模型

@@ -1,4 +1,4 @@
-// 说明：(浏览器组件只负责上报，标签栏从共享 store 取图)。
+// user:“favicon 进标签栏”+(浏览器组件只负责上报，标签栏从共享 store 取图)。
 import { forgetBrowserTabIcon, setBrowserTabIcon } from '@/split/browserIcons'
 import { errorCode } from '@/split/browserErrorText'
 import { invoke } from '@tauri-apps/api/core'
@@ -11,9 +11,9 @@ export async function splitNative<T>(command: string, args: Record<string, unkno
   return invoke<T>(command, args)
 }
 
-// 说明：(分屏标签 id 来自前端布局模型，浏览器标签 id 来自 Rust，映射只存在内存里；
+// user:“label 由 Rust 分配，前端不能自定义”+(分屏标签 id 来自前端布局模型，浏览器标签 id 来自 Rust，映射只存在内存里；
 // 重启后旧 id 全部作废，标签按 URL 重新创建，所以这份映射不写进 localStorage)。
-// 说明：(把映射挂在 globalThis 上，避免 Vite 热更新重载 native.ts 时清空已创建的原生标签映射而报「网页还没打开」)
+// user:“什么 bug？”+(把映射挂在 globalThis 上，避免 Vite 热更新重载 native.ts 时清空已创建的原生标签映射而报「网页还没打开」)
 const browserTabs: Map<string, string> =
   ((globalThis as Record<string, unknown>).__sundayBrowserTabs as Map<string, string> | undefined)
   ?? ((globalThis as Record<string, unknown>).__sundayBrowserTabs = new Map<string, string>())
@@ -35,7 +35,7 @@ export function splitTabForNative(tab: string): string | undefined {
 }
 
 /**
- * 说明：(Agent 从 Core 里开的标签没有前端映射：
+ * user:“第一次搜索建 agent-browser 分屏”+(Agent 从 Core 里开的标签没有前端映射：
  * 收养时必须由前端补上「分屏标签 id <-> 原生标签 id」，否则矩形同步、点击输入、
  * 状态事件全都对不上号)。
  */
@@ -45,7 +45,7 @@ export function bindBrowserTab(splitId: string, nativeTab: string): void {
 }
 
 /**
- * 说明：
+ * user:“内置浏览器出现：这个浏览器标签已经关闭 导致无法点击操作网页”+
  * (这份映射是「分屏标签 → 原生标签」的唯一样本；原生侧说标签没了（tab_not_found）时，
  *  映射已经死了，必须丢掉。否则下一次 create 还会以为网页已经建好、只去同步一个不存在的矩形，
  *  于是一直失败、错误条一直挂着。这里只丢映射，不调 browser_close —— 标签本来就不在了)。
@@ -71,7 +71,7 @@ export interface BrowserNativeEvent {
   /** 这个标签现在归谁：`agent` / `human`（用户动过就归人，写操作会被拒）。 */
   owner?: 'agent' | 'human'
   /** 网页申请新窗口（`target=_blank`）：要在同一个分屏里开新标签。 */
-  openTab?: { url: string; opener?: string }
+  openTab?: { url: string; opener?: string; nativeTab?: string; profile?: string }
   find?: { matches: number; index: number; action?: string }
   fullscreen?: boolean
   error?: { code: string; message: string; retriable: boolean; host?: string }
@@ -86,14 +86,14 @@ export interface BrowserNativeEvent {
 }
 
 /**
- * 说明：(坐标空间约定：**这里是 CSS px → 物理像素的唯一换算入口**。
+ * user:“网页跑到分屏外面”+(坐标空间约定：**这里是 CSS px → 物理像素的唯一换算入口**。
  * 前端算矩形一律用 CSS px（`getBoundingClientRect()` 的原生单位），到这个命令边界上乘一次
  * `devicePixelRatio`；Rust 侧只认物理像素、用 `PhysicalPosition/PhysicalSize`，不再乘窗口
  * scale_factor。两套比例分开算过一次就够——以前前端传 CSS px 当逻辑像素，页面一旦有缩放
  * （实测 dpr=1.85、窗口 scale=1.25），落点就会偏 dpr/scale≈1.48 倍，表现为“跑到分屏外面”)。
  */
 /**
- * 说明：(V2-B 契约层：
+ * user:“把「网页矩形」从组件量 DOM 改成布局算一次、直接下发”+(V2-B 契约层：
  * 入参是**布局算出的 contentRect（CSS px）**，本函数只做 CSS px × devicePixelRatio →
  * 物理像素、整数化、最小 1px。不再接受任何 DOM 测量值——组件里的
  * `getBoundingClientRect()` 取值路径在 V2-C 统一移除。)
@@ -116,14 +116,14 @@ export interface WebviewBoundsArgs {
 }
 
 /**
- * 说明：(物理像素 = round(CSS px × dpr)；宽高至少 1px，
+ * user:“矩形契约（唯一来源）”+(物理像素 = round(CSS px × dpr)；宽高至少 1px，
  * 因为 WebView2 拒绝 0 尺寸。**任何地方都不许再乘第二次 dpr**。)
  */
 export function webviewBoundsArgs(input: WebviewRectInput, dpr: number): WebviewBoundsArgs {
   const factor = Number.isFinite(dpr) && dpr > 0 ? dpr : 1
   const px = (value: number) => Math.round(value * factor)
   const rect = input.contentRect
-  // 说明：(先转换左右、上下边界，避免高 DPI 下起点和宽高各自取整造成尺寸偏差)。
+  // user:“传递容器尺寸”+(先转换左右、上下边界，避免高 DPI 下起点和宽高各自取整造成尺寸偏差)。
   const x = px(rect.x)
   const y = px(rect.y)
   return {
@@ -141,7 +141,7 @@ export function webviewBoundsArgs(input: WebviewRectInput, dpr: number): Webview
  * 新代码一律用 {@link webviewBoundsArgs}（布局算好的 contentRect 直接传）。
  */
 function boundsArgs(options: Record<string, unknown>) {
-  // 说明：(带 physical 标记时不再乘 dpr，
+  // user:“V2-C1b：组件直接下发物理像素”+(带 physical 标记时不再乘 dpr，
   // 否则会和 webviewBoundsArgs 里的乘法叠成 dpr²。)
   if (options.physical === true) {
     return {
@@ -153,7 +153,7 @@ function boundsArgs(options: Record<string, unknown>) {
       trace: options.trace === undefined || options.trace === null ? null : String(options.trace),
       isFloat: options.isFloat === undefined ? null : Boolean(options.isFloat),
       stackIndex: options.stackIndex == null ? null : Number(options.stackIndex),
-      // 说明：(同组互斥的组名：'area:<分屏>' / 'surface:<浮窗>'，Rust 拿它收起同组的其它网页)。
+      // user:“两个网页重叠”+(同组互斥的组名：'area:<分屏>' / 'surface:<浮窗>'，Rust 拿它收起同组的其它网页)。
       group: options.group === undefined || options.group === null ? null : String(options.group),
     }
   }
@@ -182,17 +182,17 @@ function boundsArgs(options: Record<string, unknown>) {
 
 type ReopenReply = { url: string; title: string }
 
-// 说明：(旧调用形状保持不变，内部换成 browser_* 新命令集；旧的单命令浏览器入口已删除)。
+// user:“导航 + 标签骨架”+(旧调用形状保持不变，内部换成 browser_* 新命令集；旧的单命令浏览器入口已删除)。
 async function dispatchBrowserNative(id: string, action: string, options: Record<string, unknown> = {}): Promise<unknown> {
   switch (action) {
     case 'create': {
       // 已经有原生 webview 时，重复 create 等价于同步一次矩形。
-      // 说明：(映射可能指向一个已经不存在的网页（进程重启、
+      // user:“进来页之后要能切、能返回”+(映射可能指向一个已经不存在的网页（进程重启、
       // 宿主回收、或这个标签号本来就没被宿主创建过）：那时只补矩形会让页面永远空白。
       // 所以先问一次状态，确实还活着才走“只同步矩形”，否则丢掉映射重新创建)。
       if (browserTabs.has(id)) {
         const alive = await splitNative<Record<string, unknown>>('browser_state', { tab: browserTab(id) })
-          .then(state => !(state && state.missing))
+          .then(state => state?.missing ? null : state)
           .catch(() => false)
         // 复用时不在这里补矩形：这一次的 options 是创建参数，没有坐标系，
         // 下发出去只会把网页缩成 1×1；矩形由调用方（或组件自己的 sync）随后给。
@@ -205,7 +205,7 @@ async function dispatchBrowserNative(id: string, action: string, options: Record
     }
     case 'bounds':
       return splitNative<void>('browser_bounds', { tab: browserTab(id), ...boundsArgs(options) })
-    // 说明：(透明主界面上的网页区域把鼠标/滚轮事件转发给 CompositionController)
+    // user:“迁移”+(透明主界面上的网页区域把鼠标/滚轮事件转发给 CompositionController)
     case 'input':
       return splitNative<void>('browser_input', {
         tab: browserTab(id),
@@ -215,17 +215,21 @@ async function dispatchBrowserNative(id: string, action: string, options: Record
         x: Math.round(Number(options.x ?? 0)),
         y: Math.round(Number(options.y ?? 0)),
       })
-    // 说明：(让位前调用 Rust browser_screenshot 截一帧视口图做模糊底图)
+    // user:“遮挡的问题用冻结加模糊”+(让位前调用 Rust browser_screenshot 截一帧视口图做模糊底图)
     case 'screenshot':
       return splitNative<{ png?: string }>('browser_screenshot', { tab: browserTab(id), target: String(options.target ?? 'viewport') })
     case 'control':
-      // 说明：(用户动过页面后归人：这条就是「交回给 Agent」的宿主动作)。
+      // user:“我怎么把页面交给agent？”+(用户动过页面后归人：这条就是「交回给 Agent」的宿主动作)。
       return splitNative<{ tab: string; owner: string }>('browser_control', {
         tab: browserTab(id),
         action: String(options.action ?? 'status'),
       })
     case 'activate':
       return splitNative<void>('browser_activate', { tab: browserTab(id) })
+    case 'address-kind':
+      return splitNative<'document' | 'action'>('browser_address_kind', { url: String(options.url ?? '') })
+    case 'address-action':
+      return splitNative<void>('browser_address_action', { tab: browserTab(id), url: String(options.url ?? '') })
     case 'navigate':
       return splitNative<void>('browser_nav', {
         tab: browserTab(id),
@@ -256,10 +260,10 @@ async function dispatchBrowserNative(id: string, action: string, options: Record
     case 'fullscreen':
       return splitNative<void>('browser_fullscreen', { tab: browserTab(id), on: Boolean(options.on) })
     case 'profiles':
-      // 说明：(不可用时置灰，不静默建成共享会话)。
+      // user:“新标签旁的下拉：普通 / 临时”+(不可用时置灰，不静默建成共享会话)。
       return splitNative<{ profiles: Array<{ name: string; label: string; available: boolean; persistent: boolean; note: string }>; temporarySessionAvailable: boolean }>('browser_profiles', {})
     case 'permission':
-      // 说明：(授权表只由 Rust 写)。
+      // user:“前端最小授权确认后回命令放行（仅本次/该站点）”+(授权表只由 Rust 写)。
       return splitNative<void>('browser_permission', {
         tab: browserTab(id),
         requestId: String(options.requestId ?? ''),
@@ -281,7 +285,7 @@ async function dispatchBrowserNative(id: string, action: string, options: Record
     case 'downloads':
       return splitNative<Array<{ id: string; tab: string; url: string; filename: string; path?: string | null; state: 'started' | 'finished' | 'failed'; needsApproval: boolean; startedAt: string; finishedAt?: string | null }>>('browser_downloads', { tab: options.tab === undefined ? null : String(options.tab) })
     case 'download':
-      // 说明：(approve 只在用户二次确认后才为 true)。
+      // user:“危险后缀要审批才能打开”+(approve 只在用户二次确认后才为 true)。
       return splitNative<void>('browser_download', {
         id: String(options.id ?? ''),
         action: String(options.action ?? 'reveal'),
@@ -304,7 +308,7 @@ async function dispatchBrowserNative(id: string, action: string, options: Record
 }
 
 /**
- * 说明：
+ * user:“内置浏览器出现：这个浏览器标签已经关闭 导致无法点击操作网页”+
  * (失败要留下可检索的一条日志：错误条只给人话，排查时需要知道是哪个动作、哪个标签、什么码；
  *  tab_not_found 同时说明映射已经失效，立刻丢掉，下一次 create 才会真的重开网页)。
  */
@@ -326,17 +330,17 @@ export async function subscribeBrowserEvents(callback: (event: BrowserNativeEven
     'lamtools://browser-state',
     ({ payload }) => {
       const id = reverseTab(payload.tab)
-      // 说明：(空值写回 store 会把旧图标清掉，避免显示上一个站点)。
+      // user:“无 favicon 时用首字母占位”+(空值写回 store 会把旧图标清掉，避免显示上一个站点)。
       if (id) setBrowserTabIcon(id, payload.favicon ?? null)
       if (id) callback({ id, url: payload.url, title: payload.title, loading: payload.loading, canGoBack: payload.canGoBack, canGoForward: payload.canGoForward, zoom: payload.zoom, crashed: payload.crashed, owner: payload.owner === 'human' ? 'human' : 'agent' })
     },
   ))
-  off.push(await listen<{ tab: string; url: string; opener?: string; userInitiated: boolean }>(
+  off.push(await listen<{ tab: string; url: string; opener?: string; userInitiated: boolean; nativeTab?: string; profile?: string }>(
     'lamtools://browser-pending-tab',
     ({ payload }) => {
       // 新标签还没被前端认识；先把请求挂到 opener 所在的分屏标签上。
       const id = reverseTab(payload.opener ?? '') ?? reverseTab(payload.tab)
-      if (id) callback({ id, openTab: { url: payload.url, opener: payload.opener } })
+      if (id) callback({ id, openTab: { url: payload.url, opener: payload.opener, nativeTab: payload.nativeTab, profile: payload.profile } })
     },
   ))
   off.push(await listen<{ tab: string; matches: number; index: number; action?: string | null }>(
@@ -350,7 +354,7 @@ export async function subscribeBrowserEvents(callback: (event: BrowserNativeEven
     'lamtools://browser-fullscreen',
     ({ payload }) => {
       const id = reverseTab(payload.tab)
-      // 说明：(关闭全屏页时映射已移除，其它网页仍要收到退出通知)。
+      // user:“而且无法进入全屏，不知道为什么？点一下就跳转然后刷新”+(关闭全屏页时映射已移除，其它网页仍要收到退出通知)。
       if (id || !payload.fullscreen) callback({ id: id ?? '', fullscreen: payload.fullscreen })
     },
   ))
@@ -392,7 +396,7 @@ export async function subscribeBrowserEvents(callback: (event: BrowserNativeEven
   return () => { for (const stop of off) stop() }
 }
 
-// 说明：(这三个命令只做薄封装，决策留在宿主)。
+// user:“接管开关默认关闭，只有前端确认 EasyNet 就绪才打开”+(这三个命令只做薄封装，决策留在宿主)。
 export async function browserDownloadTakeover(enabled: boolean): Promise<boolean> {
   return splitNative<boolean>('browser_download_takeover', { enabled })
 }

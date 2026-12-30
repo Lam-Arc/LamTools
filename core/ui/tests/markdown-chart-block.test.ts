@@ -5,7 +5,7 @@ import { flushPromises } from '@vue/test-utils'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 
 /**
- * 说明：(```chart 围栏要真的走到渲染器：
+ * user:“图表落地，柱状，折线，饼图都支持”+(```chart 围栏要真的走到渲染器：
  * 先出占位，静态渲染后挂上 CoreChart；坏规格退化成一句错误提示而不是空框。)
  */
 
@@ -70,7 +70,7 @@ describe('MarkdownRenderer chart fence', () => {
   })
 
   /**
-   * 说明：
+   * user:“每个图表 SVG 或多媒体都要单独一行吗？不能自适应或者并列展示吗？”
    * +(围栏上带 half 标记的两块并排；不带标记的仍然独占一行。)
    */
   it('puts two half-marked charts side by side', async () => {
@@ -105,7 +105,7 @@ describe('MarkdownRenderer chart fence', () => {
   })
 
   /**
-   * 说明：(half 只有凑成一对时才占一半；落单的保持整宽，
+   * user:“右侧空了一块，并没有铺满”+(half 只有凑成一对时才占一半；落单的保持整宽，
    * 否则右边会空出一条。)
    */
   it('only shrinks half blocks that are actually paired', async () => {
@@ -145,7 +145,7 @@ describe('MarkdownRenderer chart fence', () => {
   })
 
   /**
-   * 说明：(一排几个由宽度决定，
+   * user:“如果在同一组内又满足大于这个最小尺寸，那就把它们合成一排”+(一排几个由宽度决定，
    * 不写死两列：三块连排也进同一行。)
    */
   it('puts a run of three halves into one responsive row', async () => {

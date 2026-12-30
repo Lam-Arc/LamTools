@@ -259,13 +259,16 @@ describe('install hand-off and app exit', () => {
     expect(quit).not.toHaveBeenCalled()
   })
 
-  // 说明：(安装程序需要退出时，退出失败必须明确显示并允许重试。)
-  it('reports failure when the installer needs Sunday to exit and the quit bridge is unavailable', async () => {
+  // user:“用户说无法自动更新”+(安装程序需要退出时，退出失败必须明确显示并允许重试。)
+  it('keeps the verified package retryable when the host needs to quit but has no quit bridge', async () => {
     const state = readyState({ ok: true, quit: true, message: '已启动安装程序' })
 
     await state.downloadInstaller()
 
     await expect(state.runInstaller()).resolves.toBe(false)
+    expect(state.installError.value).toContain('Sunday')
+    // Nothing quit, so the state stays retryable instead of claiming an install
+    // that is still waiting for this process to end.
     expect(state.installState.value).toBe('downloaded')
     expect(state.installError.value).toContain('无法退出 Sunday')
     expect(state.installMessage.value).toBe('')
@@ -416,8 +419,7 @@ describe('CoreSettings 关于与更新 section (source contract)', () => {
 
   it('wires the shared update state and the rail entry in the Shared Core App', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/app/LamToolsApp.vue'), 'utf8')
-    expect(source).toContain('const updateState = useCoreUpdateState(')
-    expect(source).toContain('props.runtime.capabilities.localAppUpdate ?? requestConfigOperation')
+    expect(source).toContain('useCoreUpdateState(requestConfigOperation)')
     expect(source).toContain('readUpdateAutoCheck()')
     // 设置页由 page bindings 挂载，更新状态从应用层传进去（同一条进度，不再各算各的）。
     const bindings = readFileSync(resolve(process.cwd(), 'src/app/useCorePageBindings.ts'), 'utf8')
@@ -427,7 +429,8 @@ describe('CoreSettings 关于与更新 section (source contract)', () => {
     // 横幅已经下线——横跨窗口的提示条只留给后端崩溃。
     expect(source).not.toContain('data-update-banner')
     expect(source).toContain(':update-available="showUpdateShortcut"')
-    expect(source).toContain("const showUpdateShortcut = computed(() => updateStatus.value === 'update_available'")
+    expect(source).toContain("updateStatus.value === 'update_available' || updateCardOpen.value")
+    expect(source).toContain("['downloading', 'downloaded', 'installing'].includes(updateInstallState.value)")
     expect(source).toContain('@update="onRailUpdate"')
     expect(source).toContain('onRailUpdate')
 
@@ -440,7 +443,7 @@ describe('CoreSettings 关于与更新 section (source contract)', () => {
     expect(source).toContain('@confirm="onUpdateConfirm"')
     expect(source).toContain('@cancel="onUpdateCardCancel"')
     expect(source).toContain('@closed="onUpdateCardClosed"')
-    // 说明：(打开卡片先接主机进度；
+    // user:“更新时可以后台下载。再次点更新键后的卡片继承进度”+(打开卡片先接主机进度；
     // 只有卡片还开着才自动安装——关掉时下载继续，安装交给「立即安装」。)
     expect(source).toContain('void updateState.syncFromHost()')
     expect(source).toContain("if (state !== 'downloaded') return")

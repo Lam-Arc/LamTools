@@ -3,7 +3,7 @@ import { computeWorkspace, type AreaGeometry } from '../src/workspace/compute'
 import { createWorkspace } from '../src/workspace/model'
 import { browserVisible, webviewRectFor, type BrowserVisibilityInput } from '../src/workspace/visibility'
 
-// 说明：(让位只由会重排布局的手势触发)。
+// user:“网页可见性是一个纯函数；浮层拖动不隐藏网页”+(让位只由会重排布局的手势触发)。
 
 const rect = { x: 0, y: 0, width: 100, height: 100 }
 const base: BrowserVisibilityInput = { rect, areaVisible: true, overlayCount: 0, phase: 'idle', floatBehind: false }
@@ -22,7 +22,7 @@ describe('browser visibility', () => {
     expect(browserVisible({ ...base, phase: 'draggingTab' })).toBe(false)
     expect(browserVisible({ ...base, phase: 'resizingDivider' })).toBe(false)
     expect(browserVisible({ ...base, phase: 'movingArea' })).toBe(false)
-    // 说明：(正是这一条让网页能跟手)。
+    // user:“浮层拖动/缩放不隐藏网页”+(正是这一条让网页能跟手)。
     expect(browserVisible({ ...base, phase: 'floating' })).toBe(true)
   })
 

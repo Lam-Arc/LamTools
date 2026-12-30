@@ -11,6 +11,8 @@
 # Kept as a file rather than a shell list so the runtime build and any future
 # local test can start from the same set.
 httpx>=0.28.1
+requests>=2.32.5
+jsonschema>=4.25.1
 aiohttp>=3.13.0
 cryptography>=46.0.0
 sqlalchemy[asyncio]>=2.0.51

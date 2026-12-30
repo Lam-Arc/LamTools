@@ -1,4 +1,4 @@
-/* 说明：(从 ChatThread.vue 的全局样式块拆出：过程分组与流光标题；
+/* user:“还有大文件拆分”+(从 ChatThread.vue 的全局样式块拆出：过程分组与流光标题；
    六个文件按原顺序由组件的 <style src> 引入，全局作用域与层叠顺序保持不变)。 */
 /* ── Compact process group summary ── */
 .process-group-summary {
@@ -43,7 +43,7 @@
 .process-group-summary--running .process-group-text {
   justify-self: start;
 }
-/* 说明：
+/* user:“去除消息流左侧的竖线 层级关系不再用竖线表示 而是缩进，缩进 2px 即可”
    +(分组展开体同样去掉左边竖线，嵌套层级靠 2px 缩进体现)。 */
 .process-group-body {
   padding: 4px 0 4px 2px;
@@ -92,6 +92,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text, #fff) 55%, transparent);
   cursor: pointer;
@@ -168,11 +169,11 @@
 
 /* Thinking/tool titles share one compact recipe. Reasoning keeps its sampled
    semantic tail; tool titles stay as stable action-and-target labels. */
-/* 说明：(普通工具和命令共用这一行的列定义，独立挂载时也对齐图标、文字、状态和箭头)。 */
+/* user:“字和行没对应上”+(普通工具和命令共用这一行的列定义，独立挂载时也对齐图标、文字、状态和箭头)。 */
 .tool-card-header.process-card-header,
 .thread .process-card-header {
   display: grid;
-  /* 说明：(中间文字列可压缩，行尾的标记与箭头各占 max-content，
+  /* user:“右对齐，同时不要被挤到”+(中间文字列可压缩，行尾的标记与箭头各占 max-content，
      永远不会被长标题挤没。) */
   grid-template-columns: 16px minmax(0, 1fr) max-content max-content;
   grid-template-areas: "state preview meta chevron";
@@ -184,9 +185,10 @@
   overflow: hidden;
   position: relative;
   border-radius: 4px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   transition: color var(--dur-base) var(--ease-out);
 }
-/* 说明：
+/* user:“折叠态补「展开指示箭头」：在标题文字之后加一个箭头，随展开状态旋转 90°”+
    (尺寸 13、颜色跟随 currentColor；不做 hover 额外效果。旋转挂在包装节点上，
     若 ProcessChevron 自己也做旋转，落地时删掉下面的 rotate 一行即可，避免转 180°)。 */
 .process-card-chevron {
@@ -210,6 +212,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: transparent;
   pointer-events: none;
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--row-fade), #000 calc(100% - var(--row-fade)), transparent 100%);
@@ -226,7 +229,7 @@
   outline: 2px solid color-mix(in srgb, var(--blue) 72%, transparent);
   outline-offset: 2px;
 }
-/* 说明：— 使用主题文字色与中性灰各半混合。 */
+/* user:“把过程行那个图标从现在的浅紫色改成文字色与灰色混合” — 使用主题文字色与中性灰各半混合。 */
 .process-card-state-icon {
   grid-area: state;
   align-self: center;
@@ -273,11 +276,11 @@
   color: color-mix(in srgb, var(--theme-main-text, #fff) 70%, transparent);
 }
 .thread .reasoning-body.process-card-body--preview {
-  /* 说明：
+  /* user:“一级展开（点标题栏触发）：卡片容器包裹，内部 overflow-y:auto；高度默认 6 行（6 × 行高 + 上下内边距）”+
      (高度＝行数 × 行高 + 上下内边距，全部从 --ms-proc-* 变量读，未配置时用默认值兜底，界面照旧可用)。 */
-  /* 说明：(--ms-proc-height-1 没配置时按行数算) */
+  /* user:“高度改为消费设置项给的唯一真源变量，并保留兜底”+(--ms-proc-height-1 没配置时按行数算) */
   max-height: var(--ms-proc-height-1, calc(var(--ms-proc-lines-1, 6) * 1em * var(--ms-proc-body-line-height, 1.65) + 2 * var(--ms-proc-body-pad-y, 10px)));
-  /* 说明：(上下留白跟着设置走；高度公式里已含 2×pad-y，这里不再叠加) */
+  /* user:“--ms-proc-body-pad-y 要真正驱动内边距”+(上下留白跟着设置走；高度公式里已含 2×pad-y，这里不再叠加) */
   padding-top: var(--ms-proc-body-pad-y, 10px);
   padding-bottom: var(--ms-proc-body-pad-y, 10px);
   font-size: var(--ms-proc-body-font-size, 12px);
@@ -286,29 +289,29 @@
   cursor: pointer;
 }
 .thread .reasoning-body.process-card-body--expanded {
-  /* 说明：(与一级同一套变量算高度，默认 10 行)。 */
-  /* 说明：(二级用 --ms-proc-height-2，没配置时按行数算) */
+  /* user:“二级展开（点卡片内容区触发）：高度平滑过渡（200ms ease-out）到 10 行”+(与一级同一套变量算高度，默认 10 行)。 */
+  /* user:“高度改为消费设置项给的唯一真源变量，并保留兜底”+(二级用 --ms-proc-height-2，没配置时按行数算) */
   max-height: var(--ms-proc-height-2, calc(var(--ms-proc-lines-2, 10) * 1em * var(--ms-proc-body-line-height, 1.65) + 2 * var(--ms-proc-body-pad-y, 10px)));
   font-size: var(--ms-proc-body-font-size, 12px);
-  /* 说明：(高度按当前字号的行高计算，切换只做短过渡，避免频繁跳动)。 */
+  /* user:“已展开时鼠标悬浮自动增高，最多 15 行；移出恢复原高度”+(高度按当前字号的行高计算，切换只做短过渡，避免频繁跳动)。 */
   transition: max-height 200ms var(--ease-out);
   overflow: auto;
   overscroll-behavior: contain;
 }
 .tool-card-body.process-card-body--preview,
 .tool-card-body.process-card-body--expanded {
-  /* 说明：(这里先按一级展开的 6 行算，二级展开由下面的 --expanded 规则覆盖成 10 行)。 */
-  /* 说明：(工具正文同样走 --ms-proc-height-1) */
+  /* user:“tool-card-body 的 800px 也改成按行数算”+(这里先按一级展开的 6 行算，二级展开由下面的 --expanded 规则覆盖成 10 行)。 */
+  /* user:“高度改为消费设置项给的唯一真源变量，并保留兜底”+(工具正文同样走 --ms-proc-height-1) */
   max-height: var(--ms-proc-height-1, calc(var(--ms-proc-lines-1, 6) * 1em * var(--ms-proc-body-line-height, 1.65) + 2 * var(--ms-proc-body-pad-y, 10px)));
-  /* 说明：(工具正文上下留白也跟随设置) */
+  /* user:“--ms-proc-body-pad-y 要真正驱动内边距”+(工具正文上下留白也跟随设置) */
   padding-top: var(--ms-proc-body-pad-y, 10px);
   padding-bottom: var(--ms-proc-body-pad-y, 10px);
   font-size: var(--ms-proc-body-font-size, 12px);
   overflow: auto;
 }
-/* 说明：(覆盖上面合并规则里的 6 行上限)。 */
+/* user:“二级展开（点卡片内容区触发）：高度平滑过渡（200ms ease-out）到 10 行”+(覆盖上面合并规则里的 6 行上限)。 */
 .tool-card-body.process-card-body--expanded {
-  /* 说明：(工具正文二级展开走 --ms-proc-height-2) */
+  /* user:“高度改为消费设置项给的唯一真源变量，并保留兜底”+(工具正文二级展开走 --ms-proc-height-2) */
   max-height: var(--ms-proc-height-2, calc(var(--ms-proc-lines-2, 10) * 1em * var(--ms-proc-body-line-height, 1.65) + 2 * var(--ms-proc-body-pad-y, 10px)));
   font-size: var(--ms-proc-body-font-size, 12px);
   transition: max-height 200ms var(--ease-out);
@@ -337,13 +340,13 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-/* 说明：
+/* user:“超出底部显示渐隐遮罩（gradient mask）提示可继续展开”+
    (只有一级展开且内容实际溢出时才由 JS 挂 .process-card-body--masked，二级展开不加、未溢出不加)。 */
 .thread .process-card-body--masked {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent 100%);
 }
-/* 说明：
+/* user:“鼠标 hover 和不 hover 它的长度不一样，在这次改动之后不应该出现这种情况了”
    +(高度只由一级/二级展开决定，悬停不再改高度，同一个块不会时高时低)。 */
 @media (prefers-reduced-motion: reduce) {
   .thread .reasoning-body.process-card-body--expanded {
@@ -421,6 +424,7 @@
 .sub-line-delivery-meta span {
   padding: 2px 6px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-text, #fff) 5%, transparent);
 }
 
@@ -576,6 +580,7 @@
   height: 14px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text, #fff) 28%, transparent);
   border-radius: 3px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: inline-grid;
   place-items: center;
   color: var(--green);
@@ -658,14 +663,14 @@
   word-break: break-word;
 }
 
-/* 说明：(结构化结果换容器后只留
+/* user:“联网搜索/知识库 → 胶囊式列表；API/状态查询 → 键值胶囊”+(结构化结果换容器后只留
    一点上下留白，容器形态与描边由组件自己给，这里不再套第二层卡片。)*/
 .thread .tool-pill-row {
   margin: 6px 0 2px;
   min-width: 0;
 }
 
-/* 说明：(标签与复制放在终端窗头部右侧，
+/* user:“代码执行/终端 → 顶部带语言标签与复制按钮”+(标签与复制放在终端窗头部右侧，
    复制按钮沿用低调按钮观感，不抢命令本身的注意力。)*/
 .thread .command-terminal-lang {
   margin-left: auto;
@@ -687,7 +692,7 @@
   opacity: 1;
 }
 
-/* 说明：(失败行的结论只用颜色表达：
+/* user:“失败直接把那一行的摘要置红就行了”+(失败行的结论只用颜色表达：
    摘要文字转警戒红，不再额外画勾叉图标。)*/
 .thread .process-row--failed .process-card-preview {
   color: color-mix(in srgb, var(--red) 82%, var(--theme-main-text, #fff) 18%);

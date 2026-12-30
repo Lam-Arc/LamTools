@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 
-// 说明：(一个入口比较真实菜单、入场与等待，系统减少动效时保留功能和状态)。
+// user:“做”+(一个入口比较真实菜单、入场与等待，系统减少动效时保留功能和状态)。
 it('previews shared motion and keeps controls usable with reduced motion', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })
   await server.listen()

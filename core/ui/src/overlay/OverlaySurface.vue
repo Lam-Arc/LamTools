@@ -7,7 +7,7 @@
     @mousemove="onPointerMove"
     @mouseup="onPointerUp"
   >
-    <!-- 说明：(整屏也画同一圈
+    <!-- user:“这个边框为什么没有包含整个屏幕边框？仅 bar 有边框”+(整屏也画同一圈
          2px 流光，胶囊压在上沿，和 Computer Use 覆盖层连成同一条线)。 -->
     <div class="overlay-frame hud-screen-frame" aria-hidden="true" />
 
@@ -77,7 +77,7 @@
     />
 
     <!-- 工具条是覆盖层唯一吃鼠标的地方；其余位置全部穿透。
-         说明：(只留清空；没有标记时整条不渲染，
+         user:“那个『收起』也去掉”+(只留清空；没有标记时整条不渲染，
          桌面上不留一条空药丸)。 -->
     <div
       v-if="marks.length"
@@ -105,13 +105,13 @@
 /**
  * 交互层表面。
  *
- * 说明：“层改名作交互层”
+ * user:“AI 直接在屏幕上标记、绘制、互动”“层改名作交互层”
  * “让它们流畅一些，箭头和圈选更像手绘风格和手绘出现”+
  * (标记内容与批注投递来自 Core；SVG 标记逐帧画，弹幕和表情包交给 CSS 动画，
  *  互不影响；默认整屏穿透，只有工具条和圈选态吃鼠标。)
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-// 说明：(和 Computer Use 共用一份胶囊外观)。
+// user:“上方那个条和电脑使用时候的样式用同一个”+(和 Computer Use 共用一份胶囊外观)。
 import '@/styles/hud-pill.css'
 import { useOverlayTheme } from '@/pet/ui/overlayTheme.ts'
 import * as bridge from './bridge.ts'
@@ -181,7 +181,7 @@ let unlistenSettings: (() => void) | null = null
 let stateTimer: ReturnType<typeof setInterval> | null = null
 let windowTimer: ReturnType<typeof setInterval> | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
-// 说明：(可点区域定时上报的句柄
+// user:“对代码进行审查，不要出错或者低级漏洞或问题”+(可点区域定时上报的句柄
 // 没存下来，页面销毁后它还在跑，白白占着已经不存在的窗口)。
 let rectsTimer: ReturnType<typeof setInterval> | null = null
 let annotateTimer: ReturnType<typeof setTimeout> | null = null
@@ -254,7 +254,7 @@ async function pollState(): Promise<void> {
   try {
     const state = await bridge.fetchState(base)
     marks.value = state.marks
-    // 说明：(外部程序让圈选时，页面轮询到就进框选)。
+    // user:“对外开放API，可外部调用批注功能”+(外部程序让圈选时，页面轮询到就进框选)。
     if (state.capture_requested && !annotating.value) {
       startAnnotate()
       void bridge.clearCaptureRequest(base).catch(() => undefined)
@@ -332,7 +332,7 @@ watch(annotating, async () => {
 /**
  * 进框选态。热键入：“圈选”只可能是开始。
  *
- * 说明：
+ * user:“没必要搞那个圈选批注的键，就是把它的入口设成跟 ping 一样就行”+
  * (工具条不再常驻圈选按钮，热键在任意位置按下都直接进框选。)
  */
 function startAnnotate(): void {
@@ -376,7 +376,7 @@ function onPointerUp(): void {
   const rect = toScreenRect(selection.start, selection.end, overlay, viewport)
   stopAnnotate()
   if (rect[2] < 8 || rect[3] < 8) return
-  // 说明：(圈选直接进 Ping 的截图编辑器，不再自己收输入)。
+  // user:“合并，这样更干净”+(圈选直接进 Ping 的截图编辑器，不再自己收输入)。
   hint.value = ''
   void bridge.openCaptureRegion(rect).catch(caught => {
     hint.value = caught instanceof Error ? caught.message : String(caught)
@@ -557,7 +557,7 @@ onBeforeUnmount(() => {
   animation: none;
 }
 
-/* 说明：(只在这里定位，外观全在
+/* user:“上方那个条和电脑使用时候的样式用同一个”+(只在这里定位，外观全在
    styles/hud-pill.css：贴屏幕上沿、黑底、2px 暗彩流光边，两边共用一份)。 */
 .overlay-bar {
   position: fixed;

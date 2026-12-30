@@ -125,7 +125,7 @@ async def test_cancel_kills_the_running_command(tmp_path: Path) -> None:
             [sys.executable, "-c", code], cwd=tmp_path, timeout=120
         )
 
-    runner = ArrangeRunner(store, executor, clock=lambda: NOW, poll_interval=0.01)
+    runner = ArrangeRunner(store, executor, clock=lambda: NOW, poll_interval=0.01, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     assert await runner.run_due_once() == 1
 
     deadline = time.perf_counter() + 20
@@ -171,7 +171,7 @@ async def test_timeout_kills_the_running_command_and_fails_the_run(tmp_path: Pat
         executor,
         clock=lambda: NOW,
         poll_interval=0.01,
-        job_timeout_seconds=0.5,
+        job_timeout_seconds=0.5, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}",
     )
     assert await runner.run_due_once() == 1
 
@@ -219,7 +219,7 @@ async def test_lease_loss_revokes_the_execution() -> None:
         await asyncio.sleep(30)
 
     runner = ArrangeRunner(
-        store, executor, clock=lambda: NOW, poll_interval=0.01, lease_seconds=1.0
+        store, executor, clock=lambda: NOW, poll_interval=0.01, lease_seconds=1.0, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}"
     )
     assert await runner.run_due_once() == 1
     await asyncio.wait_for(reached.wait(), timeout=5)
@@ -274,3 +274,55 @@ def test_guard_tracks_and_detaches_processes(tmp_path: Path) -> None:
         second.wait(timeout=10)
     finally:
         reset_guard(token)
+
+@pytest.fixture(params=["memory", "sqlite"])
+async def cancelled_execution_store(request, tmp_path):
+    if request.param == "memory":
+        yield InMemoryArrangeStore()
+        return
+    from lamtools_core.app.core_db import open_core_app_db
+    db = await open_core_app_db(tmp_path / "cancelled-execution.db")
+    try:
+        yield db.arrange_store
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["success", "error"])
+async def test_cancel_rejects_executor_result_during_process_cleanup(monkeypatch, ending, cancelled_execution_store):
+    store = cancelled_execution_store
+    manager = ArrangeManager(store)
+    job = await _create_job(manager)
+    started = asyncio.Event()
+    released = asyncio.Event()
+
+    async def executor(_job):
+        started.set()
+        await released.wait()
+        if ending == "error":
+            raise RuntimeError("process terminated")
+        return {"status": "ok", "payload": {"incorrect": "late completion"}}
+
+    runner = ArrangeRunner(
+        store, executor, clock=lambda: NOW,
+        new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}",
+    )
+
+    async def finish_while_cleaning(handles):
+        # interrupt has already revoked the execution, but has not cancelled its task.
+        released.set()
+        await asyncio.wait_for(asyncio.gather(*(handle.task for handle in handles)), timeout=5)
+        return 0
+
+    monkeypatch.setattr(runner, "_terminate_all", finish_while_cleaning)
+    assert await runner.run_due_once() == 1
+    await asyncio.wait_for(started.wait(), timeout=5)
+    assert await runner.cancel(job.id)
+    final = await manager.get(job.id)
+    assert final.status == "cancelled"
+    assert final.next_run_at is None
+    assert not final.execution_id
+    occurrence = await manager.get_occurrence(final.occurrence_id)
+    assert occurrence.status == "cancelled"
+    assert occurrence.result == {}

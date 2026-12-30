@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import DirectCallView from '../src/components/DirectCallView.vue'
 
-// 说明：(切换项目后旧项目的模型列表不能覆盖当前项目)。
+// user:“确保视觉、功能和交互不退化”+(切换项目后旧项目的模型列表不能覆盖当前项目)。
 it('keeps the latest project catalog when responses arrive out of order', async () => {
   const pending: Array<{ project: unknown; finish: (value: unknown) => void }> = []
   const rpc = vi.fn((method: string, params?: Record<string, unknown>) => {

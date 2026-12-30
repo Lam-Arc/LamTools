@@ -2,6 +2,7 @@
   <div
     ref="root"
     class="core-model-thinking-menu"
+    :class="{ 'is-model-only': modelOnly }"
     data-core-model-thinking-menu
     :style="{ '--thinking-color': thinkingColor }"
   >
@@ -16,9 +17,10 @@
       @click="toggle"
     >
       <span class="core-model-thinking-menu__model">{{ modelLabel }}</span>
-      <!-- 说明：
+      <!-- user:“将鼠标悬浮在思考等级上的时候 只悬浮一个条调节思考等级在上方”
            +(悬浮在思考等级上时，卡片滑条放倒成悬浮条浮到按钮上方)。 -->
       <span
+        v-if="!modelOnly"
         ref="thinkingEl"
         class="core-model-thinking-menu__thinking"
         @pointerenter="activateHover"
@@ -28,7 +30,7 @@
         <span class="core-model-thinking-menu__thinking-label">{{ thinkingLabel }}</span>
       </span>
       <ChevronDown class="core-model-thinking-menu__chevron" :size="14" :stroke-width="2" aria-hidden="true" />
-      <Brain class="core-model-thinking-menu__compact-icon" :size="16" :stroke-width="2" aria-hidden="true" />
+      <Brain v-if="!modelOnly" class="core-model-thinking-menu__compact-icon" :size="16" :stroke-width="2" aria-hidden="true" />
     </button>
 
     <div
@@ -49,10 +51,10 @@
         data-model-thinking-card
         :aria-label="dialogLabel"
       >
-        <!-- 说明：(材质用共享底板，卡片揭开动画仍只移动装饰层)。 -->
+        <!-- user:“尤其是气泡和玻璃效果”+(材质用共享底板，卡片揭开动画仍只移动装饰层)。 -->
         <span class="core-model-thinking-menu__glass optical-glass optical-glass--low-trans" aria-hidden="true" />
-        <div class="core-model-thinking-menu__body">
-          <!-- 说明：两个字不要了”“思考强度和其数值均靠右显示”“还应该有一个栏是组或者供应商的实际名”
+        <div class="core-model-thinking-menu__body" :class="{ 'is-model-only': modelOnly }">
+          <!-- user:“卡片左上角“模型”两个字不要了”“思考强度和其数值均靠右显示”“还应该有一个栏是组或者供应商的实际名”
                +(顶栏从左到右是分类开关、分组选择器，思考强度与当前等级靠右成组)。 -->
           <header class="core-model-thinking-menu__tools">
             <CoreModelCatalogViewToggle
@@ -60,7 +62,7 @@
               :model-value="catalogView"
               @update:model-value="$emit('update:catalogView', $event)"
             />
-            <!-- 说明：“点击后向下展一个卡片 可以选择”+(顶栏的分组选择器，下拉切换当前分组)。 -->
+            <!-- user:“还应该有一个栏是组或者供应商的实际名”“点击后向下展一个卡片 可以选择”+(顶栏的分组选择器，下拉切换当前分组)。 -->
             <div ref="groupPickerEl" class="core-model-thinking-menu__group-picker" data-model-group-picker>
               <button
                 class="core-model-thinking-menu__group-trigger"
@@ -96,7 +98,7 @@
               </div>
             </div>
 
-            <span class="core-model-thinking-menu__thinking-meta">
+            <span v-if="!modelOnly" class="core-model-thinking-menu__thinking-meta">
               <span class="core-model-thinking-menu__column-title">{{ t("思考强度") }}</span>
               <span class="core-model-thinking-menu__current">
                 <span class="core-model-thinking-menu__current-dot" aria-hidden="true" />
@@ -115,16 +117,16 @@
                   v-for="option in displayedModelOptions"
                   :key="option.value"
                   class="core-model-thinking-menu__option"
-                  :class="{ 'is-selected': option.value === modelValue, disabled: option.disabled }"
+                  :class="{ 'is-selected': coreModelOptionMatches(option, modelValue), disabled: option.disabled }"
                   type="button"
-                  :aria-pressed="option.value === modelValue ? 'true' : 'false'"
+                  :aria-pressed="coreModelOptionMatches(option, modelValue) ? 'true' : 'false'"
                   :disabled="option.disabled"
                   :data-model-thinking-model-option="option.value"
                   @click="selectModel(option)"
                 >
                   <span class="core-model-thinking-menu__option-label">{{ option.label }}</span>
                   <Check
-                    v-if="option.value === modelValue"
+                    v-if="coreModelOptionMatches(option, modelValue)"
                     class="core-model-thinking-menu__check"
                     :size="14"
                     :stroke-width="2.4"
@@ -134,10 +136,19 @@
               </section>
             </div>
 
-            <div v-if="displayedModelOptions.length === 0" class="core-model-thinking-menu__empty"><SundayStatus :kind="modelLoading ? 'loading' : 'empty'">{{ modelLoading ? t("正在加载模型…") : t("暂无可用模型") }}</SundayStatus></div>
+            <div v-if="allowModelCreate || displayedModelOptions.length === 0" class="core-model-thinking-menu__model-footer">
+              <div v-if="displayedModelOptions.length === 0" class="core-model-thinking-menu__empty">
+                <SundayStatus :kind="modelLoading ? 'loading' : 'empty'">{{ modelLoading ? t("正在加载模型…") : t("暂无可用模型") }}</SundayStatus>
+              </div>
+              <button v-if="allowModelCreate" class="core-model-thinking-menu__add-model" type="button"
+                data-model-thinking-add-model @click="addModel">
+                <Plus :size="14" :stroke-width="1.9" aria-hidden="true" />
+                <span>{{ t('新增模型') }}</span>
+              </button>
+            </div>
           </section>
 
-          <aside class="core-model-thinking-menu__thinking-column" :aria-label="t('思考强度')">
+          <aside v-if="!modelOnly" class="core-model-thinking-menu__thinking-column" :aria-label="t('思考强度')">
             <div
               v-if="thinkingModeOptions.length"
               ref="sliderWrapEl"
@@ -171,8 +182,9 @@ import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { gsap } from 'gsap'
-import { Brain, Check, ChevronDown } from 'lucide-vue-next'
-import { normalizeCoreThinkingMode, type CoreModelCatalogView, type CoreSelectOption, type CoreThinkingMode, type CoreThinkingModeOption } from '@/composer/execution.ts'
+import { Brain, Check, ChevronDown, Plus  } from 'lucide-vue-next'
+import { normalizeCoreThinkingMode, type CoreModelCatalogView, type CoreSelectOption,
+  coreModelOptionMatches, type CoreThinkingMode, type CoreThinkingModeOption } from '@/composer/execution.ts'
 import { thinkingLevelColor } from '@/composer/thinkingPalette.ts'
 import CoreModelCatalogViewToggle from '@/components/CoreModelCatalogViewToggle.vue'
 import ThinkingIntensitySlider from '@/components/ThinkingIntensitySlider.vue'
@@ -192,6 +204,8 @@ const props = withDefaults(defineProps<{
   thinkingAriaLabel?: string
   shallowLabel?: string
   disabled?: boolean
+  modelOnly?: boolean
+  allowModelCreate?: boolean
 }>(), {
   modelValue: '',
   modelOptions: () => [],
@@ -206,6 +220,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  'add-model': [providerId?: string]
   'update:modelValue': [value: string]
   'update:catalogView': [value: CoreModelCatalogView]
   'update:thinkingMode': [value: string]
@@ -229,7 +244,7 @@ const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia 
 let leaveTween: gsap.core.Tween | null = null
 let closing = false
 
-// 说明：“我不建议你单独做一个悬浮条，而是直接用卡片右侧的那个思考等级把它给放倒”
+// user:“悬浮条是你要实现的”“我不建议你单独做一个悬浮条，而是直接用卡片右侧的那个思考等级把它给放倒”
 // +(悬浮态复用卡片右列的思考强度滑条本体：整卡隐藏、只把滑条放倒 90° 摆到触发按钮上方，不新建组件)。
 const hoverMode = ref(false)
 const thinkingEl = ref<HTMLElement | null>(null)
@@ -238,12 +253,12 @@ let flightTimeline: gsap.core.Timeline | null = null
 let hoverHideTween: gsap.core.Tween | null = null
 let hoverHideTimer = 0
 const HOVER_HIDE_DELAY = 140
-// 说明：
+// user:“那个max模式下的粒子特效出现时机延后，等到这个条滑块的位置已经固定下来了，再出现粒子特效”
 // +(飞入期间关闭滑条粒子，落位固定后再开启)。
 const particlesOn = ref(true)
 
 const modelLabel = computed(() => {
-  const option = props.modelOptions.find((item) => item.value === props.modelValue)
+  const option = props.modelOptions.find((item) => coreModelOptionMatches(item, props.modelValue))
   return option?.selectedLabel || option?.label || defaultUiText(props.modelAriaLabel, "模型")
 })
 
@@ -259,7 +274,7 @@ const modelOptionGroups = computed(() => {
   return [...groups.values()]
 })
 
-// 说明：“有组的时候只展示对应组或供应商的模型的就行了”
+// user:“组里面应该再加一个全部，和其他，供应商里应该加一个全部”“有组的时候只展示对应组或供应商的模型的就行了”
 // (分组选择器提供全部/其他，列表只展示当前选择对应的模型)。
 const ALL_GROUP_KEY = '__all__'
 const OTHER_GROUP_KEY = '__other__'
@@ -305,7 +320,7 @@ const activeGroupLabel = computed(() => (
 ))
 
 function groupKeyForModel(value: string): string {
-  const group = modelOptionGroups.value.find((item) => item.options.some((option) => option.value === value))
+  const group = modelOptionGroups.value.find((item) => item.options.some((option) => coreModelOptionMatches(option, value)))
   if (!group) return ''
   if (props.catalogView === 'group' && (group.key === DEFAULT_GROUP_KEY || group.key === UNGROUPED_GROUP_KEY)) {
     return OTHER_GROUP_KEY
@@ -344,8 +359,10 @@ const thinkingLabel = computed(() => {
 })
 
 const thinkingColor = computed(() => thinkingLevelColor(props.thinkingMode))
-const ariaLabel = computed(() => t("模型与思考强度：{0} {1}", { 0: modelLabel.value, 1: thinkingLabel.value }))
-const dialogLabel = computed(() => t("模型与思考强度"))
+const ariaLabel = computed(() => props.modelOnly
+  ? `${dialogLabel.value}：${modelLabel.value}`
+  : t("模型与思考强度：{0} {1}", { 0: modelLabel.value, 1: thinkingLabel.value }))
+const dialogLabel = computed(() => props.modelOnly ? defaultUiText(props.modelAriaLabel, '模型') : t("模型与思考强度"))
 
 // 面板在悬浮预览与展开两种状态下都会挂载，挂载时统一弹到顶层并按触发按钮定位。
 watch(panel, (el) => {
@@ -354,7 +371,7 @@ watch(panel, (el) => {
   updateViewportPosition()
 })
 
-// 说明：
+// user:“将鼠标悬浮在思考等级上的时候 只悬浮一个条调节思考等级在上方”
 // +(悬浮思考等级：整卡隐藏，滑条放倒 90° 悬浮到按钮上方，可直接调级)。
 function activateHover(): void {
   cancelHoverHide()
@@ -375,9 +392,9 @@ function activateHover(): void {
 
 // 放倒姿态：绕滑轨端头的圆心摆放（悬浮时端头在左、立起后端头在下，同一个圆），
 // 顶部档位朝右；开卡时把 rotation 归 0 即为用户要的“逆时针旋转 90 度”。
-// 说明：
+// user:“旋转的圆心应该是绕着那个条最左侧，也就是左边或者竖着下边的那个圆的圆心，而不是绝对的圆心”
 // +(transformOrigin 取轨道端头圆心，位移也让端头圆心对准悬浮位置，旋转像绕端头甩动)。
-// 说明：(悬浮时滑轨实际收短，起飞前按恢复全长后的滑轨重新摆位，视觉位置保持不变)。
+// user:“悬浮状态下调小一点”+(悬浮时滑轨实际收短，起飞前按恢复全长后的滑轨重新摆位，视觉位置保持不变)。
 function applyLaidPose(wrap: HTMLElement): void {
   // 先归位再测量，避免上一次姿态的位移污染几何测量。
   gsap.set(wrap, { x: 0, y: 0, rotation: 0 })
@@ -468,9 +485,9 @@ function resetFlightProps(): void {
   particlesOn.value = true
 }
 
-// 说明：
+// user:“旋转的圆心应该是绕着那个条最左侧，也就是左边或者竖着下边的那个圆的圆心”
 // +(绕端头圆心逆时针转正)。
-// 说明：“转正后悬浮条平移过去”“下一步就是转正和平移同时进行”
+// user:“向右滑动的过程中，把这个卡片给划出来”“转正后悬浮条平移过去”“下一步就是转正和平移同时进行”
 // +(转正与平移合成同一段进行，卡片在这段运动中同步被划出，滑条落位即到位)。
 function playOpenFlight(): void {
   const wrap = sliderWrapEl.value
@@ -561,7 +578,7 @@ function close(returnFocus = false): void {
   })
 }
 
-// 说明：(禁用时立即收起已打开或悬浮的模型菜单，停止动画并禁止更改)。
+// user:“确保视觉、功能和交互不退化”+(禁用时立即收起已打开或悬浮的模型菜单，停止动画并禁止更改)。
 watch(() => props.disabled, value => {
   if (!value) return
   cancel(); clearHoverPose(); flightTimeline?.kill(); flightTimeline = null
@@ -569,9 +586,18 @@ watch(() => props.disabled, value => {
   panel.value?.hidePopover?.(); open.value = false; closing = false; groupMenuOpen.value = false
 }, { flush: 'sync' })
 
+function addModel(): void {
+  if (props.disabled || !props.allowModelCreate) return
+  const key = activeGroupKey.value
+  const providerId = props.catalogView === 'provider' && key.startsWith('provider:') ? key.slice('provider:'.length) : undefined
+  close()
+  emit('add-model', providerId)
+}
+
 function selectModel(option: CoreSelectOption): void {
   if (props.disabled || option.disabled) return
-  emit('update:modelValue', option.value)
+  if (!coreModelOptionMatches(option, props.modelValue)) emit('update:modelValue', option.value)
+  if (props.modelOnly) { close(true); return }
   void nextTick(scrollSelectedModel)
 }
 
@@ -670,6 +696,7 @@ onUnmounted(() => {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -723,6 +750,7 @@ onUnmounted(() => {
   width: 5px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--thinking-color);
   box-shadow: 0 0 7px color-mix(in srgb, var(--thinking-color) 55%, transparent);
   transition:
@@ -768,7 +796,7 @@ onUnmounted(() => {
   transform-origin: top center;
 }
 
-/* 说明：(卡片从 464×404 收到 384×312，同一条顶栏承载分类和思考强度)。 */
+/* user:“结构紧凑一点，让卡片的体积小一些”+(卡片从 464×404 收到 384×312，同一条顶栏承载分类和思考强度)。 */
 .core-model-thinking-menu__card {
   box-sizing: border-box;
   position: relative;
@@ -784,6 +812,7 @@ onUnmounted(() => {
   inset: 0;
   --optical-glass-surface: var(--theme-composer-solid, var(--theme-main-solid));
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: var(--thinking-card-reveal, 1);
   transform: scaleX(calc(0.9 + 0.1 * var(--thinking-card-reveal, 1)));
   transform-origin: left center;
@@ -807,8 +836,12 @@ onUnmounted(() => {
   height: 100%;
   min-height: 0;
 }
+.core-model-thinking-menu__body.is-model-only {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'tools' 'models';
+}
 
-/* 说明：(悬浮预览态整卡不可见、不拦截输入，只有放倒的滑条可交互)。 */
+/* user:“悬浮的时候只露出那一条”+(悬浮预览态整卡不可见、不拦截输入，只有放倒的滑条可交互)。 */
 .core-model-thinking-menu__panel.is-hover-preview {
   pointer-events: none;
 }
@@ -817,7 +850,7 @@ onUnmounted(() => {
   visibility: hidden;
 }
 
-/* 说明：(悬浮时放倒的滑轨实际收短到 180px，落位后恢复卡内全长)。 */
+/* user:“悬浮状态下调小一点”+(悬浮时放倒的滑轨实际收短到 180px，落位后恢复卡内全长)。 */
 .core-model-thinking-menu__panel.is-hover-preview .core-model-thinking-menu__slider-wrap {
   visibility: visible;
   pointer-events: auto;
@@ -834,6 +867,7 @@ onUnmounted(() => {
   inset: calc(-1 * var(--space-2));
   --optical-glass-surface: var(--theme-composer-solid, var(--theme-main-solid));
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   pointer-events: none;
 }
 
@@ -852,7 +886,7 @@ onUnmounted(() => {
   padding: 0 2px;
 }
 
-/* 说明：(点开分组选择器时在顶栏下方展开一张圆角小卡)。 */
+/* user:“点击后向下展一个卡片 可以选择”+(点开分组选择器时在顶栏下方展开一张圆角小卡)。 */
 .core-model-thinking-menu__group-picker {
   position: relative;
   flex: 0 1 auto;
@@ -865,6 +899,7 @@ onUnmounted(() => {
   padding: 0 var(--space-2);
   border: 0;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -902,7 +937,7 @@ onUnmounted(() => {
   transform: rotate(180deg);
 }
 
-/* 说明：“修”+(分组下拉同属浮层，底色也要配毛玻璃)。 */
+/* user:“为什么前面那个面板没有模糊”“修”+(分组下拉同属浮层，底色也要配毛玻璃)。 */
 .core-model-thinking-menu__group-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -917,6 +952,7 @@ onUnmounted(() => {
   padding: var(--space-1);
   --optical-glass-surface: var(--theme-composer-solid, var(--theme-main-solid));
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 
 .core-model-thinking-menu__group-option {
@@ -924,6 +960,7 @@ onUnmounted(() => {
   padding: 2px var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -948,7 +985,7 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-/* 说明：(标题与当前等级作为一组贴在卡片右上角)。 */
+/* user:“思考强度和其数值均靠右显示”+(标题与当前等级作为一组贴在卡片右上角)。 */
 .core-model-thinking-menu__thinking-meta {
   margin-left: auto;
   display: inline-flex;
@@ -1014,13 +1051,14 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-/* 说明：(模型行的高亮也收成圆角块，不再用左右渐隐的硬长条)。 */
+/* user:“各种地方该加圆角加圆角”+(模型行的高亮也收成圆角块，不再用左右渐隐的硬长条)。 */
 .core-model-thinking-menu__option::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: 0;
   pointer-events: none;
   background: color-mix(in srgb, var(--text) var(--alpha-hover), transparent);
@@ -1069,7 +1107,43 @@ onUnmounted(() => {
   font-size: 11px;
 }
 
-/* 说明：(思考列只剩轨道和节点，紧贴模型列表右缘)。 */
+.core-model-thinking-menu__model-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px var(--space-1);
+  min-width: 0;
+}
+.core-model-thinking-menu__add-model {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 30px;
+  margin-inline-start: auto;
+  padding: 0 var(--space-2);
+  color: var(--text);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border: 0;
+  border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.core-model-thinking-menu__add-model:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.core-model-thinking-menu__add-model:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .core-model-thinking-menu__add-model { min-height: 44px; }
+}
+
+/* user:“条紧邻模型的滚动条那里”+(思考列只剩轨道和节点，紧贴模型列表右缘)。 */
 .core-model-thinking-menu__thinking-column {
   grid-area: thinking;
   display: flex;
@@ -1085,6 +1159,7 @@ onUnmounted(() => {
   min-width: 0;
   padding: 3px var(--space-2);
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: color-mix(in srgb, var(--text) 82%, transparent);
   font-size: 11px;

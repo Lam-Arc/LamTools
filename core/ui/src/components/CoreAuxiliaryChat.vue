@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, ArrowUpRight, ChevronDown, MessageCircle, Quote, RotateCw } from 'lucide-vue-next'
+import { ArrowDown, ArrowUpRight, ChevronDown, MessageCircle, Quote, RotateCw  } from 'lucide-vue-next'
 import ChatThread from './ChatThread.vue'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import CoreSendStopButton from './CoreSendStopButton.vue'
@@ -66,7 +66,7 @@ watch(() => props.visible, visible => { if (visible && keyboardActive()) void ne
 onMounted(() => { if (props.visible && keyboardActive()) input.value?.focus({ preventScroll: true }) })
 </script>
 <template>
-  <!-- 说明：(用一套独立对话承接追问，工具栏保留原文与打开主区，输入使用主聊天的组件)。 -->
+  <!-- user:“价值一致就行，不必逐项功能对齐”+(用一套独立对话承接追问，工具栏保留原文与打开主区，输入使用主聊天的组件)。 -->
   <div class="auxiliary-chat" :data-source-session-id="tab.resource || undefined">
     <header class="split-content-toolbar auxiliary-toolbar">
       <span class="auxiliary-caption">主聊天助手</span>
@@ -94,7 +94,7 @@ onMounted(() => { if (props.visible && keyboardActive()) input.value?.focus({ pr
     </div>
     <button v-if="!atBottom" class="auxiliary-latest split-text-button" type="button" @click="bottom"><ArrowDown :size="12" /> 回到最新</button>
     </div>
-    <!-- 说明：(复用主聊天编辑器、输入卡、附件入口与模型思考菜单，模式固定为 consider)。 -->
+    <!-- user:“辅助会话的输入栏样式与正常版一样就行”+(复用主聊天编辑器、输入卡、附件入口与模型思考菜单，模式固定为 consider)。 -->
     <ComposerBar v-model="draft" class="auxiliary-composer" variant="embedded" :action-mode="mode" :disabled="!runtime || connecting" @submit="submit" @drop="drop">
       <template #textarea>
         <InlineFileComposer ref="input" v-model="draft" :attachments="pendingAttachments" :disabled="!runtime || connecting" placeholder="给 Sunday 发送任务..." @keydown="key" @paste="paste" @retry-file="retryFile" @preview-file="preview?.previewPath($event)" />

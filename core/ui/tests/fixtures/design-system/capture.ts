@@ -1,6 +1,6 @@
 import { createApp, h } from 'vue'
 import CaptureEditor from '@/pet/ui/CaptureEditor.vue'
-// 说明：(独立截图窗口仍填满视口，与嵌入沙盒分开验证)。
+// user:“确保视觉、功能和交互不退化”+(独立截图窗口仍填满视口，与嵌入沙盒分开验证)。
 const host = document.createElement('div')
 host.id = 'capture-fixture'
 document.body.append(host)

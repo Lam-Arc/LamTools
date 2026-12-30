@@ -95,7 +95,7 @@ function useTemplate(template: WorkflowTemplate): void {
 .wf-resources-head span { display: block; margin-top: 2px; color: color-mix(in srgb, var(--theme-backdrop-text) 46%, transparent); font-size: 10px; }
 .wf-resource-format { margin: 0 !important; color: var(--blue) !important; font: 10px var(--font-mono); }
 .wf-resource-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.wf-resource-actions button { min-height: 28px; border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); color: var(--theme-backdrop-text); padding: 0 var(--space-2); cursor: pointer; font-size: 10px; }
+.wf-resource-actions button { min-height: 28px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); color: var(--theme-backdrop-text); padding: 0 var(--space-2); cursor: pointer; font-size: 10px; }
 .wf-resource-actions button:hover:not(:disabled) { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-active), transparent); }
 .wf-resource-actions button:disabled { opacity: .4; cursor: default; }
 .wf-file-input { display: none; }
@@ -103,7 +103,7 @@ function useTemplate(template: WorkflowTemplate): void {
 .wf-resource-message.error { color: var(--red); }
 .wf-templates { display: grid; gap: var(--space-1); }
 .wf-templates h4 { margin: 0 0 var(--space-1); color: color-mix(in srgb, var(--theme-backdrop-text) 60%, transparent); font-size: 10px; font-weight: 650; }
-.wf-template { display: grid; gap: 2px; min-height: 34px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--theme-backdrop-text); padding: var(--space-1) var(--space-2); text-align: left; cursor: pointer; }
+.wf-template { display: grid; gap: 2px; min-height: 34px; border: 0; border-radius: var(--radius-sm); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; color: var(--theme-backdrop-text); padding: var(--space-1) var(--space-2); text-align: left; cursor: pointer; }
 .wf-template:hover, .wf-template:focus-visible { background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent); outline: 0; }
 .wf-template span { font-size: 10px; font-weight: 600; }
 .wf-template small { color: color-mix(in srgb, var(--theme-backdrop-text) 46%, transparent); font-size: 9px; }

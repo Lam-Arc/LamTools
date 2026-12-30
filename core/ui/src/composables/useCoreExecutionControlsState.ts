@@ -51,7 +51,7 @@ export interface CoreExecutionControlsStateLabels {
 /**
  * The Composer's per-session "input parameter group".
  *
- * 说明：
+ * user:“输入框的信息作为‘输入参数组’按会话持久化保存包括模式权限模型思考”
  * +(整组一起读写，避免模型、权限、模式各走一条保存路径而互相覆盖)。
  */
 export interface CoreComposerControls {
@@ -214,7 +214,7 @@ export function useCoreExecutionControlsState<
     writeStoredModelId(options.storage, storageKeys.modelId, modelId)
   })
 
-  // 说明：(任何一项变化都把整组交给宿主保存；自动降档
+  // user:“每个会话各自记各自的”+(任何一项变化都把整组交给宿主保存；自动降档
   // 也算一次真实变化，必须落库，否则下次切回会话会又变回不支持的档位)。
   let restoringControls = false
 
@@ -313,7 +313,7 @@ export function useCoreExecutionControlsState<
       shallowThinkingEnabled.value = next.shallowThinkingEnabled
     }
     if (typeof next.activeMode === 'string' && next.activeMode) {
-      // 说明：(旧会话存档里写的
+      // user:“把智能模式隐藏掉，从下个版本开始，仅聊天和工作模式”+(旧会话存档里写的
       // 是 auto，这里统一按工作显示；会话存档本身的改写在宿主的 restoreSessionComposer，
       // 本函数只负责本地这一格不再留 auto)。
       const mode = normalizeCoreRunMode(next.activeMode)
@@ -327,7 +327,7 @@ export function useCoreExecutionControlsState<
   }
 
   // Restore persisted activeMode on mount
-  // 说明：(本地也写回一次：
+  // user:“前端读到历史 auto 时按 work 处理…并且把存储值迁移成 work”+(本地也写回一次：
   // 否则下次启动又读到 auto，界面显示工作、存的却还是智能，永远对不上)。
   try {
     const stored = options.storage?.getItem(storageKeys.activeMode)

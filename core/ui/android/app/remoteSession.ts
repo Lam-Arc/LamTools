@@ -5,7 +5,7 @@ import { remoteAttemptId } from '@/core-app/androidRemoteFlow'
 /**
  * The one remembered pairing on this device.
  *
- * 说明：(票据记住一次，之后开机
+ * user:“自动发现与重连，网络切换后尽可能恢复连接及会话状态”+(票据记住一次，之后开机
  * 自动重连；连不上就老实回到本机 Core，不把界面卡在一个死掉的通道上)。
  */
 const TICKET_KEY = 'sunday.p2p.ticket'
@@ -13,7 +13,7 @@ const TICKET_KEY = 'sunday.p2p.ticket'
 /**
  * 重连用的地址票（`sunday1:`）。
  *
- * 说明：(配对票 `sunday2:` 只有 5 分钟
+ * user:“已授权设备后续能自动重连，不要求每次重新扫”+(配对票 `sunday2:` 只有 5 分钟
  * 有效期，拿它当长期凭据必然过期；配对成功后要把地址票单独记下来，自动重连只认它)。
  */
 const RESUME_KEY = 'sunday.p2p.resume'
@@ -58,7 +58,7 @@ interface Status {
   connecting?: boolean
   peer?: string | null
   /**
-   * 说明：(宿主给的分层结论：
+   * user:“只有业务真正可用才显示「已连接电脑」”+(宿主给的分层结论：
    * connected / connecting / degraded / waiting / offline，配一句原因)。
    */
   view?: string
@@ -89,7 +89,7 @@ export async function remoteStatus(): Promise<Status | null> {
 /**
  * 同一时刻只允许一次拨号。
  *
- * 说明：“第一次连上后面就连不上”+
+ * user:“点了切换电脑，它重启一遍核心之后进去还在手机”“第一次连上后面就连不上”+
  * (启动、后台重连循环、单条请求失败后的补救都会调到这里；每调一次 `p2p_connect` 都会
  *  先关掉上一条连接，于是 A 刚连上就被 B 顶掉，日志里全是 PEER / PEER-CLOSED)。
  *  这里让并发调用共享同一次拨号的结果。
@@ -301,7 +301,7 @@ async function waitForTunnel(budgetMs: number, pinnedPeer?: string, signal?: Abo
 
 /** 配对过的电脑。
  *
- * 说明：(所以记住的不再
+ * user:“假如说我有多个设备，我该怎么切换呢？我怎么从控制电脑切回手机？”+(所以记住的不再
  * 只是一张票据，而是一份设备清单：本机永远是第一项，每配一台电脑就多一项，切换就是选一项)。
  */
 export interface PairedDevice {
@@ -344,7 +344,7 @@ export function readDevices(): PairedDevice[] {
 function writeDevices(devices: PairedDevice[]): void {
   try {
     localStorage.setItem(DEVICES_KEY, JSON.stringify(devices))
-    // 说明：(设备配对完成后同步已打开的远控页)。
+    // user:“整个 Sunday 的配对体系是统一的”+(设备配对完成后同步已打开的远控页)。
     window.dispatchEvent(new Event('sunday:paired-devices-changed'))
   } catch {
     // Storage unavailable: the list is a convenience, not the source of truth.
@@ -376,7 +376,7 @@ export function activateDevice(id: string | null): void {
   const device = readDevices().find((item) => item.id === id)
   if (device) {
     saveTicket(device.ticket)
-    // 说明：(设备清单里存的是 sunday1 地址票；
+    // user:“已授权设备后续能自动重连，不要求每次重新扫”+(设备清单里存的是 sunday1 地址票；
     // 切设备时两份都要换，否则 `ensureRemote` 会先读到上一台的 resume 票，连回错误的电脑)。
     saveResumeTicket(device.ticket)
   }
@@ -385,7 +385,7 @@ export function activateDevice(id: string | null): void {
 /**
  * 连接成功后决定“以后用哪张票”。
  *
- * 说明：(`sunday2:` 配对票只有 5 分钟，
+ * user:“配对成功后建立持久设备信任，下次自动连接”+(`sunday2:` 配对票只有 5 分钟，
  * 不能当长期凭据；宿主把 `sunday1:` 地址票带回来时，当前票、重连票和设备清单都换成它。
  * 老宿主不返回 resume 时退回用户刚输入的票，至少这一次仍能用)。
  */
@@ -402,7 +402,7 @@ export function saveConnectedDevice(ticket: string, resume: string, name: string
 /**
  * 后台保持连接：默认开，只有用户明确关掉才写 '0'。
  *
- * 说明：(开关只表达一件事：手机进后台时要不要用一条低优先级通知
+ * user:“简单可靠易用”+(开关只表达一件事：手机进后台时要不要用一条低优先级通知
  * 把连接留在前台服务里；连接协议与身份都不受影响)。
  */
 const KEEP_ALIVE_KEY = 'sunday.p2p.keepAlive'

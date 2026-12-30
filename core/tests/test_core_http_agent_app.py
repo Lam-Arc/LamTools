@@ -472,6 +472,16 @@ def test_core_agent_http_app_owns_attachment_storage(tmp_path: Path, isolated_co
         attachment = uploaded.json()
         preview = client.get(f"/api/core/attachments/{attachment['id']}/preview")
         listed = client.get("/api/core/sessions/thread-attachment/attachments")
+        long_text = "\u4e2d" * 66667 + "\u6587"
+        long_uploaded = client.post(
+            "/api/core/sessions/thread-preview/attachments",
+            files={"file": ("long.txt", long_text.encode("utf-8"), "text/plain")},
+        )
+        assert long_uploaded.status_code == 200
+        long_preview = client.get(f"/api/core/attachments/{long_uploaded.json()['id']}/preview")
+        assert long_preview.status_code == 200
+        prefix, _ = long_preview.json()["text"].split("\n\n...", 1)
+        assert prefix == "\u4e2d" * 66666
         study_uploaded = client.post(
             "/api/core/sessions/study:main/attachments",
             files={"file": ("study.txt", b"study attachment", "text/plain")},
@@ -616,7 +626,9 @@ def test_core_http_sessions_survive_app_restart(tmp_path: Path, isolated_config_
         response = client.get("/api/core/sessions")
 
     assert response.status_code == 200
-    assert response.json() == [
+    sessions = response.json()
+    assert sum(s["id"].startswith("sunday:protagonist:") for s in sessions) == 1
+    assert [s for s in sessions if not s["id"].startswith("sunday:protagonist:")] == [
         {
             "id": "persisted-thread",
             "member_id": "core",
@@ -628,14 +640,16 @@ def test_core_http_sessions_survive_app_restart(tmp_path: Path, isolated_config_
                 "runtime_preferences": {
                     "base_tier": "full_edit",
                     "base_allow_access_outside_workdir": False,
-                    "permission_preset": "ask",
+                    "permission_preset": "auto",
                 },
             },
             "created_at": created.json()["created_at"],
             "updated_at": updated.json()["updated_at"],
         }
     ]
-    assert asyncio.run(list_core_cli_sessions(core_db=core_db)) == [
+    cli_sessions = asyncio.run(list_core_cli_sessions(core_db=core_db))
+    assert sum(s["thread_id"].startswith("sunday:protagonist:") for s in cli_sessions) == 1
+    assert [s for s in cli_sessions if not s["thread_id"].startswith("sunday:protagonist:")] == [
         {
             "thread_id": "persisted-thread",
             "status": "idle",
@@ -678,9 +692,9 @@ def test_core_http_session_delete_removes_persisted_thread(tmp_path: Path, isola
         work_root=tmp_path / "workspace",
     )
     with TestClient(restarted_app) as client:
-        assert client.get("/api/core/sessions").json() == []
+        assert [s for s in client.get("/api/core/sessions").json() if not s["id"].startswith("sunday:protagonist:")] == []
         assert client.get("/api/core/sessions/deleted-thread").status_code == 404
-    assert asyncio.run(list_core_cli_sessions(core_db=core_db)) == []
+    assert [s for s in asyncio.run(list_core_cli_sessions(core_db=core_db)) if not s["thread_id"].startswith("sunday:protagonist:")] == []
 
 
 def test_project_http_round_trip_survives_restart_and_uses_agents_md(tmp_path: Path, isolated_config_root: Path) -> None:
@@ -732,7 +746,7 @@ def test_project_http_round_trip_survives_restart_and_uses_agents_md(tmp_path: P
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
 
@@ -756,7 +770,7 @@ def test_project_http_round_trip_survives_restart_and_uses_agents_md(tmp_path: P
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
         assert client.post(
@@ -873,7 +887,7 @@ def test_project_http_delete_rejects_active_session_and_app_server_uses_project_
             "runtime_preferences": {
                 "base_tier": "full_edit",
                 "base_allow_access_outside_workdir": False,
-                "permission_preset": "ask",
+                "permission_preset": "auto",
             },
         }
         assert client.patch(f"/api/core/sessions/{session_id}", json={"status": "running"}).status_code == 200
@@ -1128,10 +1142,13 @@ def test_core_agent_http_app_exposes_shared_model_catalog_without_secrets(tmp_pa
             "thinking_budget": 10000,
             "temperature": 0.2,
             "capability": "text",
+            "output_type": "text",
             "reasoning_off_supported": True,
             "reasoning_levels": [{"value": "light", "label": "默认"}],
             "notes": "",
             "is_default": False,
+            "enabled": True,
+            "pricing": {},
             "adapter_profile_id": "",
             "extra": {},
         }
@@ -1482,7 +1499,13 @@ def test_health_reports_absent_global_default_model_honestly(
             model_id="",
         )
         with TestClient(app) as client:
-            health = client.get("/api/health").json()
+            # Startup recovery is asynchronous; wait for genuine readiness.
+            deadline = time.monotonic() + 10
+            while True:
+                health = client.get("/api/health").json()
+                if health.get("startup", {}).get("state") == "done" or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
 
     assert health["status"] == "ok"
     assert health["model"] == ""
@@ -1491,3 +1514,157 @@ def test_health_reports_absent_global_default_model_honestly(
     messages = [record.getMessage() for record in caplog.records]
     assert any("No global default model is configured" in m for m in messages)
     assert not any("is not usable" in m for m in messages)
+
+
+@pytest.mark.parametrize("strategy", ["new", "fixed"])
+def test_arrange_session_strategy_dispatches_each_occurrence_through_real_rpc(
+    tmp_path: Path, isolated_config_root: Path, strategy: str,
+) -> None:
+    """Exercise the production runner, operation catalog and persisted project sessions."""
+    import uuid
+
+    _write_jsonc_config(isolated_config_root)
+    root = tmp_path / "workspace"
+    root.mkdir()
+    database = tmp_path / "arrange-sessions.db"
+    app = create_core_agent_http_app(
+        model_id="model-record", core_db=database,
+        data_dir=tmp_path / "core-data", work_root=root,
+    )
+    owner = "arrange-fixture-owner"
+    event_type = "fixture.arrange.session"
+    ids = []
+    actual_threads = []
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/core/app-server") as websocket:
+            _initialize_websocket(websocket)
+            request_id = 2
+
+            def rpc(method, params):
+                nonlocal request_id
+                request_id += 1
+                websocket.send_json({"id": request_id, "method": method, "params": params})
+                response = _receive_rpc_response(websocket, request_id)
+                assert "error" not in response, response
+                return response["result"]
+
+            params = {
+                "thread_id": owner, "work_root": str(root), "kind": "focus",
+                "operation": "goal.create", "payload": {"objective": "Isolated scheduled fixture"},
+                "trigger": {"type": "event", "key": event_type}, "max_runs": 2,
+            }
+            # Omit the strategy for new to exercise the actual default.
+            if strategy == "fixed":
+                params["session_strategy"] = "fixed"
+            job = rpc("arrange.create", params)["job"]
+            assert job["session_strategy"] == strategy
+            for index in range(2):
+                emission = rpc("arrange.signal", {"key": event_type, "event_id": f"fixture-{index}"})
+                assert emission["signalled"] == 1
+                occurrence_id = emission["occurrences"][0]["id"]
+                ids.append(occurrence_id)
+                deadline = time.monotonic() + 15
+                while True:
+                    occurrence = rpc("arrange.occurrence.get", {"occurrence_id": occurrence_id})["occurrence"]
+                    if occurrence["status"] == "completed":
+                        break
+                    assert occurrence["status"] not in {"failed", "cancelled"}, occurrence
+                    assert time.monotonic() < deadline, occurrence
+                    time.sleep(0.05)
+                goal = occurrence["result"]["payload"]["goal"]
+                expected = owner if strategy == "fixed" else "arrange_thread_" + uuid.uuid5(
+                    uuid.NAMESPACE_URL, f"sunday:arrange:{job['id']}:{occurrence_id}",
+                ).hex
+                assert goal["thread_id"] == expected
+                actual_threads.append(expected)
+                if strategy == "fixed" and index == 0:
+                    rpc("goal.update", {"thread_id": owner, "goal_id": goal["id"], "status": "archived"})
+                if strategy == "new":
+                    # The new conversation is registered and accessible using the real session API.
+                    assert client.get(f"/api/core/sessions/{expected}").status_code == 200
+
+            assert rpc("arrange.get", {"job_id": job["id"]})["job"]["status"] == "completed"
+            assert rpc("arrange.signal", {"key": event_type})["signalled"] == 0
+
+    assert len(set(actual_threads)) == (2 if strategy == "new" else 1)
+
+    async def verify_after_close():
+        db = await open_core_app_db(database)
+        try:
+            for occurrence_id, thread in zip(ids, actual_threads):
+                occurrence = await ArrangeManager(db.arrange_store).get_occurrence(occurrence_id)
+                assert occurrence.status == "completed"
+                goal_id = occurrence.result["payload"]["goal"]["id"]
+                assert (await db.goal_store.get(goal_id)).thread_id == thread
+        finally:
+            await db.close()
+
+    asyncio.run(verify_after_close())
+
+def test_lb25_deleted_project_no_longer_has_active_delegations(tmp_path, monkeypatch, isolated_config_root):
+    _write_jsonc_config(isolated_config_root)
+    from lamtools_core.app.live_plugin_service import LiveTurnService
+
+    async def reject(self, **kwargs):
+        return {"ok": False, "code": "SESSION_BUSY", "error": "QA pre-acceptance rejection"}
+
+    monkeypatch.setattr(LiveTurnService, "_deliver_message", reject)
+    monkeypatch.setenv("LAMTOOLS_MEMORY_DREAMING", "0")
+
+    def make_app():
+        return create_core_agent_http_app(model_id="model-record", core_db=tmp_path/"core.db",
+            data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+
+    def calls(client, app):
+        auth = {"Authorization": "Bearer " + app.state.sunday_api_key.read()}
+        def post(op, body):
+            return client.post("/api/sunday/v1/operations/conversation."+op, json=body, headers=auth)
+        return post
+
+    app = make_app()
+    with TestClient(app) as client:
+        post = calls(client, app)
+        home = post("protagonist", {}).json()["thread_id"]
+        def create(name):
+            response = client.post("/api/core/projects", json={"work_root":str(tmp_path/name), "name":name})
+            assert response.status_code in (200, 201), response.text
+            return response.json()
+        removed = create("Removed")
+        kept = create("Kept")
+        def submit(project, key):
+            response = post("submit", {"thread_id":project["session"]["id"], "source_thread_id":home,
+                "text":key, "client_message_id":key})
+            assert response.status_code == 409, response.text
+        def ledger(**kwargs):
+            response = post("delegations", {"thread_id":home, **kwargs})
+            assert response.status_code == 200, response.text
+            return response.json()
+        submit(removed, "old pending")
+        submit(removed, "verified result")
+        confirmed = ledger()["tasks"][0]["id"]
+        assert post("confirm_outcome", {"thread_id":home, "delegation_id":confirmed,
+            "kind":"completed", "summary":"Original verified result", "client_message_id":"final"}).status_code == 200
+        submit(kept, "keep pending")
+        submit(removed, "new pending")
+        assert len(ledger(limit=1)["active_tasks"]) == 3
+        deletion = client.delete("/api/core/projects/" + removed["project"]["id"])
+        assert deletion.status_code in (200, 204), deletion.text
+        state = ledger(limit=1)
+        assert [x["summary"] for x in state["active_tasks"]] == ["keep pending"], state
+        assert state["tasks"][0]["status"] == "cancelled"
+        assert state["tasks"][0]["target_available"] is False
+        assert state["active_tasks"][0]["target_available"] is True
+        rows = {x["summary"]:x for x in ledger()["tasks"]}
+        assert rows["old pending"]["status"] == "cancelled"
+        assert rows["verified result"]["outcome_status"] == "confirmed"
+        assert rows["verified result"]["status"] == "completed"
+        assert len(state["recent_outcomes"]) == 1
+        assert state["recent_outcomes"][0]["target_available"] is False
+
+    app = make_app()
+    with TestClient(app) as client:
+        post = calls(client, app)
+        state = post("delegations", {"thread_id":home, "limit":1}).json()
+        assert [x["summary"] for x in state["active_tasks"]] == ["keep pending"]
+        assert state["tasks"][0]["status"] == "cancelled"
+        assert state["recent_outcomes"][0]["summary"] == "Original verified result"

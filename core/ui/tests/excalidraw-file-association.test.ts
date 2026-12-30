@@ -1,4 +1,4 @@
-// 说明：(文件树通过插件声明打开对应文件，保持项目与文件的独立身份)。
+// user:“该修就修，不用停下”+(文件树通过插件声明打开对应文件，保持项目与文件的独立身份)。
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { mount } from '@vue/test-utils'

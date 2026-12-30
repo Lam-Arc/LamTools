@@ -1,6 +1,6 @@
 """browser 工具：让 Agent 像用浏览器一样用内置浏览器。
 
-说明：
+user:“让 Agent Loop 能直接调用：打开/切换标签、快照、点击、输入、等待、截图”+
 (全部基于 `ref`：快照给出稳定编号，点击/输入只认编号，不接受选择器之外的即席脚本)。
 
 一次调用做一件事：
@@ -10,10 +10,10 @@
 - 标签：``open`` / ``activate`` / ``close``
 - 接管：``control``（看归属，或让用户把控制权交回 Agent）
 - 搜索：``search`` / ``open_result`` / ``read_page`` / ``inspect_page``
-  (说明：
+  (user:“让 Sunday 的内置浏览器同时承担普通网页浏览、Agent 网页搜索和网页信息获取”+
    search 走真实浏览器、返回结构化结果；结果 ID 只在本次搜索会话内有效)
 
-说明：(高风险动作带 `intent`，宿主会拒绝未经审批的 payment/delete/publish/auth)。
+user:“只读与写分级”+(高风险动作带 `intent`，宿主会拒绝未经审批的 payment/delete/publish/auth)。
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ BROWSER_TOOL_DESCRIPTION = (
     "在 Sunday 内置浏览器里看网页、点按钮、填表、等结果、截图、做搜索。"
     "固定流程：open 打开站点 → snapshot 拿 refs（可交互元素编号）→ click/type 等基于 ref 操作 "
     "→ waitFor 等结果 → screenshot 确认。"
-    # 说明：(点击打开新标签时，直接使用结果里返回的目标标签 ID)。
+    # user:“这是工具返回值和实际状态不同步”+(点击打开新标签时，直接使用结果里返回的目标标签 ID)。
     "click 打开新标签时，content.tab 是新标签 ID，content.sourceTab 是点击来源。"
     "搜索用 search：给出 query，返回结构化结果（标题/摘要/链接/来源/是否广告），"
     "再用 open_result 打开某条结果、read_page 读正文。"
@@ -75,7 +75,7 @@ DEFAULT_TIMEOUTS = {
     "control": 8.0,
 }
 DEFAULT_ACT_TIMEOUT = 20.0
-# 说明：(给点击后创建原生标签预留时间，与桌面通道的时限一致)。
+# user:“这是工具返回值和实际状态不同步”+(给点击后创建原生标签预留时间，与桌面通道的时限一致)。
 CLICK_TIMEOUT = 30.0
 
 BROWSER_TOOL_SCHEMA: dict[str, Any] = {
@@ -227,7 +227,7 @@ def _instruction(args: dict[str, Any], action: str, *, approved: bool) -> dict[s
     instruction: dict[str, Any] = {"op": action}
     if args.get("ref"):
         instruction["ref"] = str(args["ref"])
-    # 说明：(搜索流程没有 snapshot 的 ref，用页面自带的搜索框选择器定位)。
+    # user:“你就模拟手动输入”+(搜索流程没有 snapshot 的 ref，用页面自带的搜索框选择器定位)。
     if args.get("selector"):
         instruction["selector"] = str(args["selector"])
     for key in ("text", "value", "key"):
@@ -279,7 +279,7 @@ def _read_page_payload(tab: str, args: dict[str, Any]) -> dict[str, Any]:
         timeout=DEFAULT_TIMEOUTS["read_page"],
     )
     page_url = str(page.get("url") or "")
-    # 说明：(读到搜索引擎结果页时不能把「热搜榜/相关搜索」当正文：
+    # user:“Agent 打开结果，能继续读取网页正文”+(读到搜索引擎结果页时不能把「热搜榜/相关搜索」当正文：
     # 那是列表页，不是文章；直接告诉调用方下一步该用哪个接口)。
     if search_adapters.detect(page_url) is not None:
         return {
@@ -414,7 +414,7 @@ def handle(call: ToolCall, *, work_root: str | Path = "", approved: bool = False
         }
 
     if action == "search":
-        # 说明：
+        # user:“用户只需提出搜索需求，Agent 即可调用内置浏览器完成搜索、筛选、阅读与结果整理”+
         # (结构化提取与清洗在 search 包里；这里只负责把参数翻成一次搜索并原样返回状态与诊断)。
         from lamtools_core.browser.search import engine as search_engine
         from lamtools_core.browser.search.models import RequestError, SearchRequest
@@ -446,7 +446,7 @@ def handle(call: ToolCall, *, work_root: str | Path = "", approved: bool = False
         session_id = str(args.get("session") or "").strip()
         result_id = str(args.get("resultId") or "").strip()
         if not tab and session_id and result_id:
-            # 说明：(给会话+结果 ID 就直接打开那条结果再读，
+            # user:“优先复用当前浏览器会话”+(给会话+结果 ID 就直接打开那条结果再读，
             # 模型不用先 open 再猜哪个标签是正文)。
             from lamtools_core.browser.search import engine as search_engine
             from lamtools_core.browser.search.sessions import SessionError
@@ -501,7 +501,7 @@ def handle(call: ToolCall, *, work_root: str | Path = "", approved: bool = False
 
 
 def host_approval(metadata: dict[str, Any] | None) -> bool:
-    """说明：
+    """user:“批准后由宿主置位 approved（模型参数不能自批）”+
 
     批准只有一个来源：宿主/审批闸门写进 ``call.metadata["approval"]`` 的结论
     （``prepare_approved_call`` 在用户批准后写入 ``approved=True``；运行档已授权时写入
@@ -522,7 +522,7 @@ def make_browser_handler(work_root: str | Path = ""):
     """返回 async handler；所有等待都放到线程里，不占事件循环。"""
 
     async def handler(call: ToolCall) -> ToolResult:
-        # 说明：(arguments 里的 approved 一律不看，只认宿主写的 metadata)。
+        # user:“模型参数不能自批”+(arguments 里的 approved 一律不看，只认宿主写的 metadata)。
         approved = host_approval(call.metadata)
         try:
             outcome = await asyncio.to_thread(handle, call, work_root=work_root, approved=approved)

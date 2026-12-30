@@ -33,7 +33,7 @@
     </div>
 
     <footer class="wf-edge-condition-foot">
-      <!-- 说明：(条件编辑操作复用紧凑按钮并保留原有保存和取消行为)。 -->
+      <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(条件编辑操作复用紧凑按钮并保留原有保存和取消行为)。 -->
       <button class="btn btn--secondary btn--sm" type="button" @click="$emit('close')">{{ t("取消") }}</button>
       <button class="btn btn--primary btn--sm" type="button" @click="apply">{{ t("应用") }}</button>
     </footer>
@@ -102,6 +102,7 @@ onUnmounted(() => {
   overflow: hidden;
   border: 1px solid var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-background);
   color: var(--theme-main-text);
   box-shadow: var(--shadow-md);

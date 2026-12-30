@@ -29,7 +29,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// 说明：(电脑换发配对码时，图片、倒计时和复制始终对应同一张码)。
+// user:“三项全做”+(电脑换发配对码时，图片、倒计时和复制始终对应同一张码)。
 it('updates the desktop pairing code on push and ignores a superseded QR render', async () => {
   const first = 'sunday2:first'
   const middle = 'sunday2:middle'
@@ -153,7 +153,7 @@ it('keeps one-time service controls separate from the startup preference', async
   ])
 })
 
-// 说明：
+// user:“修完之后，去找远程连接/跨网通信/跨设备使用中最不稳定/问题最大的地方 修掉，并列出候选”+
 // (中继卡住后，桌面设备页会收到明确的启动失败状态，并能再次尝试)。
 it('shows startup timeout pushed by the desktop and leaves the pairing action available', async () => {
   const panel = openPanel(async () => ({}))
@@ -167,7 +167,7 @@ it('shows startup timeout pushed by the desktop and leaves the pairing action av
   expect(panel.get<HTMLButtonElement>('[data-p2p-generate]').element.disabled).toBe(false)
 })
 
-// 说明：(面板换过当前设备后，重试仍按原传输编号执行)。
+// user:“全部处理并继续寻找”+(面板换过当前设备后，重试仍按原传输编号执行)。
 it('retries the original transfer by ID even when another device is selected', async () => {
   const invoke = vi.fn(async (command: string) => {
     if (command === 'p2p_status') return {

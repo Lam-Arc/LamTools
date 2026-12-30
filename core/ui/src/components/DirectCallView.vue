@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
-// 说明：(刷新按钮使用旋转动效，运行状态由立方标记呈现)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(调用台加载和运行状态复用共享旋转动效)。
 import '@/styles/sunday-spinner.css'
 /**
  * DirectCallView — 调用台。
@@ -10,7 +10,7 @@ import '@/styles/sunday-spinner.css'
  * 交互跟着模型的输出类型走：文本给提示词与采样参数，图片给尺寸与张数，
  * 视频给时长与比例，音频给声音与格式。
  *
- * 说明：
+ * user:“该做的你都做一下 把它给打磨成熟”
  * +(文本边跑边出字、失败的一条能单独重跑、历史能筛能翻页、生图工具配好的模型能一键带进来。)
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -24,11 +24,12 @@ import {
   RotateCw,
   Sparkles,
   Square,
-  Trash2,
+  Trash2
 } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
-// 说明：(调用历史筛选复用标签键盘导航)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(调用历史筛选复用标签键盘导航)。
 import { onTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
+import { credentialsConfigured } from '@/components/model-catalog/access'
 import UiSelect from '@/components/UiSelect.vue'
 
 type OutputType = 'text' | 'image' | 'video' | 'audio'
@@ -40,6 +41,7 @@ interface DirectModel {
   display_name: string
   provider_id: string
   provider_name: string
+  catalog_provider_id?: string
   output_type: OutputType
   capability: string
   context_window: number
@@ -48,6 +50,7 @@ interface DirectModel {
   thinking_supported: boolean
   pricing: Record<string, number>
   has_api_key: boolean
+  key_optional?: boolean
   notes: string
 }
 
@@ -96,9 +99,9 @@ const props = withDefaults(defineProps<{
   projectId?: string | null
   workRoot?: string | null
   bandActions?: boolean
-  /** 说明：(嵌进设置里时不再自带整版页面的标题栏)。 */
+  /** user:“放进设置-模型与供应商里面作为一个子功能”+(嵌进设置里时不再自带整版页面的标题栏)。 */
   embedded?: boolean
-  /** 说明：(隔离展厅不读取或写入真实调用参数)。 */
+  /** user:“交互测试”+(隔离展厅不读取或写入真实调用参数)。 */
   persistParameters?: boolean
 }>(), { persistParameters: true })
 
@@ -140,7 +143,8 @@ const selectedModel = computed(() => models.value.find(model => model.model_reco
 const outputType = computed<OutputType>(() => selectedModel.value?.output_type || 'text')
 const prompts = computed(() => inputText.value.split('\n').map(line => line.trim()).filter(Boolean))
 const promptCount = computed(() => prompts.value.length)
-const modelReady = computed(() => Boolean(selectedModel.value?.has_api_key))
+// (与首次配置共用免填判定；本机模型无持久密钥也可运行文本直调。)
+const modelReady = computed(() => credentialsConfigured(selectedModel.value))
 const hasImageModel = computed(() => models.value.some(model => model.output_type === 'image'))
 
 const outputOptions: Array<{ value: OutputType; label: string }> = [
@@ -261,7 +265,7 @@ function applyStoredParams(modelId: string): void {
 /* ---- 数据加载 ---- */
 
 async function loadCatalog(): Promise<void> {
-  // 说明：(只使用最近一次项目模型请求的结果)。
+  // user:“确保视觉、功能和交互不退化”+(只使用最近一次项目模型请求的结果)。
   const generation = ++catalogGeneration
   let result: Record<string, unknown>
   try { result = await props.requestRpc('direct.catalog', { project_id: props.projectId || '' }) }
@@ -278,7 +282,7 @@ async function loadCatalog(): Promise<void> {
 }
 
 async function loadHistory(reset = true): Promise<void> {
-  // 说明：(筛选切换后忽略旧结果，分页期间防止重复加载)。
+  // user:“确保视觉、功能和交互不退化”+(筛选切换后忽略旧结果，分页期间防止重复加载)。
   if (!reset && historyPageLoading.value) return
   const generation = reset ? ++historyGeneration : historyGeneration
   const offset = reset ? 0 : historyOffset.value
@@ -348,7 +352,7 @@ function buildParams(): Record<string, unknown> {
 }
 
 async function run(): Promise<void> {
-  // 说明：(请求创建期间阻止重复提交，避免启动多次调用)。
+  // user:“确保视觉、功能和交互不退化”+(请求创建期间阻止重复提交，避免启动多次调用)。
   if (!selectedModel.value || !promptCount.value || running.value || submitting.value) return
   if (!modelReady.value) {
     error.value = t('这个供应商还没有密钥，先到 设置 → 模型与供应商 补上')
@@ -368,9 +372,9 @@ async function run(): Promise<void> {
       params,
       project_id: props.projectId || '',
     })
-    // 说明：(页面关闭或切换项目后，迟到的启动响应不能继续轮询)。
+    // user:“确保视觉、功能和交互不退化”+(页面关闭或切换项目后，迟到的启动响应不能继续轮询)。
     if (disposed || generation !== contextGeneration) return
-    // 说明：(请求期间切换模型时仍把参数记在发起调用的模型上)。
+    // user:“确保视觉、功能和交互不退化”+(请求期间切换模型时仍把参数记在发起调用的模型上)。
     writeStoredParams(modelId, params)
     activeCall.value = result.call as DirectCall
     running.value = !activeCall.value.finished
@@ -505,7 +509,7 @@ async function removeCall(call: DirectCall, event: Event): Promise<void> {
   removingCalls.add(call.id)
   const context = contextGeneration
   let suspendedPoll: number | undefined
-  // 说明：(只暂停正在删除的记录；已有查询的回包或 404 不能让记录复活。)
+  // user:“确保视觉、功能和交互不退化”+(只暂停正在删除的记录；已有查询的回包或 404 不能让记录复活。)
   if (activeCall.value?.id === call.id && running.value) {
     stopPolling()
     suspendedPoll = pollGeneration
@@ -600,9 +604,9 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
 </script>
 
 <template>
-  <!-- 说明：(同一个组件：独立页面时占满整版，嵌进设置时只作为分区内的子视图)。 -->
+  <!-- user:“放进设置-模型与供应商里面作为一个子功能”+(同一个组件：独立页面时占满整版，嵌进设置时只作为分区内的子视图)。 -->
   <div class="direct-call" :class="embedded ? 'direct-call--embedded' : 'full-area-view'" :data-direct-embedded="embedded ? '' : undefined" data-ui-id="direct-call.root" @keydown="onComposerKeydown">
-    <!-- 说明：(调用台复用标题、面板和反馈的实际页面样式)。 -->
+    <!-- user:“这个组内的 UI 设计与风格”+(调用台复用标题、面板和反馈的实际页面样式)。 -->
     <header class="dc-head sunday-page-heading">
       <div class="dc-heading">
         <span class="dc-mark" aria-hidden="true"><Sparkles :size="16" :stroke-width="1.8" /></span>
@@ -642,8 +646,8 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
           >
             <span class="dc-model-name">{{ model.display_name }}</span>
             <span class="dc-model-meta">
-              {{ model.provider_name || model.provider_id }}
-              <i v-if="!model.has_api_key" class="dc-warn">{{ t('缺密钥') }}</i>
+              {{ model.catalog_provider_id ? t('本地部署') : model.provider_name || model.provider_id }}
+              <i v-if="!credentialsConfigured(model)" class="dc-warn">{{ t('缺密钥') }}</i>
             </span>
           </button>
         </template>
@@ -832,7 +836,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
           >{{ item.label }}</button>
         </div>
         <p v-if="!history.length" class="dc-history-empty">{{ t('还没有调用记录') }}</p>
-        <!-- 说明：(记录和删除为独立按钮，键盘可直接删除而不会打开记录)。 -->
+        <!-- user:“确保视觉、功能和交互不退化”+(记录和删除为独立按钮，键盘可直接删除而不会打开记录)。 -->
         <div
           v-for="call in history"
           :key="call.id"
@@ -860,7 +864,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
 </template>
 
 <style scoped>
-/* 说明：(嵌入式只去掉整版页面的内外边距，内部排版一字不动)。 */
+/* user:“放进设置-模型与供应商里面作为一个子功能”+(嵌入式只去掉整版页面的内外边距，内部排版一字不动)。 */
 .direct-call--embedded {
   padding: 0;
 }
@@ -888,6 +892,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   width: 30px;
   height: 30px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-control-background);
   color: var(--theme-control-text);
   flex: 0 0 auto;
@@ -904,6 +909,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   gap: 4px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 68%, transparent);
   cursor: pointer;
@@ -938,6 +944,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: var(--space-6) var(--space-3);
   border: 1px dashed var(--theme-main-border);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   text-align: center;
 }
 
@@ -985,6 +992,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   text-align: left;
@@ -1029,6 +1037,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 5px 7px;
   border: 1px dashed var(--theme-main-border);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 62%, transparent);
   font-size: 11px;
@@ -1068,6 +1077,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-background);
   color: var(--theme-composer-text);
   font: inherit;
@@ -1165,6 +1175,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: var(--space-2);
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 9%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-soft-background);
 }
 
@@ -1213,6 +1224,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   width: 100%;
   max-width: 520px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
 }
 
@@ -1235,6 +1247,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   width: 26px;
   height: 26px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-main-background) 78%, transparent);
   color: var(--theme-main-text) !important;
   opacity: 0;
@@ -1294,6 +1307,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
 .dc-history-filters button {
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 52%, transparent);
   font-size: 10.5px;
@@ -1328,6 +1342,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   text-align: left;
@@ -1363,6 +1378,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   background: transparent;
   cursor: pointer;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: 0;
   color: color-mix(in srgb, var(--theme-main-text) 55%, transparent);
 }
@@ -1382,6 +1398,7 @@ onBeforeUnmount(() => { disposed = true; contextGeneration++; historyGeneration+
   padding: 5px 7px;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--theme-main-text) 58%, transparent);
   font-size: 11px;

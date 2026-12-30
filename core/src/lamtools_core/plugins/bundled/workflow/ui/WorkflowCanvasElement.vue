@@ -148,6 +148,7 @@ function pushUpdate(): void {
   min-height: 20px;
   border: 1px solid color-mix(in srgb, var(--wf-decoration-color, var(--theme-main-text)) 30%, var(--theme-main-border));
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--wf-decoration-color, var(--theme-main-text)) 6%, var(--theme-main-background));
   color: var(--theme-main-text);
   box-shadow: var(--shadow-sm);
@@ -159,7 +160,7 @@ function pushUpdate(): void {
 .wf-canvas-element.kind-frame { border-width: 2px; }
 .wf-canvas-element.kind-note { background: color-mix(in srgb, var(--yellow, #d59f27) 17%, var(--theme-main-background)); }
 .wf-canvas-element.kind-comment { background: color-mix(in srgb, var(--purple) 10%, var(--theme-main-background)); }
-.wf-canvas-element.kind-reroute { display: grid; place-items: center; border-radius: 50%; background: var(--theme-main-background); }
+.wf-canvas-element.kind-reroute { display: grid; place-items: center; border-radius: 50%; corner-shape: round; background: var(--theme-main-background); }
 .wf-resize-handle {
   position: absolute;
   z-index: 2;
@@ -180,7 +181,7 @@ function pushUpdate(): void {
   border-right: 1px solid color-mix(in srgb, var(--theme-main-text) 45%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--theme-main-text) 45%, transparent);
 }
-.wf-reroute-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--wf-decoration-color, var(--blue)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wf-decoration-color, var(--blue)) 18%, transparent); }
+.wf-reroute-dot { width: 10px; height: 10px; border-radius: 50%; corner-shape: round; background: var(--wf-decoration-color, var(--blue)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wf-decoration-color, var(--blue)) 18%, transparent); }
 .wf-decoration-head { display: flex; align-items: center; gap: var(--space-1); min-height: 26px; padding: var(--space-1) var(--space-2); }
 .wf-decoration-title { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; caret-color: inherit; font-size: 11px; font-weight: 650; }
 .wf-decoration-kind { flex: 0 0 auto; color: color-mix(in srgb, var(--theme-main-text) 52%, transparent); font-size: 9px; }

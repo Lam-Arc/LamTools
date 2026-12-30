@@ -1,4 +1,4 @@
-"""说明：(批量凭据状态复用原所有者视图，不读取或输出凭据值)。"""
+"""user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(批量凭据状态复用原所有者视图，不读取或输出凭据值)。"""
 import re
 
 
@@ -29,7 +29,7 @@ class PluginCredentialController:
         credentials = self._store.for_scope(self._scope)
         result = {}
         for ref, info in credentials.describe_many(refs).items():
-            # 说明：(逐字段投影现有元数据，绝不读取或输出机密值)。
+            # user:“复用原宿主权威”+(逐字段投影现有元数据，绝不读取或输出机密值)。
             result[ref] = {"configured": info.configured, "source": info.source, "writable": info.writable}
         self._check()
         return result
@@ -40,14 +40,14 @@ class PluginCredentialController:
         credentials._key(ref)
         if action == "set":
             credentials._value(value)
-        # 说明：(只调用当前插件的原加密凭据写入，响应绝不包含密值)。
+        # user:“复用原宿主权威”+(只调用当前插件的原加密凭据写入，响应绝不包含密值)。
         try:
             if action == "set":
                 credentials.set(ref, value)
             else:
                 credentials.unset(ref)
         except Exception:
-            # 说明：(底层写入报错可能发生在提交后，避免泄露原错误与密值)。
+            # user:“完成真实接口、参数/错误、作用域、取消/清理”+(底层写入报错可能发生在提交后，避免泄露原错误与密值)。
             try:
                 self._check()
             except RuntimeError:
@@ -56,7 +56,7 @@ class PluginCredentialController:
         try:
             self._check()
         except RuntimeError:
-            # 说明：(已提交后绑定变化不能声称回滚，明确告知可能已变化)。
+            # user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(已提交后绑定变化不能声称回滚，明确告知可能已变化)。
             raise CredentialControllerError("credentials/host-changed", "Credential binding changed after write", may_have_changed=True) from None
 
     def set(self, ref, value):

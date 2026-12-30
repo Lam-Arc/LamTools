@@ -1,4 +1,4 @@
-// 说明：技能页验收测试：
+// user:“skill 界面也做成瀑布流，并分组管理”+技能页验收测试：
 // 卡片瀑布流渲染、分组筛选、卡片上改分组、分组管理面板（新建/删除）。
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
@@ -63,7 +63,7 @@ describe('CoreSkillsEditor masonry wall', () => {
     const wrapper = mount(CoreSkillsEditor, { props: { requestRpc: makeRpc() } })
     await flushPromises()
 
-    // 说明：(卡片直接写调用次数与最近时间)。
+    // user:“我希望能够在插件界面中看见 skill 的调用统计”+(卡片直接写调用次数与最近时间)。
     const alphaUsage = wrapper.get('[data-skill-card="alpha"] [data-skill-usage]')
     expect(alphaUsage.text()).toContain('调用 7 次')
     expect(alphaUsage.text()).toContain('5 分钟前')

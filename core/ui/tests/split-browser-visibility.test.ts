@@ -21,7 +21,7 @@ vi.mock('@/helpers/openUrl', () => ({ openExternalUrl: vi.fn() }))
 
 afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks(); localStorage.clear() })
 
-// 说明：(恢复的后台浏览器标签不预建子 WebView，等标签真正显示时才加载网页)。
+// user:“审查分屏代码，并优化”+(恢复的后台浏览器标签不预建子 WebView，等标签真正显示时才加载网页)。
 describe('split browser lazy creation', () => {
   it('waits for the tab to become visible before creating the native page', async () => {
     const wrapper = mount(CoreSplitBrowser, { props: {

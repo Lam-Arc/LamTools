@@ -7,7 +7,7 @@ import RemoteConnectionPanel from '../src/components/RemoteConnectionPanel.vue'
 const { listen } = vi.hoisted(() => ({ listen: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen }))
 
-// 说明：(扫码后，电脑上无需刷新或展开就能处理配对申请)。
+// user:“针对远程连接/设备配对 去查修目前用户体验最差的一点，并列出接下来的候选”+(扫码后，电脑上无需刷新或展开就能处理配对申请)。
 it.each([
   ['确认', 'p2p_confirm_device'],
   ['拒绝', 'p2p_reject_device'],

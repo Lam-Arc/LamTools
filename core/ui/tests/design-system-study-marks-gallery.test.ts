@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(标记操作不接触真实会话)。
+// user:“直接渲染项目真实组件…交互测试”+(标记操作不接触真实会话)。
 it('previews mark actions and empty state locally', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

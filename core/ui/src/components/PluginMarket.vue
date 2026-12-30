@@ -1,7 +1,7 @@
 <template>
-  <!-- 说明：(沿用现有工作台主题，以插件用途、版本和安装状态组织市场)。 -->
+  <!-- user:“插件页再加上插件市场的界面…你自己设计”+(沿用现有工作台主题，以插件用途、版本和安装状态组织市场)。 -->
   <section class="market" :aria-label="t('插件市场')" :aria-busy="loading || Boolean(busy)">
-    <!-- 说明：(市场条目使用与已安装插件相同的标题和边框层次)。 -->
+    <!-- user:“这个组内的 UI 设计与风格”+(市场条目使用与已安装插件相同的标题和边框层次)。 -->
     <div class="market-heading sunday-page-heading">
       <div><h2 class="sunday-page-title">{{ t('从 GitHub 安装插件') }}</h2><p>{{ t('独立发布，按需安装。网络拓展可用时自动优化下载，安装前校验文件。') }}</p></div>
       <button class="btn btn--secondary" type="button" :disabled="loading || Boolean(busy)" @click="load"><RefreshCw :size="14" :class="{ 'sunday-spin sunday-spin--slow': loading }" />{{ t('检查更新') }}</button>
@@ -35,15 +35,15 @@
 
 <script setup lang="ts">
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
-// 说明：(市场加载与安装复用共享旋转反馈并保留速度)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(市场加载与安装复用共享旋转反馈并保留速度)。
 import '@/styles/sunday-spinner.css'
 import { onMounted, ref } from 'vue'
-import { ArrowUpRight, Check, Clapperboard, Download, Github, LoaderCircle, MessagesSquare, RefreshCw } from 'lucide-vue-next'
+import { ArrowUpRight, Check, Clapperboard, Download, Github, LoaderCircle, MessagesSquare, RefreshCw  } from 'lucide-vue-next'
 import { t } from '@/i18n/index'
 import { openExternalUrl } from '@/helpers/openUrl'
 
 interface MarketPlugin { id: string; title: string; description: string; category: string; capabilities: string[]; version: string; installed_version: string; update_available: boolean; installable: boolean; repository_url: string }
-// 说明：(展厅可注入本地链接操作，生产默认保留外部打开)。
+// user:“直接渲染项目真实组件”+(展厅可注入本地链接操作，生产默认保留外部打开)。
 const props = defineProps<{ requestRpc: (method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown>>; openRepository?: (url: string) => void | Promise<void> }>()
 function openRepository(url: string): void { void (props.openRepository ?? openExternalUrl)(url) }
 const emit = defineEmits<{ changed: [] }>()
@@ -61,7 +61,7 @@ async function load() {
     const result = await props.requestRpc('plugin.market.list', {})
     plugins.value = Array.isArray(result.plugins) ? result.plugins as MarketPlugin[] : []
     cached.value = result.source === 'cache'
-    // 说明：(目录占位行不能隐藏实际连接错误)。
+    // user:“注意一下插件市场，如果没有或者没做好的话给它做好”+(目录占位行不能隐藏实际连接错误)。
     if (result.error) error.value = String(result.error)
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
@@ -73,13 +73,13 @@ async function install(plugin: MarketPlugin) {
   busy.value = plugin.id
   error.value = ''; notice.value = ''
   try {
-    // 说明：(安装允许下载和后端验证完成，避免沿用普通查询的 30 秒等待上限)。
+    // user:“从 GitHub 等平台下载并安装”+(安装允许下载和后端验证完成，避免沿用普通查询的 30 秒等待上限)。
     const result = await props.requestRpc('plugin.market.install', { name: plugin.id }, 180_000)
     if (result.error) throw new Error(String(result.error))
-    // 说明：(只有已就绪的安装结果才能显示成功)。
+    // user:“注意一下插件市场，如果没有或者没做好的话给它做好”+(只有已就绪的安装结果才能显示成功)。
     const backend = result.backend as Record<string, unknown> | undefined
     const state = String(backend?.state || '')
-    // 说明：(更新保留禁用状态，安全模式不运行插件，均不属于启动失败)。
+    // user:“注意一下插件市场，如果没有或者没做好的话给它做好”+(更新保留禁用状态，安全模式不运行插件，均不属于启动失败)。
     if (result.available === false && state !== 'disabled' && state !== 'safe_mode') {
       throw new Error(String(backend?.error || t('插件启动失败，请在“已安装”中查看详情。')))
     }
@@ -104,7 +104,7 @@ onMounted(load)
 .market-list { display: grid; gap: var(--space-2); }
 .market > .sunday-page-status { margin-bottom: var(--space-2); }
 .market-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--space-4); align-items: start; padding: var(--space-3); }
-.market-mark { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius); background: var(--theme-main-soft-background); }
+.market-mark { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius); corner-shape: var(--sunday-g2-corner, superellipse(2)); background: var(--theme-main-soft-background); }
 .market-title { display: flex; gap: var(--space-3); align-items: baseline; margin-bottom: var(--space-2); }
 .market-title h3 { margin: 0; font-size: 16px; font-weight: 650; }
 .market-title span, .market-meta, .market-action > span { font-size: 12px; color: color-mix(in srgb, var(--text) 65%, transparent); }

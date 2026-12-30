@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 
 /**
- * 说明：(svg 围栏在普通聊天里也要渲染成图形：它以前被 autoPlotMath
+ * user:“1:矢量渲染失败”+(svg 围栏在普通聊天里也要渲染成图形：它以前被 autoPlotMath
  * 这个 Study 开关挡住，聊天里退化成一段代码。)
  */
 
@@ -51,7 +51,7 @@ describe('MarkdownRenderer svg fence', () => {
   })
 
   /**
-   * 说明：(模型把样式写在 style 属性里，
+   * user:“矢量乌漆麻黑一大坨，什么什么都看不清”+(模型把样式写在 style 属性里，
    * 属性被清洗掉后形状退回默认黑色填充。样式必须先转成表现属性。)
    */
   it('keeps inline style declarations as paint attributes', () => {

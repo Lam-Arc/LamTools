@@ -138,7 +138,7 @@ describe('MarkdownRenderer source-backed images', () => {
     ].join('')
     const outsideStudy = mount(MarkdownRenderer, { props: { content: `\`\`\`svg\n${source}\n\`\`\`` } })
     await outsideStudy.vm.$nextTick()
-    // 说明：(svg 围栏不再只在 Study 生效：聊天里同样是只读图形，
+    // user:“矢量乌漆麻黑一大坨”+(svg 围栏不再只在 Study 生效：聊天里同样是只读图形，
     // 清洗后直接内联，不再退化成代码块。)
     expect(outsideStudy.find('.study-inline-svg').exists()).toBe(true)
     expect(outsideStudy.find('pre code').exists()).toBe(false)
@@ -183,7 +183,7 @@ describe('MarkdownRenderer source-backed images', () => {
       props: { content, autoPlotMath: true, streaming: true },
     })
     await wrapper.vm.$nextTick()
-    // 说明：(闭合即渲染，所以流式阶段就该出图)
+    // user:“SVG 现在还不是流式渲染”+(闭合即渲染，所以流式阶段就该出图)
     expect(wrapper.find('.study-inline-svg').exists()).toBe(true)
 
     await wrapper.setProps({ streaming: false })

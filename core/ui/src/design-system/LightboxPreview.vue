@@ -7,7 +7,7 @@ import { htmlPreviewTarget, urlPreviewTarget } from '@/preview/target'
 import { openInLightbox, resetPreviewLightbox } from '@/preview/usePreviewLightbox'
 
 /**
- * 说明：
+ * user:“『引用』，直接将已标注/未标注则为原图直接加入输入框”+
  * (展厅没有会话输入框，缺了通道「引用」按钮就不会渲染；这里接一个只做记录的
  *  替身，让按钮在展厅里可见可点，并把收到的文件如实报出来——标注图能不能解码，
  *  一眼就能验。真实应用里接的是 LamToolsApp 的上传管线。)
@@ -36,12 +36,12 @@ provide(PREVIEW_COMPOSER_KEY, {
   },
 })
 
-// 说明：(灯箱只打开内存中的示例，不读取真实文件)。
+// user:“交互测试”+(灯箱只打开内存中的示例，不读取真实文件)。
 function openSample() {
   openInLightbox(htmlPreviewTarget('<h1>展厅示例内容</h1><p>这是一个隔离的预览示例。</p>', '示例文档'))
 }
 
-// 说明：
+// user:“灯箱应该配套缩放UI…默认大小自适应，左键可拖动”+
 // (图片示例在内存里画一张，经注入的解析函数交给真实灯箱，仍然不碰任何真实文件)。
 function sampleImageUrl(): string {
   const canvas = document.createElement('canvas')

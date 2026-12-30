@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import TextIO
 
 BACKEND_LOG_FILENAME = "backend.log"
-# 说明：(限制日志磁盘占用，并保留最近五份历史供排查)。
+# user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(限制日志磁盘占用，并保留最近五份历史供排查)。
 BACKEND_LOG_MAX_BYTES = 16 * 1024 * 1024
 BACKEND_LOG_BACKUP_COUNT = 5
 

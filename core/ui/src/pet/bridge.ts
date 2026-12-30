@@ -79,7 +79,7 @@ export async function setInteractiveRects(rects: number[][]): Promise<void> {
 /**
  * Ping 会话卡片 = 独立窗口（原生 Acrylic，与主窗口同一套材质）。
  *
- * 说明：(卡片不再画在桌宠覆盖层里，
+ * user:“卡片即窗口，把 ping 和桌宠拆分开”+(卡片不再画在桌宠覆盖层里，
  * 每张卡片一个自己的窗口，桌宠与 Ping 的卡片面解耦。)
  */
 export interface PingCardWindowInput {
@@ -106,7 +106,7 @@ export async function closePingCard(cardId: string): Promise<void> {
 /**
  * Ping 完成后打开 Sunday 本体并切到对应会话。
  *
- * 说明：(不再开卡片窗口，
+ * user:“ping完之后用一个合适的大小打开Sunday本体”+(不再开卡片窗口，
  * 直接复用主窗口的聊天与输入界面。)
  */
 export async function openMainSession(projectId: string | null, sessionId: string): Promise<void> {
@@ -116,7 +116,7 @@ export async function openMainSession(projectId: string | null, sessionId: strin
 /**
  * Ping 独立覆盖层（环/标记/标注/会话选择器）。
  *
- * 说明：(Ping 有自己的全屏覆盖层窗口，
+ * user:“你看看 ping 环 要不也自己做窗口？”+(Ping 有自己的全屏覆盖层窗口，
  * 与桌宠窗口解耦：桌宠禁用或关掉，Ping 入口照常可用。)
  */
 export async function openPingOverlay(): Promise<OverlayBounds> {
@@ -142,11 +142,11 @@ export async function setPingInputMode(mode: 'auto' | 'capture' | 'passthrough')
 /**
  * 独立截图窗口：拍下静态截图并打开专门的框选/标注窗口。
  *
- * 说明：(不再让 Ping 覆盖层吃掉整屏鼠标；
+ * user:“重新设计与实现 Ping 的框选工具”+(不再让 Ping 覆盖层吃掉整屏鼠标；
  * 截图窗口可聚焦、可收键盘、可被看门狗强制收起。)
  */
 export async function openPingCapture(region?: [number, number, number, number]): Promise<OverlayBounds> {
-  // 说明：(标注层圈完直接进截图编辑器，把选区带过去预置)。
+  // user:“合并，这样更干净”+(标注层圈完直接进截图编辑器，把选区带过去预置)。
   return await invoke('pet_ping_capture_open', region ? { region } : {})
 }
 
@@ -175,7 +175,7 @@ export async function closePingCapture(): Promise<void> {
 /**
  * 截图取字：把截好的一块图交给 Windows 自带的识别引擎（离线，不联网）。
  *
- * 说明：
+ * user:“把「截图/选中区域 → 提取文字」做通，结果可复制、可直接送进会话”+
  * (识别在 Rust 侧走 Windows.Media.Ocr；这里只负责传图，失败时把宿主的错误码带出来，
  *  界面才能给出「去装语言包」这类可操作提示，而不是一句含糊的失败。)
  */
@@ -220,7 +220,7 @@ export async function ocrImage(image: string, language?: string): Promise<OcrRes
 /**
  * 覆盖层心跳：告诉宿主"这块窗口还有人画"。
  *
- * 说明：(宿主侧没人画的全屏窗口必须能被
+ * user:“从你启动开始就一直是黑屏未响应状态”+(宿主侧没人画的全屏窗口必须能被
  * 判死并自动收起，否则用户会被一块盖屏窗口锁在桌面前什么都点不到。)
  */
 export async function overlayHeartbeat(): Promise<void> {
@@ -254,7 +254,7 @@ export async function listMonitors(): Promise<MonitorInfo[]> {
 
 /**
  * 设置标注层圈选热键。
- * 说明：(和 Ping 共用同一套热键设置与轮询)。
+ * user:“把它的入口设成跟 ping 一样”+(和 Ping 共用同一套热键设置与轮询)。
  */
 export async function notifyOverlaySettingsChanged(): Promise<void> {
   await invoke('desktop_overlay_settings_changed')

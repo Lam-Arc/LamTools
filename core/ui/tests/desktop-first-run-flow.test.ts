@@ -11,7 +11,7 @@ import type { LamToolsTransport, TransportMessage, TransportRequest } from '@/tr
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }))
 
-// 说明：(启动数据到齐后自动展示双栏，保存回执推进参数步骤。)
+// user:“首屏配置”+(启动数据到齐后自动展示双栏，保存回执推进参数步骤。)
 it('opens the real first screen and advances using the saved model returned by the host', async () => {
   let finishModelLoad!: (result: Record<string, unknown>) => void
   const pendingModels = new Promise<Record<string, unknown>>(resolve => { finishModelLoad = resolve })
@@ -106,7 +106,7 @@ it('opens the real first screen and advances using the saved model returned by t
   }
 })
 
-// 说明：(已有模型直达全局偏好，已有的项目重试时只打开会话。)
+// user:“不是针对第一个对话的设置”+(已有模型直达全局偏好，已有的项目重试时只打开会话。)
 it('keeps an already-created project and saves global agent preferences', async () => {
   const workRoot = 'E:/Example'
   const project = { id: 'project', work_root: workRoot, name: 'Example' }

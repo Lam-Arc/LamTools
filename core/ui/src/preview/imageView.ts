@@ -1,7 +1,7 @@
 /**
  * 图片查看器的坐标与缩放（纯函数）。
  *
- * 说明：
+ * user:“灯箱应该配套缩放UI，支持Ctrl滚轮…默认大小自适应，左键可拖动”+
  * (视口坐标 = 容器里的 CSS 像素；图片坐标 = 图片自身像素。所有缩放/拖动都只改
  *  `{scale, x, y}` 这三个数，因此可以脱离 DOM 单测，也能保证指针落点与画布对齐)。
  *
@@ -53,7 +53,7 @@ export function centeredView(image: ViewSize, viewport: ViewSize, scale: number)
 /**
  * 限制平移范围：装得下就居中（不允许拖出边框），装不下才允许拖，且边缘不越过视口。
  *
- * 说明：(拖动只改位置，不改缩放；到边就停，不用橡皮筋回弹)。
+ * user:“左键可拖动”+(拖动只改位置，不改缩放；到边就停，不用橡皮筋回弹)。
  */
 export function clampView(view: ImageView, image: ViewSize, viewport: ViewSize): ImageView {
   const width = image.width * view.scale
@@ -80,7 +80,7 @@ export function imageToScreen(view: ImageView, point: ViewPoint): ViewPoint {
 /**
  * 以某个视口点为锚缩放：锚点下面的那块图不动。
  *
- * 说明：(滚轮缩放要跟手：光标指哪，放大后那里还在光标下)。
+ * user:“支持Ctrl滚轮”+(滚轮缩放要跟手：光标指哪，放大后那里还在光标下)。
  */
 export function scaleAt(view: ImageView, image: ViewSize, viewport: ViewSize, nextScale: number, anchor: ViewPoint): ImageView {
   const scale = clampScale(nextScale)

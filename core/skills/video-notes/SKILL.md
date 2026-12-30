@@ -65,7 +65,7 @@ python scripts/transcribe.py --audio a.mp3 --lang zh --model "E:/.../.lam/models
 
 ```bash
 # 在 import faster_whisper 之前把 torch/lib 加进 PATH，就能 device=cuda、compute_type=float16
-export PATH="$COMFYUI_HOME/python_embeded/Lib/site-packages/torch/lib:$PATH"
+export PATH="E:/AI/ComfyUI-H3/python_embeded/Lib/site-packages/torch/lib:$PATH"
 ```
 
 CPU 上 42 分钟音频用 turbo 要跑一小时以上，GPU 上几分钟，能上 GPU 就上。

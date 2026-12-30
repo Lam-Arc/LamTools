@@ -3,7 +3,7 @@ import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import { computed, defineComponent, h, nextTick, ref, type PropType, type VNode } from 'vue'
-import { ArrowLeft, ChevronDown, ChevronRight, FileText, Folder, FolderOpen, RefreshCw } from 'lucide-vue-next'
+import { ArrowLeft, ChevronDown, ChevronRight, FileText, Folder, FolderOpen, RefreshCw  } from 'lucide-vue-next'
 import type { StudyNoteTreeNode } from '@/study/types.ts'
 
 const props = withDefaults(defineProps<{
@@ -53,7 +53,7 @@ function focusRow(index: number): void {
   focusedId.value = row.node.id
   void nextTick(() => treeRoot.value?.querySelectorAll<HTMLButtonElement>('[role="treeitem"]')[index]?.focus({ preventScroll: true }))
 }
-// 说明：(方向键浏览笔记树，选择笔记仍走原有草稿保护流程)。
+// user:“确保视觉、功能和交互不退化”+(方向键浏览笔记树，选择笔记仍走原有草稿保护流程)。
 function onTreeKeydown(event: KeyboardEvent, node: StudyNoteTreeNode): void {
   const index = visibleRows.value.findIndex(row => row.node.id === node.id)
   if (index < 0) return

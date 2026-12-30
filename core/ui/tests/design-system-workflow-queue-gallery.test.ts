@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(队列预览的清理仅修改本地示例)。
+// user:“直接渲染项目真实组件…交互测试”+(队列预览的清理仅修改本地示例)。
 describe('workflow queue gallery', () => {
   it('inspects, switches history and confirms local clearing', async () => {
     const wrapper = mount(Gallery)

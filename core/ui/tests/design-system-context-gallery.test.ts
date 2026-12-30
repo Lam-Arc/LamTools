@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(上下文设置只保存到展厅示例)。
+// user:“直接渲染项目真实组件…交互测试”+(上下文设置只保存到展厅示例)。
 describe('context settings gallery', () => {
   it('edits and saves zero priority in local settings', async () => {
     const wrapper = mount(Gallery)

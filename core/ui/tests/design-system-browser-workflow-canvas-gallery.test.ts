@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(画布使用本地工作流和独立剪贴板)。
+// user:“直接渲染项目真实组件…交互测试”+(画布使用本地工作流和独立剪贴板)。
 describe('workflow canvas gallery', () => {
   it('renders and operates the real canvas without touching the system clipboard', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

@@ -1,7 +1,8 @@
 /**
  * 工作区类型（V2-C2）。
  *
- * 说明：
+ * user:“新建 core/ui/src/workspace/types.ts，把 SplitTab/SplitContent/SurfaceMode 等
+ * 仍在用的类型搬过去（字段保持兼容），全仓改 import”+
  * (这些类型原来长在已下线的旧布局与形态模块里，和旧算法绑在一起；
  *  V2 之后布局算法只在新引擎里，内容层需要的只是“一份内容长什么样、被摆在哪”。
  *  字段保持兼容，所以改 import 不需要改任何调用点。)
@@ -22,7 +23,7 @@ export interface SurfaceFrame { x: number; y: number; width: number; height: num
 /**
  * 一份内容实例。
  *
- * 说明：
+ * user:“内容实例与布局分离：同一 tab 对象在移动间不复制（不要 {...tab}）”+
  * (所以这里是**实例**描述，不是位置描述：位置在 WorkspaceModel 里。
  *  `surface/surfaceFrame/surfaceExpanded` 保留为兼容字段——旧存档与世界仍在读它们，
  *  V2 形态迁移完成后可再移除。)
@@ -45,7 +46,7 @@ export interface SplitTab {
   surfaceExpanded?: boolean
   surfaceFrame?: SurfaceFrame
   zoom?: number
-  /** 说明：(运行时标记：角标、收尾策略、所有权读它；
+  /** user:“由 agent 开的标签页打一个 tag：agent”+(运行时标记：角标、收尾策略、所有权读它；
    *  Rust 标签不跨重启，所以不写进存档)。 */
   tag?: 'agent'
   paneHint?: string
@@ -54,7 +55,7 @@ export interface SplitTab {
 /**
  * 工作区控制器的类型名。
  *
- * 说明：
+ * user:“auxiliary/workspace.ts（控制器类型）、CoreContentRoot.vue…按新控制器改”+
  * (旧代码到处 import `WorkspaceController`；这里给一个稳定的类型名，
  *  让依赖方不必知道具体实现文件在哪。)
  */
@@ -62,6 +63,6 @@ export type { WorkspaceController } from './useWorkspace'
 
 /**
  * 尺寸常量从 `constants.ts` 再导出：旧测试与内容组件仍从 `workspace/types` 取标签栏高度。
- * 说明：(保留一个稳定入口，避免再散落)。
+ * user:“迁移时丢一个常量就会让 contentRect 算成 NaN”+(保留一个稳定入口，避免再散落)。
  */
 export { SPLIT_TAB_BAR_HEIGHT, WORKSPACE_HEADER_HEIGHT } from './constants'

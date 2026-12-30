@@ -1,7 +1,7 @@
 /**
  * 屏幕翻译走的通道：**复用直调（direct.*）**，不新开第三方翻译接口。
  *
- * 说明：
+ * user:“用现有模型直调通道（core/src/lamtools_core/direct/executor.py）…不要接第三方翻译 API”+
  * (选项理由：屏幕翻译是一次性文本变换——不需要工具、不需要会话上下文，也不该在聊天记录里
  *  留下一条消息。直调通道的设计目标正是「不进 Agent Loop 的一条直路」；截图窗口本来就握着
  *  同一套 DirectTransport，后端已有 direct.catalog / direct.run / direct.get，因此这条路
@@ -79,7 +79,7 @@ function messageOf(error: unknown): string {
 /**
  * 造一个翻译器：挑模型 → 发起直调 → 问到出结果。
  *
- * 说明：(每一处失败都抛
+ * user:“失败给可读原因（无可用模型、语言不支持、无文字）”+(每一处失败都抛
  * TranslateFailure，界面只负责把 message 显示出来，不再自己补词)。
  */
 export function createTranslator(rpc: TranslateRpc, options: TranslatorOptions = {}): Translator {

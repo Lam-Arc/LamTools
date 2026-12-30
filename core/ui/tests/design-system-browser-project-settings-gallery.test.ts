@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(检查真实项目设置的名称与规则在深浅主题可编辑)。
+// user:“确保视觉、功能和交互不退化”+(检查真实项目设置的名称与规则在深浅主题可编辑)。
 describe('project settings gallery browser', () => {
   it('edits local name and rules under both themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

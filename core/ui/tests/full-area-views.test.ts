@@ -45,7 +45,7 @@ describe('full-area views (搜索 / 资料库 / 定时任务)', () => {
     expect(appSource).toMatch(/function onRailOpen\(view: AppRailView\): void \{[\s\S]*?closeFullArea\(\)[\s\S]*?openAccount\(\)[\s\S]*?openFullArea\(view\)/)
     expect(appSource).toMatch(/const railActiveView = computed<AppRailView>\(\(\) => \{/)
 
-    // 说明：(手机的工作区入口改由底部导航触发 openLibrary)。
+    // user:“一级入口收敛为四项，底部常驻”+(手机的工作区入口改由底部导航触发 openLibrary)。
     expect(appSource).toMatch(/function onMobileNavSelect[\s\S]*?key === 'workspace'[\s\S]*?openLibrary\(\)/)
     // 设置 / 插件 / 账号也走同一族整版界面。
     expect(appSource).toMatch(/function openSettings\(section\?: string\): void \{[\s\S]*?settingsRef\.value\?\.requestSection\(section\)[\s\S]*?requestSettingsNavigation\(\(\) => \{[\s\S]*?fullAreaView\.value = fullAreaView\.value === 'settings' \? null : 'settings'/)

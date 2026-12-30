@@ -16,6 +16,7 @@ from lamtools_core.agent import (
     SUB_AGENT_TOOL_NAME,
     SubAgentRunResult,
 )
+from lamtools_core.plugin_system.persistent_program import runtime_for
 from lamtools_core.app.base_agent import CoreBaseAgentConfig, CoreBaseAgentKit
 from lamtools_core.attachment.service import build_attachment_user_content
 from lamtools_core.event import CoreEvent, EventSink
@@ -213,7 +214,7 @@ def _resolve_model_id_for_capability(model_ref: str) -> str:
 
 
 # 子代理类型（生命周期分类）↔ 运行模式：consider 只读、execute 全量。
-# 说明：(类型名不变，
+# user:“将现有的consider，excute迭代为 super Agent、chat、work”+(类型名不变，
 # 落到 loadtools 的运行模式改名了，两边必须显式对上，否则只读边界会被改名漏掉)。
 SUB_AGENT_TYPE_MODES: dict[str, str] = {"consider": "chat", "execute": "work"}
 SUB_AGENT_TYPE_MODES_INVERSE: dict[str, str] = {
@@ -320,7 +321,7 @@ class KernelSubAgentRunner:
         self.thinking_enabled = thinking_enabled
         self.thinking_budget = thinking_budget
         self.approval_policy = approval_policy
-        # 说明：(子助手和克隆继承同一技能禁用账本，不能绕过管理界面已关闭的技能)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(子助手和克隆继承同一技能禁用账本，不能绕过管理界面已关闭的技能)。
         self.skill_state_store = skill_state_store
         self.permission_preset = str(permission_preset or "ask")
         self.active_tier = active_tier
@@ -370,10 +371,11 @@ class KernelSubAgentRunner:
         }
         self.plugin_availability = plugin_availability
         self.parent_guidance_sink = parent_guidance_sink
-        # 说明：(子代理运行器
+        # user:“agent preset（智能体预设）…是宿主缺失，去补”+(子代理运行器
         # 接受宿主预设注册表；预设只填补调用方未显式设置的 mode/tools/model/prompt)。
         self.agent_presets = agent_presets
-        # 说明：(子代理内核的提示词组装接入插件流水线)。
+        # user:“system-prompt waterfall（系统提示词流水线）都是宿主缺失，去补”
+        # +(子代理内核的提示词组装接入插件流水线)。
         self.prompt_waterfall = prompt_waterfall
         # Per-session serialization: parallel sub_agent calls with the same
         # agent name share one child session id, so concurrent runs would
@@ -615,7 +617,7 @@ class KernelSubAgentRunner:
         return disabled
 
     def _build_toolbox(self, disabled_tools: set[str], *, active_mode: str | None, mcp_service: Any | None = None) -> CoreToolbox:
-        # 说明：(子工具独立捕获目录源，配置/技能/模型仍读取原项目)。
+        # user:“给我把 2 阶段做完，前端除外”+(子工具独立捕获目录源，配置/技能/模型仍读取原项目)。
         from lamtools_core.sub_agent_supervisor import current_child_identity
         directory_identity = current_child_identity()
         if directory_identity is not None:
@@ -689,7 +691,7 @@ class KernelSubAgentRunner:
         toolbox = build_core_toolbox(
             work_root=self.work_root,
             approval_policy=self.approval_policy,
-            # 说明：(子代理继承相同的完全访问授权)。
+            # user:“处于完全访问状态，但是它运行命令的时候弹审批了”+(子代理继承相同的完全访问授权)。
             permission_preset=self.permission_preset,
             active_tier=self.active_tier,
             tier_tools=child_tier_tools,
@@ -737,7 +739,7 @@ class KernelSubAgentRunner:
     def _resolve_mode(self, mode: str) -> str | None:
         """Resolve a per-call mode override against the configured loadtools.
 
-        说明：(子代理的
+        user:“将现有的consider，excute迭代为 super Agent、chat、work”+(子代理的
         consider/execute 是生命周期分类，运行模式已改名 chat/work；这里把分类翻成
         对应模式，只读/全量的边界才不会被改名漏掉)。
 
@@ -760,7 +762,7 @@ class KernelSubAgentRunner:
         """Use the parent session's records but the delegated model's own modality."""
         if not attachment_ids:
             return task
-        # 说明：(子代理复用同一路由，不复制文件或另设上传接口。)
+        # user:“比如图片，可以直传”+(子代理复用同一路由，不复制文件或另设上传接口。)
         from lamtools_core.config.model_store import resolve_model_capability
 
         capability = resolve_model_capability(model_id or self.model_id, work_root=str(self.work_root))
@@ -800,7 +802,7 @@ class KernelSubAgentRunner:
         lock = self._session_locks.setdefault(
             f"{self.session_prefix}:sub:{agent_name}", asyncio.Lock()
         )
-        # 说明：(每轮独占连接、命令白名单和清理，不修改 runner 的共享激活集)。
+        # user:“该修修”+(每轮独占连接、命令白名单和清理，不修改 runner 的共享激活集)。
         service, owns_service = self._new_command_service(profile_spec)
         try:
             async with lock:
@@ -835,7 +837,7 @@ class KernelSubAgentRunner:
         from lamtools_core.mcp.command_service import MCPCommandService
         from lamtools_core.mcp import MCPToolRegistry
         owned = bool(self.mcp_config_files) or self.mcp_caller is None
-        # 说明：(子代理的 MCP 同样归插件宿主管理，更新前必须排空并关闭)。
+        # user:“该调的模块就是该写的东西”+(子代理的 MCP 同样归插件宿主管理，更新前必须排空并关闭)。
         registry = MCPToolRegistry(self.work_root, config_files=list(self.mcp_config_files),
             plugin_host=getattr(getattr(self.plugin_availability, "__self__", None), "host", None)) if owned else self.mcp_caller
         service = MCPCommandService(registry, loaded=not owned)
@@ -920,7 +922,7 @@ class KernelSubAgentRunner:
         )
         effective_mode = self._resolve_mode(mode)
         if profile_spec is not None and getattr(profile_spec, "model_scene", ""):
-            # 说明：无人值守的模型由运行档决定，调用方不可加宽。
+            # user:“运行档声明模型场景”+无人值守的模型由运行档决定，调用方不可加宽。
             from lamtools_core.config.model_selection import ModelResolutionError, resolve_scene_model
 
             try:
@@ -940,7 +942,7 @@ class KernelSubAgentRunner:
         # rounds calling it with a plugin tool name.
         mcp_tools_service = mcp_service if has_mcp else None
         if profile_spec is not None:
-            # 说明：白名单以声明为准（覆盖调用方传入的
+            # user:“运行档由宿主强制”+白名单以声明为准（覆盖调用方传入的
             # allowed_tools），配合 apply_profile 的 fail closed 执行拒绝。
             allowed = set(profile_spec.tools)
             probe = self._build_toolbox(disabled_tools, active_mode=effective_mode, mcp_service=mcp_tools_service)
@@ -963,7 +965,7 @@ class KernelSubAgentRunner:
 
             apply_profile(toolbox, profile_spec)
         if profile_spec is not None:
-            # 说明：(运行档依赖的技能正文由宿主预载，受限工具面不必另开文件读取权)。
+            # user:“该修修”+(运行档依赖的技能正文由宿主预载，受限工具面不必另开文件读取权)。
             bodies = []
             for skill_name in getattr(profile_spec, "skills", ()):
                 body = self.skill_registry.load_prompt_content(self.work_root, skill_name)
@@ -1088,6 +1090,7 @@ class KernelSubAgentRunner:
     ) -> CoreLoopKernel:
         return CoreLoopKernel(
             kit=CoreBaseAgentKit(
+                persistent_programs=runtime_for(self.state_store),
                 work_root=self.work_root,
                 config=CoreBaseAgentConfig(
                     model_id=model_id or self.model_id,
@@ -1332,7 +1335,7 @@ class KernelSubAgentRunner:
             run_id=state.run_id,
             tags=["approval", "resolved"],
         ))
-        # 说明：(审批恢复仍装配命令连接、白名单与已消耗预算)。
+        # user:“一次性处理干净 不要留尾巴”+(审批恢复仍装配命令连接、白名单与已消耗预算)。
         profile = self._profile_from_state(state)
         service, owned = self._new_command_service(profile)
         try:
@@ -1367,7 +1370,7 @@ class KernelSubAgentRunner:
             tags=["tool"],
         ))
         if tool_result.artifacts:
-            # 说明：(宿主把工具产物统一发成交付物事件；通道插件
+            # user:“该做就做”+(宿主把工具产物统一发成交付物事件；通道插件
             # 不必只靠扫描 tool.finished 来发现文件)。
             await child_sink.emit(CoreEvent(
                 name="deliverables/presented",
@@ -1392,7 +1395,7 @@ class KernelSubAgentRunner:
                 name=call.name,
                 tool_call_id=call.id,
                 content=tool_result.content or tool_result.error,
-                # 说明：子代理审批恢复的
+                # user:“作为下一轮的输入时，它应该是以自己本身的清晰度输入”+子代理审批恢复的
                 # 工具结果也要带计数，续跑的第一请求仍看原图。
                 metadata={MESSAGE_ADDED_AT_STEP: int(getattr(state, "turn_count", 0) or 0)},
             ).to_dict()

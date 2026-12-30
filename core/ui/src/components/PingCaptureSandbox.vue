@@ -2,7 +2,9 @@
 /**
  * Ping 截图标注安全沙盒。
  *
- * 说明：
+ * user:“默认使用用户选择的示例图片（或工作台内模拟画布），复用正式
+ * CaptureEditor 的选区/标注/导出逻辑；不创建全屏置顶层，不拦截系统鼠标，
+ * 不发送消息。”+
  * (这里只把示例帧交给正式编辑器；发送按钮只生成本地导出结果摘要。)
  */
 import { onMounted, ref } from 'vue'
@@ -176,6 +178,7 @@ onMounted(reset)
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--panel, var(--surface, transparent));
 }
 .ping-capture-sandbox header {
@@ -200,11 +203,13 @@ onMounted(reset)
   min-height: 180px;
   border: 1px dashed var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .ping-capture-sandbox__result {
   padding: 7px 9px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   color: var(--success, #4f9d69) !important;
 }
 </style>

@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(附件展厅展示不同状态并只修改示例数据)。
+// user:“直接渲染项目真实组件，支持…交互测试、参数调整、变体对比”+(附件展厅展示不同状态并只修改示例数据)。
 describe('attachment tray gallery', () => {
   it('shows real attachment variants and supports local retry and removal', async () => {
     const wrapper = mount(Gallery)

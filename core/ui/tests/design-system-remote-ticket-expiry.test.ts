@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import RemoteConnectionPanel from '../src/components/RemoteConnectionPanel.vue'
 
-// 说明：(生成配对码后立即更新有效期，不等后台轮询)。
+// user:“确保视觉、功能和交互不退化”+(生成配对码后立即更新有效期，不等后台轮询)。
 it('refreshes ticket expiry while ticket creation is still busy', async () => {
   const expiry = Math.floor(Date.now() / 1000) + 180
   const invoke = vi.fn(async (command: string) => {

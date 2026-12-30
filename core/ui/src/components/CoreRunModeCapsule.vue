@@ -1,7 +1,7 @@
 <template>
-  <!-- 说明：“仅聊天和工作模式”+
+  <!-- user:“输入框上方是一个三选一的胶囊，发送第一条消息时，定下该会话模式”“仅聊天和工作模式”+
        (只渲染 CORE_RUN_MODES 里的聊天与工作；旧存档里的 auto 读进来已归一成工作)。
-       说明：“为什么有那个小竖杠”+
+       user:“这个空间怎么看也不像会互相挤”“为什么有那个小竖杠”+
        (空间够就按原样显示等宽两格；只有放不下时才收紧、再收成单个按钮。选中态只用底色块，不画竖条)。 -->
   <div
     ref="root"
@@ -101,7 +101,7 @@ const props = withDefaults(defineProps<{
   selectable?: boolean
   /**
    * 覆盖“容器宽度”（输入栏这一行的宽度）。生产不传：组件自己量根节点的父元素。
-   * 说明：(jsdom 不做布局，
+   * user:“容器宽度 320/420/560 三档下的类名/布局断言”+(jsdom 不做布局，
    * 与其去桩父元素的 clientWidth，不如给组件一个显式入口：测试传值、生产测量)。
    */
   containerWidth?: number
@@ -124,7 +124,7 @@ const ICONS: Record<string, Component> = { chat: MessageCircle, work: Wrench }
 function iconFor(mode: CoreRunMode): Component { return ICONS[mode] ?? MessageCircle }
 const activeIcon = computed(() => iconFor(activeMode.value))
 
-// 说明：
+// user:“这个空间怎么看也不像会互相挤，肯定是哪里有问题”+
 // (胶囊渲染在空会话引导块 `.empty-session-hero` 里，不在输入栏那一行：那里没有“和输入框抢宽度”。
 //  档位仍按“装它的那块有多宽”来定，但先找真正的宿主，找不到才退回 composer 容器)。
 const root = ref<HTMLElement | null>(null)
@@ -150,7 +150,7 @@ function containerWidth(): number {
   return 0
 }
 
-// 说明：
+// user:“为什么有那个小竖杠”+
 // (那条竖杠来自“窄档”——单个按钮 + 菜单的形态，本该只在放不下时出现。
 //  它之所以一直卡在窄档，是因为上一版有一条“自己量自己、太窄就降一档”的自救逻辑：
 //  量到的是自己收缩后的宽度（122px / 60px），永远小于一档需要的 274px，于是宿主变宽也回不来。
@@ -169,7 +169,7 @@ function measure() {
   observeContainer()
 }
 
-// 说明：。
+// user:“ResizeObserver 要观察那个被选中的容器（不是胶囊自身），并在切换观察目标时断开旧的”。
 let observer: ResizeObserver | null = null
 let observedTarget: HTMLElement | null = null
 function observeContainer() {
@@ -202,7 +202,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
 </script>
 
 <style scoped>
-/* 说明：“为什么有那个小竖杠”+
+/* user:“这个空间怎么看也不像会互相挤，肯定是哪里有问题”“为什么有那个小竖杠”+
    (胶囊装的是空会话引导块，空间够就按改造前的原样显示：两格等宽 132px、字号 15px、选中=底色块。
     只有真的放不下时才收紧成二档、再收成一个按钮；那条 2px 竖条是多余的装饰，已删除)。 */
 .core-run-mode {
@@ -221,6 +221,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   gap: 2px;
   padding: var(--space-1);
   border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
@@ -230,7 +231,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
 }
 
 .core-run-mode__pill {
-  /* 说明：(两格必须有确定宽度，而不只是 flex-basis：
+  /* user:“这里中间没有对齐，改一下”+(两格必须有确定宽度，而不只是 flex-basis：
      flex-basis 不参与外层容器的 max-content 计算，容器会缩到文字宽度（约 135px），
      两格于是向右溢出、看着像整体偏右。写死 width 后容器按 274px 正确居中)。 */
   flex: 0 0 auto;
@@ -240,6 +241,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: color-mix(in srgb, var(--text) 58%, transparent);
   font: inherit;
@@ -252,7 +254,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
-/* 说明： */
+/* user:“中等宽度：两格仍并排，文字可截断（text-overflow: ellipsis），padding 收紧”+ */
 .core-run-mode__label {
   display: block;
   min-width: 0;
@@ -315,6 +317,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-pill, 999px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 12%, transparent);
   color: color-mix(in srgb, var(--text) 92%, transparent);
   font: inherit;
@@ -349,6 +352,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   list-style: none;
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-composer-background);
   color: var(--theme-composer-text);
   box-shadow: var(--shadow-sm);
@@ -362,6 +366,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: CoreRunMode] }>()
   padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: inherit;
   font: inherit;

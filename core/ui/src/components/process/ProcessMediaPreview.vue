@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// 说明：
+// user:“过程行读取文件且 MIME 属于多媒体时，在过程行标题下方直接挂内联预览区，不需要用户二次点击展开”
 // +(读文件结果里的图片/音视频/文档缩略图直接出现在过程行标题下方，用户不必先展开工具卡再看内容。)
-// 说明：
+// user:“不要自己实现灯箱……ProcessMediaPreview 只需在点击缩略图时 emit('preview', file)”
 // +(本组件不画遮罩、不做缩放旋转：点缩略图只抛出事件，由 MessageView 的全局灯箱承接；
 //   图片地址也只用调用方传入的 url，Tauri asset protocol 与按需取字节都在外面解析。)
-// 说明：
+// user:“文件损坏或加载超时（3s）平滑降级成对应格式的文件类型徽章卡片，绝不出现破图图标”
 // +(img/video 报错或 3 秒内没加载出来就换成类型徽章，DOM 里连 <img> 都不再保留。)
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import FileTypeBadge from '@/components/FileTypeBadge.vue'
@@ -96,7 +96,7 @@ function thumbSource(file: ProcessMediaFile): string {
 
 /**
  * 一格到底画什么。纯函数：cells 计算与超时兜底都用它，避免两处判断走偏。
- * 说明：(给了首帧图就直接画图，不拉解码器)。
+ * user:“音视频 mp4/webm……首帧缩略图或波形图占位”+(给了首帧图就直接画图，不拉解码器)。
  */
 function modeOf(file: ProcessMediaFile, index: number): CellMode {
   const kind = kindOf(file)
@@ -107,7 +107,7 @@ function modeOf(file: ProcessMediaFile, index: number): CellMode {
     if (thumbSource(file)) return 'poster'
     return cellSource(file) ? 'video' : 'fallback'
   }
-  // 说明：
+  // user:“ProcessMediaPreview 支持 pdf 类型：无缩略图时显示 PDF 徽章卡片而不是空框”
   // +(PDF 只在给了首页缩略图时才画图，否则一律类型徽章卡片，绝不出现空框。)
   if (kind === 'document') return thumbSource(file) ? 'document' : 'fallback'
   return 'fallback'
@@ -120,7 +120,7 @@ function aspectRatio(file: ProcessMediaFile): number {
   return width / height
 }
 
-/** 说明：(高度锁定，宽度=高度×宽高比，再用 60% 封顶)。 */
+/** user:“宽度按原图比例自适应，最大不超过容器宽度 60%”+(高度锁定，宽度=高度×宽高比，再用 60% 封顶)。 */
 function singleCellStyle(file: ProcessMediaFile): Record<string, string> {
   const style: Record<string, string> = {
     height: `${props.mediaHeight}px`,
@@ -239,7 +239,7 @@ function onActivate(index: number): void {
 </script>
 
 <template>
-  <!-- 说明：(没有可预览的文件就整块不出现，过程行里不留空位)。 -->
+  <!-- user:“空列表不渲染”+(没有可预览的文件就整块不出现，过程行里不留空位)。 -->
   <div
     v-if="files.length"
     class="process-media"
@@ -273,11 +273,11 @@ function onActivate(index: number): void {
         @loadeddata="onLoaded(cell.index)"
         @error="markFailed(cell.index)"
       ></video>
-      <!-- 说明：(音频没有首帧，用静态波形占位，不额外拉解码器)。 -->
+      <!-- user:“音视频……波形图占位”+(音频没有首帧，用静态波形占位，不额外拉解码器)。 -->
       <div v-else-if="cell.mode === 'audio'" class="process-media__wave" aria-hidden="true">
         <span v-for="bar in WAVE_BARS" :key="bar" :style="{ height: `${barHeight(bar)}%` }" />
       </div>
-      <!-- 说明：(调用方给了首帧图就直接铺图，不再拉解码器)。 -->
+      <!-- user:“音视频 mp4/webm……首帧缩略图”+(调用方给了首帧图就直接铺图，不再拉解码器)。 -->
       <div v-else-if="cell.mode === 'poster'" class="process-media__poster">
         <img
           :src="thumbSource(cell.file)"
@@ -288,7 +288,7 @@ function onActivate(index: number): void {
         />
         <span class="process-media__play" aria-hidden="true"><span class="process-media__play-triangle" /></span>
       </div>
-      <!-- 说明：(给了首页缩略图就画图并标 PDF；没给走下面的徽章卡片)。 -->
+      <!-- user:“ProcessMediaPreview 支持 pdf 类型”+(给了首页缩略图就画图并标 PDF；没给走下面的徽章卡片)。 -->
       <div v-else-if="cell.mode === 'document'" class="process-media__poster process-media__poster--document">
         <img
           :src="thumbSource(cell.file)"
@@ -306,7 +306,7 @@ function onActivate(index: number): void {
         <span v-if="metaText(cell.file)" class="process-media__fallback-meta">{{ metaText(cell.file) }}</span>
       </div>
       <span v-if="cell.mode !== 'fallback' && metaText(cell.file)" class="process-media__meta">{{ metaText(cell.file) }}</span>
-      <!-- 说明：(第 maxVisible 张盖上剩余张数，横向轨到此为止)。 -->
+      <!-- user:“超过 5 张时末位显示 +N 遮罩”+(第 maxVisible 张盖上剩余张数，横向轨到此为止)。 -->
       <span
         v-if="cell.more"
         class="process-media__more"

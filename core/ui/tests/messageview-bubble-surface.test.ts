@@ -38,7 +38,7 @@ afterEach(() => {
 })
 
 /**
- * 说明：
+ * user:“全部统一以这个为示例 可复用化，可调参数为胶囊/卡片,填充颜色,是否玻璃”
  * +(用户与助手气泡都套同一份材质：卡片 + 玻璃；没有气泡正文时不受影响)。
  */
 describe('MessageView bubble surface', () => {
@@ -76,7 +76,7 @@ describe('MessageView bubble surface', () => {
   })
 
   it('applies the adjustable shape, glass and fill colors from preferences', () => {
-    // 说明：(设置里的形状/玻璃/颜色在渲染侧生效)
+    // user:“界面中是否可以设置？颜色与材质配置？”+(设置里的形状/玻璃/颜色在渲染侧生效)
     setAssistantDisplayPreferences({
       bubblesEnabled: true,
       bubbleShape: 'capsule',

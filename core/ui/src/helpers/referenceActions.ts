@@ -3,7 +3,7 @@ import { Copy, ExternalLink, FolderOpen, Globe } from 'lucide-vue-next'
 import { openContextMenu } from '@/components/context-menu/context-menu'
 import { copyText } from '@/helpers/clipboard'
 import { openExternalUrl } from '@/helpers/openUrl'
-// 说明：
+// user:“右键菜单加「在内置浏览器中打开」（与现有「在系统浏览器打开」并存）”+
 // (链接不再直接塞进分屏：走 browser/entry 的可用性判定，不可用时原样说出原因)。
 import { openInBrowser } from '@/browser/entry'
 import { normalizeWebLink } from './webLinks'
@@ -52,7 +52,7 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
   }
   async function canonicalize(scope: HTMLElement) {
     if (!transport) return
-    // 说明：(显示和菜单都使用后台核实的地址，不把错误路径藏在正确文件名后面)。
+    // user:“引用的地址可能不对”+(显示和菜单都使用后台核实的地址，不把错误路径藏在正确文件名后面)。
     await Promise.all(Array.from(scope.querySelectorAll<HTMLAnchorElement>('a[data-file-path]')).map(async anchor => {
       const raw = anchor.dataset.filePath || ''
       try {
@@ -60,7 +60,7 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
         anchor.dataset.filePath = actual; anchor.title = actual
         delete anchor.dataset.referenceError
       } catch (error) {
-        // 说明：
+        // user:“在自动渲染成 文件 link 的时候，如果找不到就不渲染，显示原文即可”+
         // (自动识别出来的路径核实失败时退回普通文字，不留下一个“文件不存在”的链接；
         // 只有本来就存在的显式链接才继续显示错误态)。
         if (anchor.dataset.fileReferenceAuto === 'true') {
@@ -98,7 +98,7 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
       }
     } catch (error) { notice(error instanceof Error ? error.message : '打开失败') }
   }
-  // 说明：(点击文件先在内置预览器打开，图片、PDF、Office、
+  // user:“把附件预览给做好”+(点击文件先在内置预览器打开，图片、PDF、Office、
   // 音视频与 Markdown 不再直接弹系统应用；只有预览器不支持或开关关闭时才交回系统)。
   async function open(path: string, reveal = false) {
     if (reveal) return openDefault(path, true)
@@ -120,8 +120,8 @@ export function useReferenceActions(explicitTransport?: LamToolsTransport, expli
       return
     }
     const url = normalizeWebLink(raw), path = url || absoluteReference(raw, workRoot())
-    // 说明：(正文和成果共用同一套文件与链接操作)。
-    // 说明：
+    // user:“右键弹窗与右键成果一致”+(正文和成果共用同一套文件与链接操作)。
+    // user:“右键菜单加「在内置浏览器中打开」（与现有「在系统浏览器打开」并存）”+
     // (链接的「在分屏中打开」就是内置浏览器入口：同一套可用性判定，不可用时说原因而不是点了没反应)。
     openContextMenu({ event, ownerId: 'file-reference', ariaLabel: url ? '链接操作' : '文件操作', items: [
       ...(url ? [{ id: 'open-internal', label: '在内置浏览器中打开', icon: Globe, action: () => { const opened = openInBrowser(url); if (!opened.ok) notice(opened.reason) } }] : []),

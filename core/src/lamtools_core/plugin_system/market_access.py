@@ -1,4 +1,4 @@
-"""说明：(市场只读复用原固定官方目录和缓存，不触发安装)。"""
+"""user:“继续，自动值守，非必要不停歇，自己不断找下一步做”+(市场只读复用原固定官方目录和缓存，不触发安装)。"""
 import copy
 import secrets
 import time
@@ -54,7 +54,7 @@ class PluginMarketAPI:
     async def _installed_versions(self, expected_binding):
         if self._plugin_list_binding() is not expected_binding:
             raise HostOperationError("host/changed", "Original plugin inventory provider changed")
-        # 说明：(安装信息每页重新读取原插件管理清单，只投影插件ID和版本)。
+        # user:“复用原宿主权威”+(安装信息每页重新读取原插件管理清单，只投影插件ID和版本)。
         result = await self._context.plugins.list()
         self._check()
         if self._plugin_list_binding() is not expected_binding:
@@ -77,7 +77,7 @@ class PluginMarketAPI:
             if (self._catalog is None or not self._catalog.has("plugin.market.list")
                     or self._catalog.owner_of("plugin.market.list") != "plugin-system"):
                 raise HostOperationError("host/unavailable", "Original market provider is unavailable")
-            # 说明：(只报告已挂载原市场的固定来源，不声称网络或安装包可用)。
+            # user:“第二阶段结束后 就继续开展第三阶段”+(只报告已挂载原市场的固定来源，不声称网络或安装包可用)。
             from .market import CATALOG_URL
             result = [{"url": CATALOG_URL}]
             self._check()
@@ -89,14 +89,14 @@ class PluginMarketAPI:
         self._scope.acquire()
         try:
             self._check()
-            # 说明：(读取和搜索只使用原插件系统拥有的市场操作)。
+            # user:“不用静态扫描、空壳或未安装提供方冒充可用”+(读取和搜索只使用原插件系统拥有的市场操作)。
             if (self._catalog is None or not self._catalog.has("plugin.market.list")
                     or self._catalog.owner_of("plugin.market.list") != "plugin-system"):
                 raise HostOperationError("host/unavailable", "Original market provider is unavailable")
             token = self._catalog.binding_token("plugin.market.list")
-            # 说明：(原市场可能在线程中取索引和写缓存；取消后等待真实读取结算再释放租约)。
+            # user:“复用原宿主权威”+(原市场可能在线程中取索引和写缓存；取消后等待真实读取结算再释放租约)。
             async def call_original():
-                # 说明：(异步派发实际开始前再核对原操作绑定)。
+                # user:“不用静态扫描、空壳或未安装提供方冒充可用”+(异步派发实际开始前再核对原操作绑定)。
                 self._check()
                 if (not self._catalog.has("plugin.market.list")
                         or self._catalog.owner_of("plugin.market.list") != "plugin-system"
@@ -118,13 +118,13 @@ class PluginMarketAPI:
 
     async def search(self, text="", *, offset=0, limit=50, category=None):
         _validate_search(text, offset, limit, category)
-        # 说明：(搜索只过滤原市场实际返回的目录，保留不可用来源和安装状态)。
+        # user:“复用原宿主权威”+(搜索只过滤原市场实际返回的目录，保留不可用来源和安装状态)。
         result = await self.list()
         query = unicodedata.normalize("NFKC", text).casefold().strip()
         selected_category = unicodedata.normalize("NFKC", category).casefold().strip() if category is not None else None
         matches = []
         for row in result["plugins"]:
-            # 说明：(只按原目录真实分类名称过滤，不虚构上游分类ID或标签)。
+            # user:“复用原宿主权威”+(只按原目录真实分类名称过滤，不虚构上游分类ID或标签)。
             if selected_category is not None and unicodedata.normalize("NFKC", row["category"]).casefold() != selected_category:
                 continue
             fields = (row["id"], row["title"], row["description"], row["category"], *row["capabilities"])
@@ -159,7 +159,7 @@ class PluginMarketAPI:
                 if row[0] <= _now():
                     cache.pop(key, None)
             if snapshot is None:
-                # 说明：(只固定真实原目录读取结果，超过有界容量时明确拒绝)。
+                # user:“复用原宿主权威”+(只固定真实原目录读取结果，超过有界容量时明确拒绝)。
                 plugin_list_binding = self._plugin_list_binding()
                 page = await self.search(text, offset=0, limit=100, category=category)
                 self._check()
@@ -178,7 +178,7 @@ class PluginMarketAPI:
                 page = stored[5]
             items = copy.deepcopy(page["items"][offset:offset + limit])
             installed_versions = await self._installed_versions(plugin_list_binding)
-            # 说明：(目录结果固定为首次快照，每页安装版本及升级状态沿用上游实时重算语义)。
+            # user:“逐项核对固定上游源码及手册”+(目录结果固定为首次快照，每页安装版本及升级状态沿用上游实时重算语义)。
             for item in items:
                 installed_version = installed_versions.get(item["id"], "")
                 item["installed_version"] = installed_version
@@ -188,7 +188,7 @@ class PluginMarketAPI:
                 )
             next_offset = offset + len(items)
             self._check()
-            # 说明：(安装状态读取成功后才发布新快照，旧快照在等待期间失效则拒绝结果)。
+            # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(安装状态读取成功后才发布新快照，旧快照在等待期间失效则拒绝结果)。
             if (not self._catalog.has(operation) or self._catalog.owner_of(operation) != "plugin-system"
                     or self._catalog.binding_token(operation) is not binding):
                 raise HostOperationError("host/changed", "Market provider changed")
@@ -214,7 +214,7 @@ class PluginMarketAPI:
             self._scope.release()
 
     async def entry(self, name):
-        # 说明：(精确读取固定目录条目，并保留原来源与不可用状态)。
+        # user:“复用原宿主权威”+(精确读取固定目录条目，并保留原来源与不可用状态)。
         if type(name) is not str or not name or len(name) > 200 or "\x00" in name:
             raise ValueError("Use a non-empty bounded plugin id")
         try:

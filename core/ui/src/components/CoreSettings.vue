@@ -5,7 +5,7 @@
     :class="{ 'settings-surface--narrow': narrowSurface }"
     :style="settingsThemeStyle"
   >
-    <!-- 说明：(手机先展示完整分类，再打开具体设置)。 -->
+    <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(手机先展示完整分类，再打开具体设置)。 -->
     <section v-if="mobileSettingsOverview" class="mobile-settings-overview">
       <h1>{{ t('设置') }}</h1>
       <nav class="mobile-settings-overview__sections" :aria-label="t('设置')">
@@ -30,7 +30,7 @@
       </button>
       <h1>{{ sections.find(section => section.id === resolvedSection)?.label }}</h1>
     </header>
-    <!-- 说明：(首次进入设置时保留实际选中的分区，不要总是回到模型目录。) -->
+    <!-- user:“同时因数量激增，UI同步重做”+(首次进入设置时保留实际选中的分区，不要总是回到模型目录。) -->
     <SettingsShell
           v-if="!mobileSettingsOverview"
           :sections="sections"
@@ -46,7 +46,8 @@
           <template #default="{ activeSection }">
       <section v-if="activeSection === 'general'" class="settings-panel">
         <CoreGeneralEditor :request-rpc="requestRpc || defaultRequestRpc" :platform="commandShellPlatform" />
-        <!-- 说明：
+        <SundayApiSettings v-if="commandShellPlatform === 'windows' && hasSplitNative()" />
+        <!-- user:"加「手机悬浮环」开关与授权入口，必须用 platform === 'mobile' 守卫"+
              (桌面端没有悬浮窗权限这回事，整块只在手机上出现。) -->
         <div
           v-if="commandShellPlatform === 'mobile'"
@@ -83,7 +84,7 @@
         </div>
       </section>
 
-      <!-- 说明：(设备连接页直接放进设置，一个入口看到
+      <!-- user:“手机端保证简单可靠易用”+(设备连接页直接放进设置，一个入口看到
            配对、连接状态与后台保活；桌面仍走左侧竖栏的整版页面)。 -->
       <section v-if="activeSection === 'account'" class="settings-panel">
         <RemoteConnectionPanel
@@ -93,23 +94,38 @@
         />
       </section>
 
+      <!-- user:“把 TTS 和 stt 的 UI 做好，放进设置页”+(独立于最近一条回复即可找到语音输入、试听与训练)。 -->
+      <section v-if="activeSection === 'speech' && commandShellPlatform === 'windows'" class="settings-panel" data-ui-id="settings.speech">
+        <header class="settings-title" data-section-heading>
+          <h1>{{ t('语音') }}</h1>
+        </header>
+        <div class="speech-settings-stack">
+          <SpeechRecognitionSettings />
+          <SpeechSynthesisSettings />
+        </div>
+      </section>
+
       <section v-if="activeSection === 'pet'" class="settings-panel">
         <CorePetEditor />
       </section>
 
       <section v-if="activeSection === 'models'" class="settings-panel models-panel" :class="{ 'models-panel--catalog': modelsView === 'catalog' }">
-        <!-- 说明：，其余项同理”+(有分区导航时直接显示目录与调用台切换)。 -->
+        <!-- user:“类似此处就重复显示了“模型”，其余项同理”+(有分区导航时直接显示目录与调用台切换)。 -->
         <header v-if="!isMobileSettings" class="settings-title" data-section-heading>
           <h1>{{ t("模型与供应商") }}</h1>
         </header>
-        <!-- 说明：
+        <!-- user:“去把模型调用台从左竖栏 apprail 中移除，放进设置-模型与供应商里面作为一个子功能，自行设计”+
              (调用台是这一区的第二个子视图：配置默认停在供应商与模型，切过去才是直接调用模型试跑。
               用 v-show 留住配置面板，切走再切回来不会丢掉正在编辑的草稿。) -->
-        <div class="models-view-switch" data-settings-models-view>
-          <SundaySegmented v-model="modelsView" :label="t('模型与供应商视图')" :options="modelsViewOptions" />
+        <div class="models-view-switch" :class="{ 'models-view-switch--desktop': showLocalTab }" data-settings-models-view>
+          <SundaySegmented :model-value="modelsView" :label="t('模型与供应商视图')" :options="modelsViewOptions" @update:model-value="switchModels" />
         </div>
-        <div v-show="modelsView === 'catalog'" class="models-view-body">
+        <div v-show="modelsView !== 'direct'" class="models-view-body">
         <CoreModelCatalog
+          ref="modelCatalogRef"
+          :local-entry="showLocalTab ? 'tab' : 'hidden'"
+          :local-visible="modelsView === 'local'"
+          @update:local-visible="(visible) => switchModels(visible ? 'local' : 'catalog')"
           :models="models"
           :providers="providers"
           :model-groups="modelGroups"
@@ -192,7 +208,7 @@
           @sort-stops="(area) => $emit('sort-stops', area)"
         />
 
-        <!-- 说明：
+        <!-- user:“在「设置 → 界面」新增「消息流（Message Stream）」配置模块，把配置落成全局 CSS 变量 + 根元素 data 属性”
              +(消息流只影响会话里的正文与过程行；配置由宿主经 props 传入，改动经 update:messageStream 上交)。 -->
         <MessageStreamSettings
           :settings="props.messageStream"
@@ -200,13 +216,13 @@
           @update:settings="(value) => $emit('update:messageStream', value)"
         />
 
-        <!-- 说明：(气泡外观属于界面外观，与主题、消息流放在同一分区) -->
+        <!-- user:“放进 界面/主题”+(气泡外观属于界面外观，与主题、消息流放在同一分区) -->
         <CoreBubbleAppearance :request-rpc="requestRpc || defaultRequestRpc" />
 
-        <!-- 说明：(界面分区提供进入编辑器的入口，进入后是真实界面的编辑态) -->
+        <!-- user:“可视化主题与布局编辑器”+(界面分区提供进入编辑器的入口，进入后是真实界面的编辑态) -->
         <article class="setting-card studio-entry">
           <div class="studio-entry-copy">
-            <!-- 说明：(布局编辑器入口明确标注实验性，避免被当成稳定功能) -->
+            <!-- user:“编辑布局是实验性功能”+(布局编辑器入口明确标注实验性，避免被当成稳定功能) -->
             <div class="studio-entry-title">
               <strong>{{ t("编辑布局") }}</strong>
               <span class="studio-entry-badge">{{ t("实验性") }}</span>
@@ -325,7 +341,7 @@
                 <strong>{{ t("工作目录外访问") }}</strong>
                 <span>{{ permissionPreset === 'full_access' ? t("完全访问模式会临时允许访问工作目录之外的路径。") : allowAccessOutsideWorkdir ? t("允许读写工作目录之外的路径。") : t("工作目录外的读写与命令行访问会先征求你的确认，批准后本次执行。") }}</span>
               </div>
-              <!-- 说明：(权限开关改用统一开关，
+              <!-- user:“把功能相近或者实际相似的样式和组件，统一成一套”+(权限开关改用统一开关，
                    不再自带一套轨道标记；文案作为行内标签，整行可点) -->
               <SundaySwitch
                 class="permission-switch"
@@ -374,7 +390,7 @@
                 <span>{{ t("扩展自身的审批等级与 hard block 由各自的管理入口负责。") }}</span>
               </div>
               <div>
-                <!-- 说明：(说明当前按具体操作等级限制能力)。 -->
+                <!-- user:“不一棒子按工具类型打死了”+(说明当前按具体操作等级限制能力)。 -->
                 <strong>{{ t("操作能力上限") }}</strong>
                 <span>{{ t("按本次操作的等级判断：只读允许 1 级，有限编辑允许到 2 级，完全编辑允许到 3 级。") }}</span>
               </div>
@@ -389,6 +405,7 @@
           <p>{{ t("全局上下文。注入顺序：全局 AGENTS.md（优先级 5）→ 项目 AGENTS.md（10）；load_context 的 addition/except 全局叠加到每个工作区。") }}</p>
         </header>
         <div class="settings-surface settings-surface--stack">
+        <CustomSystemPromptCard :request-rpc="requestRpc" />
         <article class="setting-card">
           <div class="subhead">
             <span class="muted subhead-title">{{ t("全局约束") }}<span v-if="commandShellPlatform === 'mobile'" class="subhead-sub">{{ t("AGENTS.md · 移动端全局规则") }}</span>
@@ -576,7 +593,7 @@
         <article class="setting-card">
           <h3>{{ t("自动检查") }}</h3>
           <div class="dream-row">
-            <!-- 说明：(自动检查使用共享开关，保留持久化设置)。 -->
+            <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(自动检查使用共享开关，保留持久化设置)。 -->
             <SundaySwitch data-update-auto-check :model-value="updateAutoCheck" :label="t('启动时自动检查更新')" @update:model-value="setAutoCheck">{{ t("启动时自动检查更新") }}</SundaySwitch>
             <span class="muted">{{ t("发现新版本时会在顶部显示提示条") }}</span>
           </div>
@@ -594,10 +611,11 @@
   </template>
 
 <script setup lang="ts">
-import SundayStatus from '@/components/SundayStatus.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
+import SundayStatus from '@/components/SundayStatus.vue'
 import OperationTrustSettings from './OperationTrustSettings.vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
+import CustomSystemPromptCard from '@/components/CustomSystemPromptCard.vue'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
 const splitKeyboardActive = useSplitKeyboardScope()
 
@@ -607,7 +625,7 @@ import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useThemeStudio } from '@/composables/useThemeStudio.ts'
 import { createSettingsDraftGuard, useSettingsDraft } from '@/composables/useSettingsDraftGuard.ts'
-import { ChevronLeft, ChevronRight, Circle, X } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Circle, X  } from 'lucide-vue-next'
 import { THEME_PRESETS } from '@/data/theme-presets.ts'
 import {
   CORE_PERMISSION_PRESET_DESCRIPTIONS,
@@ -638,19 +656,23 @@ import {
 import { openUpdatePage } from '@/helpers/update.ts'
 import SettingsShell from '@/components/SettingsShell.vue'
 import CoreModelCatalog from '@/components/CoreModelCatalog.vue'
-// 说明：(直接复用调用台组件，不另写一份)。
+import { hasSplitNative } from '@/split/native'
+// user:“放进设置-模型与供应商里面作为一个子功能”+(直接复用调用台组件，不另写一份)。
 import DirectCallView from '@/components/DirectCallView.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'
-import { CORE_SETTINGS_SECTIONS, settingsSectionIcon, type SettingsSection } from '@/components/settingsSections.ts'
+import { coreSettingsSectionsForPlatform, settingsSectionIcon, type SettingsSection } from '@/components/settingsSections.ts'
 import ThemeEditor from '@/components/ThemeEditor.vue'
 import CoreBubbleAppearance from '@/components/CoreBubbleAppearance.vue'
 import MessageStreamSettings from '@/components/settings/MessageStreamSettings.vue'
+import SpeechRecognitionSettings from '@/components/settings/SpeechRecognitionSettings.vue'
+import SpeechSynthesisSettings from '@/components/settings/SpeechSynthesisSettings.vue'
 import {
   DEFAULT_MESSAGE_STREAM,
   type MessageStreamSettings as MessageStreamSettingsValue,
 } from '@/helpers/messageStreamStyle.ts'
 import CoreSubAgentEditor from '@/components/CoreSubAgentEditor.vue'
 import CoreGeneralEditor from '@/components/CoreGeneralEditor.vue'
+import SundayApiSettings from '@/components/settings/SundayApiSettings.vue'
 import RemoteConnectionPanel from '@/components/RemoteConnectionPanel.vue'
 import {
   enterSmallWindow,
@@ -704,6 +726,8 @@ const props = withDefaults(defineProps<{
   /** Controlled section from the host's drawer nav. */
   activeSection?: string
   pairOnOpen?: boolean
+  reopenLocalModel?: boolean
+  modelCreateRequest?: { providerId?: string } | null
   density: CoreSettingsDensity
   theme: ThemeData
   contentWidth?: number
@@ -736,6 +760,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   close: []
   'section-change': [id: string]
+  'local-model-view-handled': []
+  'model-create-request-handled': []
   'update:density': [density: CoreSettingsDensity]
   'update:content-width': [width: number]
   'update:theme-mode': [mode: ThemeMode]
@@ -774,38 +800,58 @@ const emit = defineEmits<{
   'create-model-with-provider': [payload: Record<string, unknown>]
 }>()
 
-// 说明：(桌宠只有桌面宿主有那些命令：
-// 手机上不列这一节，免得点进去只剩报错；桌面保持原样)。
-const mobileHiddenSettings = new Set(['pet'])
-const visibleSections = computed<SettingsSection[]>(() => (
-  props.commandShellPlatform === 'mobile'
-    ? CORE_SETTINGS_SECTIONS.filter(section => !mobileHiddenSettings.has(section.id))
-    : CORE_SETTINGS_SECTIONS
-))
-// 说明：(宿主给了入口才多出这一节，桌面保持原样)。
+const visibleSections = computed(() => coreSettingsSectionsForPlatform(props.commandShellPlatform))
+// user:“插件与远程收进设置”+(宿主给了入口才多出这一节，桌面保持原样)。
 const sections = computed<SettingsSection[]>(() => (
   props.onOpenPlugins
     ? [...visibleSections.value, { id: 'plugins', get label() { return t('插件与工具') }, icon: 'puzzle' }]
     : visibleSections.value
 ))
 
-// 说明：
+// user:“去把模型调用台从左竖栏 apprail 中移除，放进设置-模型与供应商里面作为一个子功能，自行设计”+
 // (默认仍是供应商与模型；调用台作为同区第二个子视图，名字沿用原来的「调用台」)。
 const modelsView = ref('catalog')
+const modelCatalogRef = ref<InstanceType<typeof CoreModelCatalog> | null>(null)
+watch([() => props.modelCreateRequest, modelCatalogRef], ([request, catalog]) => {
+  if (!request || !catalog) return
+  modelsView.value = 'catalog'
+  catalog.requestModelCreate(request.providerId)
+  emit('model-create-request-handled')
+}, { flush: 'post' })
+// (桌面端以独立页呈现部署与本机资源，既有调用台和模型编辑草稿留在原位。)
+const showLocalTab = computed(() =>
+  props.commandShellPlatform !== 'mobile' && props.commandShellPlatform !== 'web' && !!props.persistCatalog && hasSplitNative())
+function switchModels(view: string) {
+  if (view === 'local') {
+    if (showLocalTab.value) draftGuard.requestNavigation(() => { modelsView.value = view }, { section: 'models' })
+  } else modelsView.value = view
+}
+watch(showLocalTab, (visible) => { if (!visible && modelsView.value === 'local') modelsView.value = 'catalog' })
+function restoreLocalModelView() {
+  if (!props.reopenLocalModel || !showLocalTab.value) return
+  draftGuard.requestNavigation(() => {
+    modelsView.value = 'local'
+    emit('local-model-view-handled')
+  }, { section: 'models' })
+}
+onMounted(restoreLocalModelView)
+watch([() => props.reopenLocalModel, showLocalTab], restoreLocalModelView, { flush: 'post' })
 const modelsViewOptions = computed(() => [
   { value: 'catalog', label: t('供应商与模型') },
+  ...(showLocalTab.value ? [{ value: 'local', label: t('本地模型') }] : []),
   { value: 'direct', label: t('调用台') },
 ])
 
 // ── 手机悬浮环与小窗：只有 Android 宿主有这些命令，桌面端整块不渲染 ──────────
 const mobileOverlayOn = computed(() => overlayStateRef.value.running)
-// 说明：(所以提示分三种：没权限、掉线要重开、正常运行)。
+// user:"服务要能被系统杀掉后恢复…下次 App 启动时如果用户开着开关，提示需要重新开启（不要
+// 静默失败）"+(所以提示分三种：没权限、掉线要重开、正常运行)。
 const mobileOverlayHint = computed(() => {
   const state = overlayStateRef.value
   if (!state.granted) return t("需要「显示在其他应用上层」权限，点「悬浮窗权限」在系统设置里打开。")
   if (state.wanted && !state.running) return t("悬浮环已被系统关闭（可能被省电策略杀掉），请重新开启。")
-  if (state.running) return t("已开启：拖动圆点可移动，点一下进入操作态，长按屏幕任意位置打开 Pin 环。")
-  return t("关闭：开启后可以用悬浮圆点随时打开 Pin 环。")
+  if (state.running) return t("已开启：拖动胶囊移动，点击展开拨盘，滑动选择功能，点击外部收起。")
+  return t("关闭：开启后可通过悬浮胶囊随时打开 Ping 拨盘。")
 })
 const mobileOverlayLabel = computed(() => {
   const state = overlayStateRef.value
@@ -826,7 +872,7 @@ async function toggleMobileOverlay(): Promise<void> {
 }
 async function startSmallWindow(): Promise<void> {
   if (props.commandShellPlatform !== 'mobile') return
-  // 说明：
+  // user:"返回 false 时把应用拉回前台并 Toast「当前设备不支持小窗，已切回 Sunday」"+
   // (提示由原生侧给出，这里只发起)。
   await enterSmallWindow()
 }
@@ -1067,7 +1113,7 @@ async function saveLoadContext() {
     await rpc('config.load_context.set', {
       addition: contextAdditions.value
         .filter(item => item.name.trim())
-        // 说明：(优先级零是有效输入，只有空值或无效数字回退默认值)。
+        // user:“确保视觉、功能和交互不退化”+(优先级零是有效输入，只有空值或无效数字回退默认值)。
         .map(item => ({ name: item.name.trim(), priority: String(item.priority).trim() !== '' && Number.isFinite(Number(item.priority)) ? Number(item.priority) : 50, kind: item.kind })),
       except: contextExcept.value.filter(name => name.trim()),
     })
@@ -1202,7 +1248,7 @@ const permissionPresetOptions = (['ask', 'auto', 'full_access'] as CorePermissio
 function selectPermissionPreset(preset: CorePermissionPreset) {
   emit('update-permission-preset', preset)
 }
-// 说明：(多个页面使用同一主题映射)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(多个页面使用同一主题映射)。
 const settingsThemeStyle = computed(() => settingsThemeVars(props.theme))
 
 const previewStyleFor = (area: ThemeArea, textColor: string) => ({
@@ -1253,7 +1299,7 @@ function getImageFit(area: ThemeArea): ThemeImageFit {
 
 const presets = THEME_PRESETS
 
-// 说明：
+// user:“我只要切换界面，编辑就自动取消了，那它不是永远不可能编辑到主界面吗”+
 // (设置页只负责入口：打开状态是应用级单例，编辑器由应用层挂载，切走设置页不中断编辑。)
 const { studioOpen } = useThemeStudio()
 function openThemeStudio(): void {
@@ -1289,7 +1335,7 @@ onMounted(() => {
   void fetchLoadContext()
   void fetchContextCompactionSettings()
   void fetchCommandShellSettings()
-  // 说明：(设置页打开时也先问一次主机：后台正在下载就
+  // user:“再次点更新键后的卡片继承进度”+(设置页打开时也先问一次主机：后台正在下载就
   // 显示真实进度，已经下好就直接出现「立即安装」，不必再点一次下载。)
   void update.syncFromHost()
 })
@@ -1300,11 +1346,14 @@ onUnmounted(() => {
 })
 </script>
 
-<!-- 说明：(设置页样式独立维护，保留组件作用域)。 -->
-<!-- 说明：(3059 行的设置样式按区块拆成六份，标签顺序即原文件顺序，
+<!-- user:“将大的前端文件拆分成小块”+(设置页样式独立维护，保留组件作用域)。 -->
+<!-- user:“还有大文件拆分”+(3059 行的设置样式按区块拆成六份，标签顺序即原文件顺序，
      层叠与作用域保持不变) -->
 <style scoped src="../styles/core-settings-base.css"></style>
 <style scoped src="../styles/core-settings-models.css"></style>
+<style scoped>
+.speech-settings-stack { display:grid; min-width:0; gap:16px }
+</style>
 <style scoped src="../styles/core-settings-model-editor.css"></style>
 <style scoped src="../styles/core-settings-workspace.css"></style>
 <style scoped src="../styles/core-settings-surface.css"></style>
@@ -1327,6 +1376,7 @@ onUnmounted(() => {
   overflow: hidden;
   border: 1px solid var(--settings-main-border, var(--theme-main-border));
   border-radius: var(--radius-lg);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-main-soft-background, var(--theme-main-soft-background));
 }
 
@@ -1368,6 +1418,7 @@ onUnmounted(() => {
   aspect-ratio: 1;
   place-items: center;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
 }
 
@@ -1393,12 +1444,13 @@ onUnmounted(() => {
   margin: 0;
   font-size: 20px;
 }
-/* 说明：(只有手机才有的一块；样式就近放着，不去改共享的设计变量)。 */
+/* user:"手机悬浮环开关与授权入口"+(只有手机才有的一块；样式就近放着，不去改共享的设计变量)。 */
 .mobile-overlay-card {
   margin-top: 14px;
   padding: 14px 16px;
   border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 14px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: rgba(148, 163, 184, 0.06);
 }
 .mobile-overlay-head {
@@ -1422,6 +1474,7 @@ onUnmounted(() => {
   min-width: 72px;
   padding: 7px 14px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(148, 163, 184, 0.35);
   background: transparent;
   color: inherit;
@@ -1439,6 +1492,7 @@ onUnmounted(() => {
 .mobile-overlay-action {
   padding: 7px 12px;
   border-radius: 10px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid rgba(148, 163, 184, 0.3);
   background: transparent;
   color: inherit;

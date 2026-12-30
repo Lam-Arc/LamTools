@@ -73,4 +73,10 @@ describe('sessionComposer', () => {
       apply_to_running: true,
     })
   })
+  it('never sends chat mode for the protagonist', () => {
+    const controls = { modelId: 'model-a', thinkingMode: 'light' as const, shallowThinkingEnabled: false, activeMode: 'chat', permissionPreset: 'ask' as const }
+    expect(sessionComposerParams('sunday:protagonist:abc', controls).active_mode).toBe('work')
+    expect(sessionComposerParams('ordinary-session', controls).active_mode).toBe('chat')
+  })
+
 })

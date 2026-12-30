@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import DirectCallView from '../src/components/DirectCallView.vue'
 
-// 说明：(请求尚未返回时不能重复启动同一次调用)。
+// user:“确保视觉、功能和交互不退化”+(请求尚未返回时不能重复启动同一次调用)。
 it('prevents duplicate submissions before the start request resolves', async () => {
   let finish!: (value: unknown) => void
   const rpc = vi.fn((method: string) => {

@@ -2,13 +2,14 @@
 /**
  * Ping 独立覆盖层根组件。
  *
- * 说明：
+ * user:“你看看 ping 环 要不也自己做窗口？”
  * +(环、标记动画、框选标注、会话选择器有了自己的全屏透明窗口；Ping 运行时、
  *   全局热键、会话路由、卡片窗口全部归这里。桌宠覆盖层关掉/禁用/崩溃都不影响
  *   Ping；桌宠那边只保留角色、气泡和设置。)
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import PingRing from './PingRing.vue'
+import QuickAnswerCard from './QuickAnswerCard.vue'
 import PingMarkerFx from './PingMarkerFx.vue'
 import SessionPicker, { type SessionPickerView } from './SessionPicker.vue'
 import { createPingRuntime } from '../ping/usePingRuntime.ts'
@@ -57,7 +58,7 @@ const ping = createPingRuntime({
   report: (scope, error) => console.error(`[ping] ${scope}`, error),
   notify: input => { void emitToApp('pet://ping/notify', input) },
   openSessionPicker: (projectId?: string) => { void openPicker(projectId) },
-  // 说明：(截图/框选交给独立窗口；
+  // user:“重新设计与实现 Ping 的框选工具”+(截图/框选交给独立窗口；
   // 覆盖层只负责把入口点开，不再整屏吃鼠标。)
   openCapture: () => bridge.openPingCapture().then(() => undefined),
   // 三级会话轮盘的数据源（项目 → 项目内最近会话）。
@@ -96,7 +97,7 @@ async function emitToApp(event: string, payload?: unknown): Promise<void> {
 // -------------------------------------------------------------------------
 // Ping 完成后的去向：打开 Sunday 本体（会话切换由主窗口自己处理）
 // -------------------------------------------------------------------------
-// 说明：
+// user:“ping完之后用一个合适的大小打开Sunday本体…这样最大程度复用”+
 // (Ping 页不再管理卡片窗口：发送/对话都调用主窗口，圆角和材质全部复用本体。)
 
 /** 本页注册的事件监听，卸载/热更新时统一摘掉。 */
@@ -104,7 +105,7 @@ const eventOffs: Array<() => void> = []
 
 async function subscribeEvents(): Promise<void> {
   const { listen } = await import('@tauri-apps/api/event')
-  // 说明：(热更新会重新挂载页面；
+  // user:“为什么会一瞬间给我弹出来这么多东西”+(热更新会重新挂载页面；
   // 事件监听必须随时可摘掉，否则一次快捷键会被重复执行多次。)
   eventOffs.push(await listen<{ x: number; y: number; inside: boolean }>('pet://cursor', ({ payload }) => {
     cursor.x = payload.x
@@ -117,7 +118,7 @@ async function subscribeEvents(): Promise<void> {
   // 主界面设置/桌宠面板改了同一份 config.json：重读后立即生效。
   eventOffs.push(await listen('pet://config-changed', () => { void reloadConfig() }))
   // CLI/自动化入口：直接执行某个扇区（不模拟键鼠）。
-  // 说明：
+  // user:“你为什么不CLI先行用CLI直接执行 ping 环内的操作”
   eventOffs.push(await listen<string>('pet://ping/test-commit', ({ payload }) => {
     const sector = ringSectors(config.ping.sectors, null).find(item => item.id === payload)
     if (!sector) {
@@ -151,6 +152,7 @@ const overlayActive = computed(() => (
   ping.ring.visible
   || ping.markerFx.visible
   || picker.open
+  || ping.quickAsk.state.visible
 ))
 
 watch(overlayActive, active => {
@@ -201,7 +203,7 @@ function scheduleReportHitRects(): void {
   }, 200)
 }
 
-watch([() => picker.open, overlayActive], scheduleReportHitRects, { flush: 'post' })
+watch([() => picker.open, () => ping.quickAsk.state.visible, () => ping.quickAsk.state.text, overlayActive], scheduleReportHitRects, { flush: 'post' })
 
 // -------------------------------------------------------------------------
 // 会话选择器（Ping 目标）
@@ -317,6 +319,7 @@ function waitForApiBase(timeoutMs = 60_000): Promise<string> {
 // 框选/轮盘的兜底退出：即使标注组件渲染异常，Esc 也要能把输入模式恢复。
 function onSelectionEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
+  if (ping.quickAsk.state.visible) { event.preventDefault(); ping.quickAsk.close(); return }
   if (picker.open) {
     event.preventDefault()
     picker.open = false
@@ -363,6 +366,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  ping.quickAsk.close()
   window.removeEventListener('keydown', onSelectionEscape)
   teardownEvents()
   if (rectRetryTimer) window.clearTimeout(rectRetryTimer)
@@ -375,11 +379,13 @@ onBeforeUnmount(() => {
   <div class="ping-surface" data-region="ping-surface">
     <PingRing :ping="ping" />
     <PingMarkerFx :ping="ping" />
+    <QuickAnswerCard :state="ping.quickAsk.state" @close="ping.quickAsk.close" />
     <SessionPicker
       :picker="picker"
       :load-sessions="loadSessions"
       :choose-session="chooseSession"
       :close="closePicker"
+      :choose-quick="() => { ping.clearPickedTarget(); closePicker() }"
     />
   </div>
 </template>

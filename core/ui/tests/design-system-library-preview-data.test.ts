@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createLibraryPreviewData } from '../src/design-system/libraryPreviewData'
 
-// 说明：(示例中的增删改查只影响独立内存，重新创建时恢复初始状态)。
+// user:“交互测试”+(示例中的增删改查只影响独立内存，重新创建时恢复初始状态)。
 describe('isolated library preview data', () => {
   it('supports memory file and folder operations with descendants', async () => {
     const { memoryRpc } = createLibraryPreviewData()

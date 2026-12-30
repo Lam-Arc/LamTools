@@ -3,7 +3,7 @@ import PingRing from '@/pet/ui/PingRing.vue'
 import appStyles from '@/styles/app-page.css?inline'
 import pluginDetails from '@/styles/plugin-editor-details.css?inline'
 import pluginStates from '@/styles/plugin-editor-states.css?inline'
-// 说明：(用实际状态样式和 Ping 环验证减少动态效果)。
+// user:“梳理所有可见的组件、样式、布局、动效及交互”+(用实际状态样式和 Ping 环验证减少动态效果)。
 const style = document.createElement('style')
 style.textContent = appStyles + pluginDetails + pluginStates
 document.head.append(style)

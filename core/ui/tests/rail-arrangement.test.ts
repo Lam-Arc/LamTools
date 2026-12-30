@@ -60,7 +60,7 @@ describe('left rail entry arrangement', () => {
     expect(appSource).toContain(':show-sidebar-search-action="false"')
     expect(appSource).toContain(':show-sidebar-plugins-action="false"')
     expect(appSource).toContain(':show-sidebar-settings-action="false"')
-    // 说明：(手机一级导航改到底部，抽屉页脚不再重复摆一份)。
+    // user:“一级入口收敛为四项，底部常驻”+(手机一级导航改到底部，抽屉页脚不再重复摆一份)。
     expect(appSource).toContain('<MobileBottomNav')
     expect(appSource).not.toContain('class="drawer-footer-account"')
     const railSource = read('src/components/AppRail.vue')
@@ -90,7 +90,7 @@ describe('left rail entry arrangement', () => {
   })
 
   it('hides the bottom navigation inside a conversation', () => {
-    // 说明：(列表页保留四项导航；会话详情里整条隐藏，
+    // user:“会话内不需要下面的导航栏”+(列表页保留四项导航；会话详情里整条隐藏，
     // 输入栏贴底，不再为导航留出一条空档)。
     expect(appSource).toMatch(/<MobileBottomNav\s+v-if="appRuntime\.platform === 'mobile' && !mobileChatHeaderOpen"/)
     expect(shellCss).toMatch(/\.workspace-shell--mobile-chat-detail \{[\s\S]*?--mobile-bottom-nav-height: 0px;/)

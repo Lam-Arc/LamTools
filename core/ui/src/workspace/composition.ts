@@ -1,6 +1,6 @@
 import type { Rect } from './model'
 
-// 说明：(由同一份浮窗顺序决定哪些底层表面要给原生网页让出区域)。
+// user:“层级应为红>绿>黄”+(由同一份浮窗顺序决定哪些底层表面要给原生网页让出区域)。
 export function workspaceFloatCutouts(
   order: readonly string[],
   live: ReadonlyMap<string, Rect>,
@@ -39,10 +39,10 @@ export function disjointCutouts(rects: readonly Rect[]): Rect[] {
   return result
 }
 
-// 说明：(工作区、区域和浮窗共用裁切计算，子组件无需回头加载工作区组件)。
+// user:“中间消失了”+(工作区、区域和浮窗共用裁切计算，子组件无需回头加载工作区组件)。
 export function buildCutoutClipPath(origin: { x: number; y: number; width?: number; height?: number }, holes: readonly Rect[]): string | undefined {
   if (!holes.length) return undefined
-  // 说明：(以原生网页的亚像素边界裁切底层，只在被盖住的范围让位)。
+  // user:“网页遇见分屏会出现细线”+(以原生网页的亚像素边界裁切底层，只在被盖住的范围让位)。
   const localHoles = holes.map(hole => {
     const x = Math.max(0, hole.x - origin.x)
     const y = Math.max(0, hole.y - origin.y)

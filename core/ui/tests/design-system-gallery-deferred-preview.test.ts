@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(首次打开不初始化大型预览，搜索和手动加载仍可操作)。
+// user:“提高前端一致性与开发效率”+(首次打开不初始化大型预览，搜索和手动加载仍可操作)。
 describe('gallery preview loading', () => {
   it('defers heavy previews until requested or searched', async () => {
     const wrapper = mount(Gallery); await flushPromises()

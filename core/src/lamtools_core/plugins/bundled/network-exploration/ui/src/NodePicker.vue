@@ -1,6 +1,6 @@
 <script setup>
-// 说明：(网络按钮复用共享角色样式，保留原操作与紧凑尺寸)。
-// 说明：(首页直接选择真实节点，不要求填写代理组或节点参数)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(网络按钮复用共享角色样式，保留原操作与紧凑尺寸)。
+// user:“常用功能放在首页 切梯子/网络加速”+(首页直接选择真实节点，不要求填写代理组或节点参数)。
 import { computed, ref, watch } from "vue";
 import { Check, Radio, Plus, RefreshCw, Zap } from "lucide-vue-next";
 const props = defineProps({ session: Object, compact: Boolean });
@@ -30,12 +30,14 @@ watch(
 const group = computed(
   () => groups.value.find(([name]) => name === chosenGroup.value)?.[1],
 );
+// user:“UI 也一起重做”+(搜索时保留输入焦点，切换分组时清空旧筛选)
+watch(chosenGroup, () => { filter.value = ""; });
 const nodes = computed(() =>
   (group.value?.all || []).filter((name) =>
     name.toLowerCase().includes(filter.value.toLowerCase()),
   ),
 );
-// 说明：(可选分组里放的常常是子分组，子分组自身没有 history，延迟要顺着它当前出口节点取，否则整列都显示未测速)。
+// user:“你需要确保插件内节点正确出现，延迟正常显示，可切换”+(可选分组里放的常常是子分组，子分组自身没有 history，延迟要顺着它当前出口节点取，否则整列都显示未测速)。
 function resolveDelay(name, depth = 0) {
   const node = props.session.proxy?.proxies?.[name];
   if (!node) return 0;
@@ -53,7 +55,7 @@ function latency(name) {
   const value = delayValue(name);
   return value > 0 ? `${value} ms` : "未测速";
 }
-// 说明：(分组行要标出它当前真正走的节点，用户才知道选中的这行背后是谁)。
+// user:“你需要确保插件内节点正确出现”+(分组行要标出它当前真正走的节点，用户才知道选中的这行背后是谁)。
 function currentExit(name) {
   const node = props.session.proxy?.proxies?.[name];
   if (!node || !Array.isArray(node.all)) return "";
@@ -88,7 +90,7 @@ async function optimize() {
     <header class="nx2-group-head">
       <h2>线路</h2>
       <span class="nx2-row-hint">{{ nodes.length }} 条</span>
-      <button class="nx2-btn" data-optimize :disabled="Boolean(session.busy) || !nodes.length" @click="optimize">
+      <button class="btn en-action btn--secondary" data-optimize :disabled="Boolean(session.busy) || !nodes.length" @click="optimize">
         <Zap :size="13" />{{ session.busy === "proxy.optimize" ? "测速中…" : "选择最快" }}
       </button>
     </header>
@@ -96,7 +98,7 @@ async function optimize() {
     <div v-if="groups.length > 1" class="nx-filter-tabs" role="group" aria-label="线路分组">
       <button v-for="[name] in groups" :key="name" :class="{ active: chosenGroup === name }" :aria-pressed="chosenGroup === name" @click="chosenGroup = name">{{ name }}</button>
     </div>
-    <input v-if="nodes.length > 8" v-model="filter" class="nx2-input" placeholder="搜索线路" aria-label="搜索线路" />
+    <input v-if="filter || group?.all?.length > 8" v-model="filter" type="search" @keydown.esc.prevent.stop="filter = ''" class="nx2-input" placeholder="搜索线路" aria-label="搜索线路" />
 
     <div class="nx2-rows">
       <div v-for="name in nodes" :key="name" class="nx2-row nx2-row--node">
@@ -111,7 +113,7 @@ async function optimize() {
           <RefreshCw :size="13" />
         </button>
       </div>
-      <p v-if="!nodes.length" class="nx2-empty-line">开启代理后加载线路。</p>
+      <p v-if="!nodes.length" class="nx2-empty-line" role="status">{{ filter ? "没有匹配的线路" : session.state?.proxy?.running ? "当前分组没有可选线路" : "开启代理后加载线路。" }}</p>
     </div>
   </section>
 </template>

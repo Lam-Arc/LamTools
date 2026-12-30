@@ -1,6 +1,6 @@
 """Library 本机文件的 live RPC 注册。
 
-说明：(界面和助手都通过同一组
+user:“搜索 → 预览 → 操作 → 收藏，这是完整闭环”+(界面和助手都通过同一组
 操作访问：库侧只注册 libraryfs.*，不改动现有 artifact.*、项目文件与分屏的
 任何约定)。
 """
@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import sys
+from pathlib import Path
 from typing import Any
 
 from lamtools_core.app.operation_catalog import OperationCatalog, OperationRequest, OperationResult
@@ -55,15 +58,33 @@ LIBRARY_OPERATION_NAMES: tuple[str, ...] = (
 )
 
 
+def _native_index_requested() -> bool:
+    if os.getenv("SUNDAY_LIBRARY_NATIVE_INDEX") == "1":
+        return True
+    # Only a deliberately built candidate Windows package carries this file
+    # beside its own frozen Core. Normal builds and source runs keep the
+    # previous default; the user's profile cannot accidentally switch engines.
+    return bool(getattr(sys, "frozen", False) and
+                Path(sys.executable).resolve().with_name("native-library-index.enabled").is_file())
+
+
 def build_library_service(
     *,
     session_factory: Any,
     write_coordinator: SQLiteWriteCoordinator | None = None,
     data_dir: str | None = None,
+    catalog_roots: tuple[str, ...] | None = None,
 ) -> LibraryFileService:
+    # Candidate opt-in for the existing packaged launcher. Do not start a
+    # scan as part of discovery, and do not change the default release engine
+    # until ordinary-user and full-volume acceptance have passed.
+    if catalog_roots is None and os.name == "nt" and _native_index_requested():
+        from .progressive_inventory import fixed_local_roots
+        catalog_roots = fixed_local_roots()
     store = FileAssetStore(session_factory, write_coordinator)
     provider = EverythingProvider(data_dir=data_dir)
-    return LibraryFileService(store, provider)
+    return LibraryFileService(store, provider, inventory_path=Path(data_dir) / "library" / "inventory.db" if data_dir else None,
+                              catalog_roots=catalog_roots)
 
 
 def register_library_operations(
@@ -111,7 +132,7 @@ def register_library_operations(
 
     register("libraryfs.status", lambda payload: service.status(refresh=bool(payload.get("refresh"))))
     register("libraryfs.start_engine", lambda payload: service.start_engine())
-    # 说明：(笔记与本机文件共用 Library 的实时调用入口)。
+    # user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(笔记与本机文件共用 Library 的实时调用入口)。
     register("libraryfs.notes.list", lambda payload: asyncio.to_thread(
         service.notes.list_notes, str(payload.get("root") or ""), str(payload.get("query") or ""),
     ))

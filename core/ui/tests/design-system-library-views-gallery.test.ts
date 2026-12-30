@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(展厅中的记忆与方案使用隔离的示例数据)。
+// user:“直接渲染项目真实组件”+(展厅中的记忆与方案使用隔离的示例数据)。
 describe('library views gallery', () => {
   it('renders real memory and plan views with local examples', async () => {
     const wrapper = mount(Gallery)

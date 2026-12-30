@@ -18,7 +18,7 @@ class LiveTurnService:
         self._context_factory = context_factory
 
     async def _execute(self, name: str, params: dict[str, Any]) -> tuple[Any, Any]:
-        # 说明：(插件与桌面共用会话串行入口，不能绕过启动和恢复的所有权保护)。
+        # user:“该修修，相关插件也要修”+(插件与桌面共用会话串行入口，不能绕过启动和恢复的所有权保护)。
         context = self._context_factory()
         outcome = await context.host.execute(name, request_id=None, params=params, context=context)
         return context, outcome
@@ -45,7 +45,7 @@ class LiveTurnService:
     def _turn_ids(result: dict[str, Any], payload: dict[str, Any]) -> tuple[str, str]:
         runtime_start = payload.get("runtime_start")
         runtime_start = runtime_start if isinstance(runtime_start, dict) else {}
-        # 说明：(重复投递返回原回合身份，插件不能把已接收消息误判为无目标)。
+        # user:“该修修，相关插件也要修”+(重复投递返回原回合身份，插件不能把已接收消息误判为无目标)。
         events = payload.get("events") or []
         receipt = next((item for item in events if isinstance(item, dict) and item.get("turn_id")), {})
         turn_id = str(
@@ -105,7 +105,7 @@ class LiveTurnService:
         context = self._context_factory()
 
         async def deliver_once():
-            # 说明：(插件断线重投仍返回原接收记录，不能把同一消息再次当作运行中引导)。
+            # user:“该修修，相关插件也要修”+(插件断线重投仍返回原接收记录，不能把同一消息再次当作运行中引导)。
             persistence = getattr(context, "persistence", None)
             factory = getattr(context, "session_factory", None)
             if persistence is not None and factory is not None:
@@ -129,6 +129,14 @@ class LiveTurnService:
                             "run_id": str(receipt.payload.get("run_id") or ""),
                             "result": {"events": [receipt.to_dict()]},
                         }
+            from .session_architecture import is_protagonist_session
+            if is_protagonist_session(thread_id):
+                result = await self.start_turn(
+                    thread_id=thread_id, text=text, client_message_id=client_message_id, work_root=work_root,
+                )
+                if result.get("ok"):
+                    result["mode"] = "started"
+                return result
             return await self._deliver_message(
                 thread_id=thread_id, text=text, client_message_id=client_message_id, work_root=work_root,
             )
@@ -191,7 +199,8 @@ class LiveTurnService:
                             "run_id": "",
                             "result": payload,
                         }
-                    # 说明：(宿主已经把这条文字建成新回合：这里必须就此
+                    # user:“引导在结束边界之后被接收：原回合结束，创建一条真实的用户
+                    # 消息并开启新回合”+(宿主已经把这条文字建成新回合：这里必须就此
                     # 收尾，绝不能再走一遍 turn.start / steer，否则同一段文字会第二次
                     # 进入新回合)。
                     if payload.get("submitted"):
@@ -277,7 +286,7 @@ class LiveTurnService:
         return last or {"ok": False, "error": "目标会话没有接受消息"}
 
     async def active_turn(self, *, thread_id: str) -> dict[str, Any]:
-        # 说明：(以桌面
+        # user:“现在怎么无论回合是否开启，都作为引导信息发出去了？”+(以桌面
         # 实际渲染的快照为准，避免登记表残留把空闲消息误判成引导)。
         """Return the turn the Sunday UI would consider active right now.
 
@@ -321,7 +330,8 @@ class LiveTurnService:
         if not result.get("ok"):
             # A paused turn owns the session.  Sending a message to it means
             # "continue this turn with my message", not "start a second turn".
-            if result.get("code") == "SESSION_PAUSED" and result.get("paused_turn_id"):
+            from .session_architecture import is_protagonist_session
+            if not is_protagonist_session(thread_id) and result.get("code") == "SESSION_PAUSED" and result.get("paused_turn_id"):
                 return await self.resume_turn(
                     thread_id=thread_id,
                     turn_id=str(result["paused_turn_id"]),

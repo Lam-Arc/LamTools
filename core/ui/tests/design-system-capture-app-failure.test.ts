@@ -9,7 +9,7 @@ vi.mock('../src/pet/bridge', () => ({
   readConfigText: vi.fn(async () => null), apiBase: vi.fn(async () => { throw new Error('示例后端不可用') }),
 }))
 
-// 说明：(发送准备失败后显示错误并允许重试或退出)。
+// user:“确保视觉、功能和交互不退化”+(发送准备失败后显示错误并允许重试或退出)。
 it('recovers from a failure while preparing the screenshot send', async () => {
   const frame = { width: 2, height: 2, scale: 1, data: new Uint8Array(16) }
   const wrapper = mount(CaptureApp, { props: { frame: frame as any, bootError: '' }, global: { stubs: { CaptureEditor: true } } })

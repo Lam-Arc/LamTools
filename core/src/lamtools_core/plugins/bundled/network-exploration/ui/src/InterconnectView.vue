@@ -1,5 +1,5 @@
 <script setup>
-// 说明：(互联页按「本机 → 局域网 → 我的设备 → 私人网络」排，全是可核对的行与表)。
+// user:“互联设置那些 UI 都是狗屎吧！重新设计”+(互联页按「本机 → 局域网 → 我的设备 → 私人网络」排，全是可核对的行与表)。
 import { computed, onMounted, ref } from "vue";
 import { RefreshCw, ArrowUpRight } from "lucide-vue-next";
 const props = defineProps({ session: Object });
@@ -26,7 +26,7 @@ async function loadNeighbors() {
     loading.value = false;
   }
 }
-// 说明：(配对与互传仍由宿主的设备页负责)。
+// user:“只放跳转链接到现有设备连接页”+(配对与互传仍由宿主的设备页负责)。
 function openDevicePage() {
   window.dispatchEvent(new CustomEvent("sunday:open-app-page", { detail: { view: "account" } }));
 }
@@ -73,7 +73,7 @@ onMounted(loadNeighbors);
       <div class="nx2-rows">
         <div class="nx2-row nx2-row--action">
           <span class="nx2-row-value">配对、发文件、远程操作都在「设备连接」里完成，这里不重复一套。</span>
-          <button class="nx2-btn" data-open-device-page @click="openDevicePage">打开设备连接<ArrowUpRight :size="13" /></button>
+          <button class="btn en-action btn--secondary" data-open-device-page @click="openDevicePage">打开设备连接<ArrowUpRight :size="13" /></button>
         </div>
       </div>
     </section>

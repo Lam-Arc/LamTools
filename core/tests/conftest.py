@@ -154,6 +154,14 @@ def instant_model_retry_sleep(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
 
 
 @pytest.fixture(autouse=True)
+def isolate_windows_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Product tests must not depend on, or use, the developer's proxy."""
+    from lamtools_core.config import network
+
+    monkeypatch.setattr(network, "_windows_static_proxy", lambda: ("", ""))
+
+
+@pytest.fixture(autouse=True)
 def isolated_config_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point every config root at a temp location and return the unified
     config directory (``.lam/core/config``).

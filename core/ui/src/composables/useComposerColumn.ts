@@ -1,7 +1,8 @@
 /**
  * 用「主内容列」的**实测矩形**约束输入栏。
  *
- * 说明：
+ * user:“输入栏必须限制在主内容列内——这一条上一轮已经改过…但从截图看没有生效…若某些形态下主列几何变量缺失，
+ * 就回退到「主区容器 getBoundingClientRect()」而不是 100vw——宽度绝不允许多于主列”+
  * (上一轮只把实测值写成 CSS 变量，指望级联把它送到输入栏上：要连续命中两跳——
  *  `.workspace-shell--split` 类在壳上、`--composer-measured-*` 被子树继承。
  *  任何一跳失配，`var()` 就回退到 100vw，输入栏于是又横跨到右侧分屏上。
@@ -30,7 +31,7 @@ export function useComposerColumn(shellRef: Ref<HTMLElement | null>) {
   /**
    * 主区那条输入栏本体。
    *
-   * 说明：
+   * user:“输入栏从聊天区一直横跨到右侧分屏上方，压住了打开内容/辅助对话按钮”+
    * (壳改版后 `composer-root` 不再一定是壳的一级子节点：只扫直接子节点会一个都找不到，
    *  内联约束就静默失效、退回 CSS 的 100vw 兜底，输入栏于是又横跨到分屏上。
    *  现在从整棵壳里找，并排除子代理/侧屏复用的嵌入式输入栏。
@@ -62,7 +63,7 @@ export function useComposerColumn(shellRef: Ref<HTMLElement | null>) {
     element.style.setProperty('left', style.left)
     element.style.setProperty('width', style.width)
     element.style.setProperty('max-width', style.maxWidth)
-    // 说明：
+    // user:“先自证规则是否生效…把结果写进汇报”+
     // (dev 里量一次只打一行，且已经被上面的值相等短路挡住，不会刷屏；
     //  前端控制台落盘到 core/data/core-agent/frontend-console.log，扒一行就能核对类名与真实像素)。
     if (import.meta.env?.DEV) {
@@ -90,7 +91,7 @@ export function useComposerColumn(shellRef: Ref<HTMLElement | null>) {
 
   onMounted(() => {
     schedule()
-    // 说明：(首次挂载时输入栏/主区可能还没布局完：补两次重试；
+    // user:“从截图看没有生效”+(首次挂载时输入栏/主区可能还没布局完：补两次重试；
     //  量到了会被 lastKey 短路，不会重复写样式)。
     retries = [120, 400].map(delay => setTimeout(schedule, delay))
     window.addEventListener('resize', schedule, { passive: true })

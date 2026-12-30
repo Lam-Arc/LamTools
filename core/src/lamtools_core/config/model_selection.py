@@ -88,7 +88,7 @@ def scene_for_plugin(plugin: Any = None, *, name: str = "") -> str:
         declared = str(raw.get("model_scene") or "").strip().lower()
         if declared in SCENES:
             return declared
-    # 说明：场景由清单声明，
+    # user:“study 和 workflow 不再有硬编码特例”+场景由清单声明，
     # 没声明的一律落到后台，绝不落到对话。
     del name
     return SCENE_BACKGROUND
@@ -162,26 +162,14 @@ def resolve_provider_for_model(
     work_root: str | None = None,
     provider_store: ProviderStore | None = None,
 ) -> ProviderConfig | None:
-    """Look up a model's provider by ``provider_id`` then by ``name``.
-
-    A model that names a provider must never be rebound to an unrelated
-    provider; when the named provider is gone the model is simply unusable.
-    """
+    """Resolve a saved provider identity without silently switching endpoints."""
     store = provider_store or ProviderStore()
-    if model.provider_id:
-        provider = store.get_sync(model.provider_id, work_root=work_root)
-        if provider is not None:
-            return provider
-    if model.provider:
-        provider = store.get_sync(model.provider, work_root=work_root)
-        if provider is not None:
-            return provider
-    return None
+    return store.resolve_model_provider(model.provider_id, model.provider, work_root=work_root)
 
 
 def model_is_usable(model: ModelConfig | None, *, work_root: str | None = None) -> bool:
     """True for an enabled model with a configured provider and valid URL."""
-    # 说明：(显式SDK选择和子代理准入也复用禁用状态，不能只在自动场景候选中排除禁用模型)。
+    # user:“继续，只在交互轮停下”+(显式SDK选择和子代理准入也复用禁用状态，不能只在自动场景候选中排除禁用模型)。
     if model is None or not getattr(model, "enabled", True):
         return False
     return _provider_has_valid_url(resolve_provider_for_model(model, work_root=work_root))
@@ -253,7 +241,7 @@ def resolve_scene_model(
     if scene not in SCENES:
         raise ModelResolutionError(f"unknown model scene: {scene}")
     if scene == SCENE_BACKGROUND:
-        # 说明：
+        # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+
         # (优先使用后台选择，兼容旧配置。兜底按当前对话、最近可用的聊天模型排序。)
         candidates = [background_model_preference(), current_chat_model, *scene_recent_models(SCENE_CHAT)]
         usable = _usable_model_ids(work_root=work_root, text_only=True)

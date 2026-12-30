@@ -5,9 +5,12 @@ import { describe, expect, it, vi } from 'vitest'
 import TransferPanel from '../src/components/TransferPanel.vue'
 import { usePreviewLightbox } from '../src/preview/usePreviewLightbox'
 
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
+
 /**
- * 说明：
- * 说明：
+ * user:“传输面板：在「远程连接」面板或文件屏里列出 transfers[]（方向、文件名、进度、状态），
+ * 支持取消；失败可重试；完成后可「打开所在文件夹」”+
+ * user:“接收列表：每条可「预览」与「打开所在文件夹」；新收到的文件要有可见提示”+
  * 面板只认宿主给的快照：取消是一次宿主命令，预览走统一灯箱链路。
  */
 const SNAPSHOT = {
@@ -82,7 +85,7 @@ describe('transfer panel', () => {
     const retry = wrapper.find('[data-transfer-retry="t-fail"]')
     expect(retry.exists()).toBe(true)
     await retry.trigger('click')
-    expect(wrapper.emitted('retry')?.[0]).toEqual([{ path: 'C:/work/图片.png', name: '图片.png' }])
+    expect(wrapper.emitted('retry')?.[0]).toEqual([{ id: 't-fail', path: 'C:/work/图片.png', name: '图片.png' }])
     expect(invoke).not.toHaveBeenCalledWith('p2p_send_file', expect.anything())
   })
 

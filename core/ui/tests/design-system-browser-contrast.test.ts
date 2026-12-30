@@ -16,7 +16,7 @@ describe('rendered shared controls', () => {
         await page.locator('[data-gallery-theme] .ui-select-trigger').click()
         await page.locator('.ui-select-menu .ui-select-option').getByText(theme === 'light' ? '浅色' : '深色', { exact: true }).click()
       }
-      // 说明：(展厅必须展示真实共享样式，而不是只有组件模板)。
+      // user:“源码定位”+(展厅必须展示真实共享样式，而不是只有组件模板)。
       await page.getByLabel('搜索组件').fill('SundaySwitch')
       await page.locator('[data-source="SundaySwitch"]').click()
       expect(await page.locator('[data-source-content="SundaySwitch"]').textContent()).toContain('.sunday-switch__track')

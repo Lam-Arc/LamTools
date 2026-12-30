@@ -18,11 +18,11 @@ import {
 /**
  * The transport used when the phone is driving the PC's Core.
  *
- * 说明：
+ * user:“手机可以连接电脑上的 Sunday，访问会话、发送消息……优先复用现有 Core API”+
  * (同一个 method、同一份 params，只是不再走本机 IPC，而是穿过加密隧道到电脑，由那边的
  * Core 执行业务。界面完全不知道自己在说哪一端)。
  *
- * 说明：(Core 的通知由 PC 侧泵进隧道，宿主再抛成 `p2p-event`；
+ * user:“接收实时事件”+(Core 的通知由 PC 侧泵进隧道，宿主再抛成 `p2p-event`；
  * 这里把它接回成与本地 IPC 完全相同形状的 notification，工作台一行都不用改)。
  */
 export async function requestRemoteHttp(
@@ -62,7 +62,6 @@ export class RemoteTransport implements LamToolsTransport {
   private statusRevision = 0
   private gapRevision = 0
   private hasConnected = false
-  private hasLiveTunnel = false
 
   constructor(private readonly expectedPeer?: string) {}
 
@@ -74,15 +73,11 @@ export class RemoteTransport implements LamToolsTransport {
     const gapRevision = this.gapRevision
     const reachable = await invoke<boolean>('p2p_probe').catch(() => false)
     if (!this.isCurrent(generation)) return
-    // A foreground Core ping can time out while its authenticated Iroh
-    // tunnel is still alive. Refresh the selected link before deciding to
-    // redial, and let native Core probing recover degraded business state.
-    const ready = await this.refreshStatus(generation)
-    if (!this.isCurrent(generation)) return
-    if (!reachable && !this.hasLiveTunnel) {
+    if (!reachable) {
       await this.recover(generation)
       return
     }
+    const ready = await this.refreshStatus(generation)
     if (ready && this.isCurrent(generation) && gapRevision === this.gapRevision) {
       this.emitGap('foreground')
     }
@@ -124,7 +119,6 @@ export class RemoteTransport implements LamToolsTransport {
         const phase = event.payload?.phase
         if (phase === 'lost') {
           this.statusRevision += 1
-          this.hasLiveTunnel = false
           this.setState('disconnected')
           void this.recover(generation)
         } else if (phase === 'connected' || phase === 'degraded' || phase === 'failed' || phase === 'timeout') {
@@ -161,12 +155,9 @@ export class RemoteTransport implements LamToolsTransport {
 
   private applyStatus(status: LayeredStatus): void {
     if ((status.peer || isUsable(status)) && !this.matchesPeer(status.peer)) {
-      this.hasLiveTunnel = false
       this.setState('disconnected')
       return
     }
-    this.hasLiveTunnel = status.connected === true || status.connecting === true ||
-      status.layers?.transport === true || status.view === 'degraded' || status.view === 'connecting' || isUsable(status)
     if (isUsable(status)) {
       const recovered = this.hasConnected && this.state !== 'connected'
       this.hasConnected = true
@@ -176,7 +167,7 @@ export class RemoteTransport implements LamToolsTransport {
     }
     // A live tunnel with a stopped Core is not ready, but redialing that
     // tunnel cannot restart Core. Wait for the native business-layer update.
-    if (this.hasLiveTunnel) {
+    if (status.connected || status.connecting || status.layers?.transport || status.view === 'degraded' || status.view === 'connecting') {
       this.setState(this.hasConnected ? 'reconnecting' : 'connecting')
     } else {
       this.setState(this.hasConnected ? 'disconnected' : 'connecting')
@@ -214,7 +205,6 @@ export class RemoteTransport implements LamToolsTransport {
     this.opening = null
     this.recovery = null
     this.hasConnected = false
-    this.hasLiveTunnel = false
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility)
     for (const unlisten of this.listeners) unlisten()
     this.listeners = []
@@ -238,7 +228,7 @@ export class RemoteTransport implements LamToolsTransport {
     try {
       return await this.perform<TResponse>(request)
     } catch (error) {
-      // 说明：(PC 重启或换网之后，先按记住的票据
+      // user:“网络切换后尽可能恢复连接及会话状态”+(PC 重启或换网之后，先按记住的票据
       // 重连一次；重连成功就把这次请求补上)。
       //
       // 但重连只在隧道真的断了的时候做：Core 自己回的业务错误（比如参数不对）不该触发
@@ -257,7 +247,7 @@ export class RemoteTransport implements LamToolsTransport {
       if (peer === null) {
         throw new TransportRpcError(undefined, '和电脑的连接断开了：打开抽屉底部的「设备连接」，可以重连或切回本机')
       }
-      // 说明：(隧道回来了但 Core 没响，不能把这次请求
+      // user:“只有业务真正可用才显示已连接”+(隧道回来了但 Core 没响，不能把这次请求
       // 当成已经恢复；如实告诉用户电脑上的 Sunday 还没有响应)。
       if (!this.matchesPeer(peer)) throw error
       const recovered = await remoteStatus()

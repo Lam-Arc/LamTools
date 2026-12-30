@@ -17,7 +17,7 @@ describe('Sunday window controls', () => {
     wrapper.unmount()
   })
 
-  // 说明：
+  // user:“窗口按钮改为纯 DOM 驱动，不再依赖原生命中区”+
   // (Rust 侧 set_maximize_button_bounds 已成空实现、也不再发 lamtools:maximize-hover，
   //  所以这条断言反过来锁：不再注册那个 bounds，拦截到废弃事件也不再改任何样式。
   //  按钮点击直接发命令的用例在 tests/titlebar-window-controls.test.ts)。

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import mimetypes
 import re
 from pathlib import Path
@@ -10,7 +11,7 @@ if TYPE_CHECKING:
 
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".json", ".yaml", ".yml", ".csv", ".tsv", ".log", ".xml", ".html", ".htm", ".css", ".js", ".ts", ".tsx", ".jsx", ".py", ".ps1", ".bat", ".sh", ".toml", ".ini", ".cfg", ".sql"}
 TEXT_MIME_TYPES = {"application/json", "application/xml", "application/x-yaml", "application/yaml"}
-# 说明：(很多上传通道用通用二进制 MIME 兜底；它不能
+# user:“附件预览给做好”+(很多上传通道用通用二进制 MIME 兜底；它不能
 # 覆盖扩展名，否则 PDF、Office 与音视频都会退化成“外部文件”)。
 GENERIC_MIME_TYPES = frozenset({
     "",
@@ -35,7 +36,7 @@ def safe_filename(filename: str) -> str:
 def decode_transport_filename(filename: str) -> str:
     """Undo the latin-1 decode that RFC 7613 header parsing applies to filenames.
 
-    说明：(浏览器把中文文件名按 UTF-8 字节塞进 multipart 头，
+    user:“附件预览给做好”+(浏览器把中文文件名按 UTF-8 字节塞进 multipart 头，
     ASGI 按 latin-1 解出来就是乱码；保存前还原成用户真正看到的文件名)。
     Windows 下的旧式客户端/命令行会把文件名按 GBK 发送，同样在这里还原。
     """
@@ -72,7 +73,7 @@ def unique_path(path: Path) -> Path:
 
 
 def detect_mime(filename: str, supplied: str | None = None) -> str:
-    # 说明：(通用二进制 MIME 视为“没给”：优先按扩展名判断，
+    # user:“附件预览给做好”+(通用二进制 MIME 视为“没给”：优先按扩展名判断，
     # 否则 PDF/Office/音视频都会显示成外部文件)。
     if supplied and supplied.strip().lower() not in GENERIC_MIME_TYPES:
         return supplied
@@ -114,16 +115,25 @@ def attachment_modality(mime_type: str, preview_type: str) -> str:
 
 
 def read_text_preview(path: Path, limit: int = 200_000) -> str:
-    data = path.read_bytes()[:limit]
-    for encoding in ("utf-8", "utf-8-sig", "gb18030", "utf-16"):
+    # Read one extra byte to identify truncation without reading a large file.
+    with path.open("rb") as source:
+        data = source.read(limit + 1)
+    truncated = len(data) > limit
+    data = data[:limit]
+    # A byte limit can split a multibyte character: an incremental decoder
+    # retains that incomplete suffix instead of misdetecting the encoding.
+    encodings = ("utf-8-sig", "gb18030", "utf-16")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encodings = ("utf-16", "utf-8-sig", "gb18030")
+    for encoding in encodings:
         try:
-            text = data.decode(encoding)
+            text = codecs.getincrementaldecoder(encoding)().decode(data, final=not truncated)
             break
-        except UnicodeDecodeError:
+        except UnicodeError:
             continue
     else:
-        text = data.decode("utf-8", errors="replace")
-    return f"{text}\n\n... 内容已截断，完整文件请用默认方式打开。" if path.stat().st_size > limit else text
+        text = codecs.getincrementaldecoder("utf-8")(errors="replace").decode(data, final=not truncated)
+    return f"{text}\n\n... 内容已截断，完整文件请用默认方式打开。" if truncated else text
 
 
 def assert_safe_default_open(path: Path) -> None:
@@ -134,7 +144,7 @@ def assert_safe_default_open(path: Path) -> None:
 def open_with_default_app(path: Path) -> "ForegroundResult":
     """用系统默认应用打开，并把目标程序的窗口带到前台。
 
-    说明：
+    user:“‘以默认应用打开’后窗口不再最上层，还要单独翻任务栏”+
     (Windows 上只调 ShellExecute 会把窗口起在下面。置前、解除前台锁、超时闪
     任务栏这一整套收在 attachment/window_foreground.py，这里只留安全校验与分流，
     不再直接 os.startfile——那个接口没有 PID，事后无处可找窗口)。

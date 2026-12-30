@@ -123,7 +123,7 @@ class GoalManager:
         if not clean_objective:
             raise ValueError("goal objective is required")
         criteria = tuple(value for item in completion_criteria if (value := str(item or "").strip()))
-        # 说明：(一个会话同时只能有一个在跑的目标，否则续跑指向谁就说不清了；
+        # user:“边界情况”+(一个会话同时只能有一个在跑的目标，否则续跑指向谁就说不清了；
         # 重复创建直接报错，让模型先把旧的收口，而不是留下一个永远没人管的目标)。
         live = [
             goal

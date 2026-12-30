@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 
 import RemoteConnectionPanel from '../src/components/RemoteConnectionPanel.vue'
 
-// 说明：(扫码只登记申请；确认前不能显示成已授权)。
+// user:“电脑显示待确认设备，用户确认配对”+(扫码只登记申请；确认前不能显示成已授权)。
 it('lists a scanned device as pending and confirms it on the computer', async () => {
   let confirmed = false
   const expiresAt = Math.floor(Date.now() / 1000) + 300

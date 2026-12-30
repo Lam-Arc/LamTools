@@ -4,7 +4,7 @@ import StudyNoteTree from '@/study/StudyNoteTree.vue'
 import type { StudyNoteTreeNode } from '@/study/types'
 import '@/study/study.css'
 
-// 说明：(笔记树读取与选择只操作本地示例)。
+// user:“交互测试”+(笔记树读取与选择只操作本地示例)。
 const failed = ref(false), selected = ref(''), selectedId = ref('')
 const tree: StudyNoteTreeNode[] = [{ id: 'course', title: '示例课程', path: '示例课程', kind: 'folder', children: [{ id: 'note', title: '示例笔记', path: '示例课程/示例笔记.md', kind: 'note' }] }]
 function select(node: StudyNoteTreeNode) { selected.value = node.title; selectedId.value = node.id }

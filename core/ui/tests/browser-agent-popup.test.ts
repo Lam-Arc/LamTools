@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-// 说明：(界面绑定的目标页与传回工具的标签必须是同一个)。
+// user:“这是工具返回值和实际状态不同步”+(界面绑定的目标页与传回工具的标签必须是同一个)。
 it('adopts the tab from the click response before posting the result', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('__TAURI_INTERNALS__', {})

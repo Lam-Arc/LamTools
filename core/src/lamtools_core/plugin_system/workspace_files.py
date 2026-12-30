@@ -1,4 +1,4 @@
-"""说明：(会话文件控制器只复用原目录/文件权威，不接受客户端授权根或激活Agent)。"""
+"""user:“第二阶段结束后 就继续开展第三阶段”+(会话文件控制器只复用原目录/文件权威，不接受客户端授权根或激活Agent)。"""
 from dataclasses import asdict
 from pathlib import Path
 import re
@@ -30,7 +30,7 @@ class PluginWorkspaceFilesAPI:
 
     async def _filesystem(self, session_id, path):
         from .session_controller import _cancel_owned_read
-        # 说明：(监听创建及消费期间重复取消也等待原会话准入清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(监听创建及消费期间重复取消也等待原会话准入清理)。
         return await _cancel_owned_read(self._filesystem_owned(session_id, path), name="workspace-file-session-admission")
 
     async def _filesystem_owned(self, session_id, path):
@@ -38,7 +38,7 @@ class PluginWorkspaceFilesAPI:
         if type(path) is not str or not path or "\x00" in path:
             raise WorkspaceFileError("workspace-file/invalid-request", "Use a nonempty session-relative or root-contained path")
         state = await self._host.for_scope(self._scope).get(session_id)
-        # 说明：(原目录读取负责可见性，等待后核对同一宿主/启动代，目录和项目取原返回值而非请求字段)。
+        # user:“复用原宿主权威”+(原目录读取负责可见性，等待后核对同一宿主/启动代，目录和项目取原返回值而非请求字段)。
         self._check()
         if Path(state.project_root).resolve() != self._project:
             raise WorkspaceFileError("workspace-file/outside-workspace", "Session belongs to another project")
@@ -48,7 +48,7 @@ class PluginWorkspaceFilesAPI:
 
     async def _call(self, action, session_id, path, **options):
         from .session_controller import _cancel_owned_read
-        # 说明：(重复取消等待原会话准入和作用域清理)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(重复取消等待原会话准入和作用域清理)。
         return await _cancel_owned_read(self._call_owned(action, session_id, path, **options),
                                         name="workspace-file-" + action)
 
@@ -58,7 +58,7 @@ class PluginWorkspaceFilesAPI:
             fs = await self._filesystem(session_id, path)
             result = getattr(self, "_" + action)(fs, path, **options)
             self._check()
-            # 说明：(文件读取后重新核对会话可见性和执行目录，旧作用域不发布结果)。
+            # user:“复用原宿主权威”+(文件读取后重新核对会话可见性和执行目录，旧作用域不发布结果)。
             current = await self._filesystem(session_id, path)
             self._check()
             if Path(current.root).resolve() != Path(fs.root).resolve():
@@ -82,14 +82,14 @@ class PluginWorkspaceFilesAPI:
     def _list(fs, path, *, limit, ordered, relative_path, portable_entries):
         listing = fs._list_dir_ordered(path, limit=limit) if ordered else fs.list_dir(path, limit=limit)
         resolved = fs.resolve(path)
-        # 说明：(显式选择时目录路径相对原会话根并使用正斜杠)。
+        # user:“逐项核对固定上游源码及手册”+(显式选择时目录路径相对原会话根并使用正斜杠)。
         if relative_path:
             relative = resolved.relative_to(fs.root)
             listed_path = relative.as_posix() if relative.parts else ""
         else:
             listed_path = str(resolved)
         if portable_entries:
-            # 说明：(目录条目投影为name/type及普通文件大小，不跟随链接)。
+            # user:“逐项核对固定上游源码及手册”+(目录条目投影为name/type及普通文件大小，不跟随链接)。
             entries = []
             for row in listing.entries:
                 kind = row.kind if row.kind in {"file", "directory"} else "other"
@@ -120,8 +120,8 @@ class PluginWorkspaceFilesAPI:
             raise WorkspaceFileError("workspace-file/invalid-request", "Use a positive line offset and 1–5000 lines")
         result = self._stat(fs, path)
         rows, fragments, line, used, current = [], [], 1, 0, 0
-        # 说明：(复用原有界UTF-8流与路径检查，NUL只检查实际返回的页)。
-        # 说明：(大文件可读取预算内的前部页，深页仍受实际扫描上限约束)。
+        # user:“逐项核对固定上游源码及手册”+(复用原有界UTF-8流与路径检查，NUL只检查实际返回的页)。
+        # user:“逐项核对固定上游源码及手册”+(大文件可读取预算内的前部页，深页仍受实际扫描上限约束)。
         source = fs._stream_text(path, max_bytes=MAX_SOURCE_BYTES, chunk_bytes=8192,
                                  reject_nul=False, limit_source_size=False)
         try:
@@ -136,7 +136,7 @@ class PluginWorkspaceFilesAPI:
                         if "\x00" in part:
                             raise WorkspaceFileError("workspace-file/not-text", "Selected page contains NUL bytes")
                         size = len(part.encode("utf8"))
-                        # 说明：(只有真实片段或行终止符才占新行预算，文件末尾的空切片不是额外空行)。
+                        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(只有真实片段或行终止符才占新行预算，文件末尾的空切片不是额外空行)。
                         if (part or terminated) and used + current + size + bool(rows) > MAX_PAGE_BYTES:
                             raise WorkspaceFileError("workspace-file/too-large", "Text page exceeds 1 MiB")
                         if part:
@@ -158,7 +158,7 @@ class PluginWorkspaceFilesAPI:
         return await self._call("stat", session_id, path)
 
     async def list(self, session_id, path=".", *, limit=100, ordered=False, relative_path=False, portable_entries=False):
-        # 说明：(有界稳定目录排序须由调用方明确选择)。
+        # user:“逐项核对固定上游源码及手册”+(有界稳定目录排序须由调用方明确选择)。
         if type(ordered) is not bool:
             raise WorkspaceFileError("workspace-file/invalid-request", "ordered must be a boolean")
         if type(relative_path) is not bool:

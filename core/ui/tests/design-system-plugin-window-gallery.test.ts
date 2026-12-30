@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(插件窗口示例不启动真实桌面窗口)。
+// user:“直接渲染项目真实组件…交互测试”+(插件窗口示例不启动真实桌面窗口)。
 it('previews card and unmatched plugin windows without duplicate entries', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

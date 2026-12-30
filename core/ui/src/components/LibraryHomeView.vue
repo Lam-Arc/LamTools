@@ -1,6 +1,6 @@
 <template>
   <div class="library-surface full-area-view library-home" data-ui-id="library.root">
-    <!-- 说明：(资料分区用共享筛选样式，保留原有切换和草稿保护)。 -->
+    <!-- user:“同时收敛一下套系”+(资料分区用共享筛选样式，保留原有切换和草稿保护)。 -->
     <Teleport defer to="#full-area-band-actions" :disabled="!bandActions">
       <div class="library-bar" :class="{ 'library-bar--inline': !bandActions }">
         <div class="library-nav sunday-action-group" role="group" :aria-label="t('资料库导航')">
@@ -40,7 +40,7 @@
       :projects="projects"
       :open-project-file="openProjectFile"
     />
-    <!-- 说明：(本机文件与项目资料并列：搜索、浏览、预览、收藏共用一份文件身份)。 -->
+    <!-- user:“全盘文件自动可搜索，不需要手动导入”+(本机文件与项目资料并列：搜索、浏览、预览、收藏共用一份文件身份)。 -->
     <LocalFilesView
       ref="sectionRef"
       :tools-target="toolsTarget"
@@ -121,13 +121,13 @@ import CoreConfirmDialog from './CoreConfirmDialog.vue'
 import { usePageDraftNavigation } from '@/composables/usePageDraftNavigation'
 import { t } from '@/i18n/index.ts'
 import '@/styles/section-heading.css'
-// 说明：(先移动标签焦点，激活仍经过现有草稿保护)。
+// user:“确保视觉、功能和交互不退化”+(先移动标签焦点，激活仍经过现有草稿保护)。
 import { onManualTabGroupKeydown } from '@/composables/radioGroupKeyboard.ts'
 
 import { computed, onMounted, ref, watch } from 'vue'
 import type { CoreProjectClient } from '@/projects/client.ts'
 import type { LamToolsTransport } from '@/transport/index.ts'
-// 说明：(Wiki 分区使用真实组件，避免未注册标签导致空白)。
+// user:“该修修”+(Wiki 分区使用真实组件，避免未注册标签导致空白)。
 import WikiView from '@/components/WikiView.vue'
 import MaterialsView from '@/components/MaterialsView.vue'
 import LocalFilesView from '@/components/LocalFilesView.vue'
@@ -189,7 +189,7 @@ const SECTIONS: Array<{ id: SectionId; label: string }> = [
 const section = ref<SectionId>('materials')
 /** 全部项目（id/name）：资料、记忆、方案都用它跨项目展示，项目只是文件位置。 */
 const projects = ref<Array<Pick<CoreProject, 'id' | 'name' | 'workRoot'>>>([])
-// 说明：(项目位置来自项目本身，未打开会话时也能进入)。
+// user:“合并吧，左栏可以有一个快捷入口直接导航到项目目录”+(项目位置来自项目本身，未打开会话时也能进入)。
 const projectRoot = computed(() => projects.value.find(project => project.id === props.projectId)?.workRoot || '')
 async function loadProjects(): Promise<void> {
   try {
@@ -223,7 +223,7 @@ function selectSection(next: SectionId, prepare?: () => void): void {
   })
 }
 
-// 说明：(笔记附件在本机文件预览，Markdown 原件能直接进入笔记编辑器)。
+// user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(笔记附件在本机文件预览，Markdown 原件能直接进入笔记编辑器)。
 function openNoteFile(path: string): void {
   selectSection('notes', () => { noteFile.value = path })
 }
@@ -232,7 +232,7 @@ function openLocalFile(path: string): void {
   selectSection('local', () => { localFile.value = path })
 }
 
-// 说明：(普通文本沿用工作区编辑器及其保存保护)。
+// user:“文件预览/编辑什么的你一起完善一下”+(普通文本沿用工作区编辑器及其保存保护)。
 function editLocalFile(path: string): void {
   const root = fileLocationKey(projectRoot.value)
   if (root && fileLocationKey(path).startsWith(root.endsWith('/') ? root : root + '/')) {
@@ -279,7 +279,7 @@ watch(heading, (value) => emit('heading', { ...value }), { immediate: true })
 function handleBack(): boolean {
   return sectionRef.value?.handleBack?.() ?? false
 }
-// 说明：(分屏关闭资料库时也要保护正在编辑的记忆与方案)。
+// user:“内置文本编辑器”+(分屏关闭资料库时也要保护正在编辑的记忆与方案)。
 defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRef.value?.hasUnsavedChanges?.() || false, savePendingChanges: () => sectionRef.value?.savePendingChanges?.() ?? Promise.resolve(true), discardPendingChanges: () => sectionRef.value?.discardPendingChanges?.() })
 </script>
 
@@ -301,6 +301,7 @@ defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRe
   gap: 2px;
   padding: 3px;
   border-radius: 999px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 .library-bar .library-nav:only-child { max-width: 100%; }
 .library-nav .library-return {
@@ -310,6 +311,7 @@ defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRe
   height: 34px;
   width: 34px;
   border-radius: 50%;
+  corner-shape: round;
   color: var(--theme-main-text);
   background: transparent;
 }
@@ -325,7 +327,7 @@ defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRe
   scrollbar-width: none;
   gap: 2px;
 }
-.library-nav .library-sections > button { flex: none; height: 34px; white-space: nowrap; border-radius: 999px; }
+.library-nav .library-sections > button { flex: none; height: 34px; white-space: nowrap; border-radius: 999px; corner-shape: var(--sunday-g2-corner, superellipse(2)); }
 .library-nav button:focus-visible { outline: 1px solid currentColor; outline-offset: -3px; }
 .library-nav .library-compact { display: none; }
 @container library-bar (max-width: 880px) {
@@ -345,6 +347,7 @@ defineExpose({ handleBack, requestNavigation, hasUnsavedChanges: () => sectionRe
     background: var(--theme-main-text);
     border: none;
     border-radius: 999px;
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
     font-size: 12px;
     padding-left: 7px;
   }

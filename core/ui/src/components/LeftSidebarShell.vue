@@ -392,6 +392,7 @@ defineExpose({ close, togglePinned })
   width: 28px;
   height: 28px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--sidebar-text-muted);
   opacity: 0.55;

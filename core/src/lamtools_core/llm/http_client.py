@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from contextvars import copy_context
 import hashlib
 import inspect
 import json
 import re
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -21,6 +24,7 @@ from lamtools_core.llm.forensics import recorded_request, record_id, drain_recor
 from lamtools_core.llm.reasoning import reasoning_level_from_legacy
 from lamtools_core.llm.session_affinity import provider_session_affinity
 from lamtools_core.llm.request_extensions import prepare_current
+from lamtools_voice import realtime_latency as _qa
 from lamtools_core.llm.profiles import (
     PROVIDER_ROUTE_SCOPE_KEY,
     build_profiled_anthropic_request,
@@ -39,13 +43,13 @@ from lamtools_core.llm.profiles import (
     update_provider_stream_state,
 )
 
-# 说明：(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
+# user:“审查后端大文件并拆分”+(按职责独立维护实现，原模块保留导入入口以兼容现有调用。)
 
 _logger = logging.getLogger(__name__)
 _OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/v1"
 
 
-# 说明：(协议与鉴权分离，Vertex 与 Azure 可显式选择凭据头。)
+# user:“让Astra ultra去做模型协议适配，覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(协议与鉴权分离，Vertex 与 Azure 可显式选择凭据头。)
 def provider_auth_scheme(protocol: str, declared_auth: object = "") -> str:
     auth = str(declared_auth or protocol).strip().lower()
     if auth in {"bearer", "authorization"}:
@@ -126,6 +130,28 @@ def _messages_with_model_notes(
     updated = list(messages)
     updated[system_index] = replace(system_message, content=merged_content)
     return updated
+
+
+def _normalize_managed_llama_system_prefix(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # user:“任何地方都不要出错”+(llama.cpp 按 GGUF 的真实聊天模板渲染，
+    # 许多模板只允许开头有一条 system；只规范发送副本，不修改会话历史、工具结果或云端协议。)
+    systems=[message for message in messages if message.get("role")=="system"]
+    if not systems or len(systems)==1 and messages[0].get("role")=="system":
+        return messages
+    content=[message.get("content") or "" for message in systems]
+    if all(isinstance(block,str) for block in content):
+        merged="\n\n".join(content)
+    else:
+        parts=[]
+        for index,block in enumerate(content):
+            if index:parts.append({"type":"text","text":"\n\n"})
+            if isinstance(block,list):parts.extend(block)
+            else:parts.append({"type":"text","text":str(block)})
+        if all(isinstance(part,dict) and part.get("type") in ("text","input_text","output_text") and isinstance(part.get("text"),str) for part in parts):
+            merged="".join(part["text"] for part in parts)
+        else:
+            merged=parts
+    return [{**systems[0],"content":merged},*(message for message in messages if message.get("role")!="system")]
 
 
 def _parse_retry_after(value: object) -> float | None:
@@ -302,8 +328,140 @@ def _scoped_provider_profile(config: LLMConfig, profile: dict[str, Any]) -> dict
     return scope_profile
 
 
+
+@asynccontextmanager
+async def _one_request_http_client(options: dict[str, Any]):
+    async with httpx.AsyncClient(timeout=httpx.Timeout(360.0, connect=30.0), **options) as client:
+        yield client
+
+
+@dataclass
+class _HttpPoolEntry:
+    client: httpx.AsyncClient
+    active: int = 0
+
+
+class CoreHttpConnectionPool:
+    """Own the reusable HTTP transports for one Core app lifespan / event loop."""
+
+    def __init__(self) -> None:
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._closing = False
+        self._entries: dict[tuple, _HttpPoolEntry] = {}
+        self._usage_writes: set[asyncio.Future] = set()
+        self._usage_draining = False
+
+    def defer_realtime_usage(self, write: asyncio.Future) -> bool:
+        # Keep the realtime critical path independent of disk latency, with
+        # bounded outstanding writes and a strong lifetime owner. At capacity
+        # the caller waits rather than dropping accounting.
+        if self._closing or self._usage_draining or len(self._usage_writes) >= 16:
+            return False
+        self._usage_writes.add(write)
+        def completed(future):
+            self._usage_writes.discard(future)
+            if not future.cancelled() and (error := future.exception()) is not None:
+                _logger.error("deferred usage write failed: %s", error)
+        write.add_done_callback(completed)
+        return True
+
+    async def drain_usage(self) -> None:
+        self._usage_draining = True
+        while self._usage_writes:
+            await asyncio.gather(*(asyncio.shield(write) for write in tuple(self._usage_writes)),
+                                 return_exceptions=True)
+
+    async def __aenter__(self) -> "CoreHttpConnectionPool":
+        if self._loop is not None:
+            raise RuntimeError("Core HTTP connection pool is already open")
+        self._loop = asyncio.get_running_loop()
+        self._usage_draining = False
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        if self._loop is not asyncio.get_running_loop():
+            raise RuntimeError("Core HTTP connection pool must close on its owning event loop")
+        self._closing = True
+        entries, self._entries = self._entries, {}
+        try:
+            await self.drain_usage()
+            # Try to close every transport, even when one fails.
+            results = await asyncio.gather(
+                *(entry.client.aclose() for entry in entries.values()), return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
+        finally:
+            self._loop = None
+            self._closing = False
+
+    @asynccontextmanager
+    async def borrow(self, endpoint: str):
+        if self._loop is not asyncio.get_running_loop():
+            raise RuntimeError("Core HTTP connection pool must be used on its owning event loop")
+        if self._closing:
+            raise RuntimeError("Core HTTP connection pool is closing")
+        options = httpx_client_kwargs(endpoint)
+        verify = options.get("verify", True)
+        if verify is not True:
+            # A custom CA file can be replaced in place. Re-read it on the
+            # next call as before, rather than preserving stale TLS trust.
+            async with _one_request_http_client(options) as client:
+                yield client
+            return
+
+        # HTTPX pools connections by origin. Separate direct and configured
+        # proxy transports without freezing the per-request network settings.
+        key = tuple(sorted(options.items()))
+        entry = self._entries.pop(key, None)
+        idle_key = None
+        if entry is None:
+            if len(self._entries) >= 4:
+                idle_key = next((k for k, item in self._entries.items() if not item.active), None)
+                if idle_key is None:
+                    async with _one_request_http_client(options) as client:
+                        yield client
+                    return
+            # The old per-request clients never sent cookies from an earlier
+            # model request. Keep that behavior even between concurrent runs.
+            entry = _HttpPoolEntry(httpx.AsyncClient(
+                timeout=httpx.Timeout(360.0, connect=30.0),
+                limits=httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30.0),
+                cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+                **options,
+            ))
+        evicted = self._entries.pop(idle_key) if idle_key is not None else None
+        self._entries[key] = entry
+        entry.active += 1
+        try:
+            if evicted is not None:
+                await evicted.client.aclose()
+            yield entry.client
+        finally:
+            entry.active -= 1
+
+
+async def _finish_terminal_response(response: httpx.Response, lines, *, pooled: bool) -> None:
+    if record_id(response) is not None:
+        await drain_recording(response)
+    elif pooled:
+        # An SSE terminator can precede the last HTTP chunk. Give the
+        # HTTP layer a bounded chance to reach EOF and release a usable
+        # socket; a stalled/broken post-terminal tail must not fail the call.
+        try:
+            async with asyncio.timeout(0.05):
+                remaining = 65536
+                async for line in lines:
+                    remaining -= len(line) + 1
+                    if remaining <= 0:
+                        break
+        except (TimeoutError, httpx.HTTPError):
+            pass
+
+
 class CoreHttpLLMClient:
-    # 说明：(SDK可以在派发前核实该客户端确实接通扩展字段与HTTP接收边界)。
+    # user:“接口完善与文档更新”+(SDK可以在派发前核实该客户端确实接通扩展字段与HTTP接收边界)。
     supports_request_extensions = True
     def __init__(
         self,
@@ -316,8 +474,10 @@ class CoreHttpLLMClient:
         reasoning_level: str = "",
         max_tokens: int,
         temperature: float,
+        http_pool: CoreHttpConnectionPool | None = None,
     ) -> None:
         self.config = config
+        self._http_pool = http_pool
         self.adapter_profile = _scoped_provider_profile(config, adapter_profile)
         self.thinking_enabled = bool(thinking_enabled) and bool(config.thinking_supported)
         self.thinking_budget = thinking_budget
@@ -335,22 +495,29 @@ class CoreHttpLLMClient:
         self.max_tokens = max_tokens
         self.temperature = temperature
 
+    def _http_client(self, endpoint: str):
+        if self._http_pool is not None:
+            return self._http_pool.borrow(endpoint)
+        return _one_request_http_client(httpx_client_kwargs(endpoint))
+
     async def complete(self, request: LLMRequest) -> LLMResponse:
         prepared = self._request_with_defaults(request)
         assembled = await self._assemble_for_wire(prepared, stream=False)
-        # 说明：(扩展读取最终序列化base body，接收必须发生在HTTP2xx响应头后、响应体解析前)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(扩展读取最终序列化base body，接收必须发生在HTTP2xx响应头后、响应体解析前)。
         extensions = await prepare_current(assembled["payload"], prepared.metadata)
         if extensions is not None:
             assembled["payload"].update(extensions.fields_for_wire())
-        endpoint = self._request_url(assembled["endpoint"])
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(360.0, connect=30.0),
-            **httpx_client_kwargs(endpoint),
-        ) as client:
+        route = self._managed_route(prepared)
+        endpoint = self._request_url(assembled["endpoint"], base_url=route.base_url if route else None)
+        qa_headers, qa_extra = _qa.transport_fields(prepared, bool(self.config.provider_extra.get("local_runtime")))
+        async with self._http_client(endpoint) as client:
             async with recorded_request(
                 client, "POST", endpoint, stream=True, context=self._forensic_context(prepared),
-                json=assembled["payload"], headers=self._headers(prepared),
+                json=assembled["payload"], headers={**self._wire_headers(prepared, route), **qa_headers}, **qa_extra,
             ) as response:
+                if qa_extra:
+                    _qa.stamp("core", "response_headers", wire=prepared.metadata["_qa_realtime_wire"],
+                              http_status=response.status_code)
                 if 200 <= response.status_code < 300 and extensions is not None:
                     await extensions.accept()
                 await response.aread()
@@ -368,7 +535,7 @@ class CoreHttpLLMClient:
             metadata={"cache_diagnostic_route": {**self._cache_diagnostic_route(), "forensic_record_id": record_id(response)}},
             provider_state=normalized.get("provider_state"),
         )
-        self._record_usage(prepared, result.usage)
+        await self._persist_usage(prepared, result.usage)
         return result
 
     async def stream(self, request: LLMRequest):
@@ -379,16 +546,18 @@ class CoreHttpLLMClient:
             assembled["payload"].update(extensions.fields_for_wire())
         provider_state: Any = None
         protocol = self._protocol()
-        endpoint = self._request_url(assembled["endpoint"])
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(360.0, connect=30.0),
-            **httpx_client_kwargs(endpoint),
-        ) as client:
+        route = self._managed_route(prepared)
+        endpoint = self._request_url(assembled["endpoint"], base_url=route.base_url if route else None)
+        qa_headers, qa_extra = _qa.transport_fields(prepared, bool(self.config.provider_extra.get("local_runtime")))
+        async with self._http_client(endpoint) as client:
             async with recorded_request(
                 client, "POST", endpoint, stream=True, context=self._forensic_context(prepared),
                 json=assembled["payload"],
-                headers=self._headers(prepared),
+                headers={**self._wire_headers(prepared, route), **qa_headers}, **qa_extra,
             ) as response:
+                if qa_extra:
+                    _qa.stamp("core", "response_headers", wire=prepared.metadata["_qa_realtime_wire"],
+                              http_status=response.status_code)
                 if 200 <= response.status_code < 300 and extensions is not None:
                     await extensions.accept()
                 if response.status_code >= 400:
@@ -398,7 +567,7 @@ class CoreHttpLLMClient:
                         text.decode("utf-8", errors="replace")[:300],
                         response,
                     )
-                # 说明：(2xx 响应头已到，
+                # user:“请求发送成功到收到首字，使用样式 2”+(2xx 响应头已到，
                 # 请求体确实发出并被供应商接收；从这里到第一条 SSE 数据之间
                 # 才是供应商自己的首字延迟)。
                 await self._notify_request_sent(prepared)
@@ -408,7 +577,7 @@ class CoreHttpLLMClient:
                 recorded = False
                 gemini_tool_index = 0
 
-                def flush_usage() -> None:
+                async def flush_usage() -> None:
                     # One ledger row per model call: record on the terminal
                     # frame (or when the stream ends) so a retry never counts
                     # the same response twice.
@@ -416,9 +585,10 @@ class CoreHttpLLMClient:
                     if recorded:
                         return
                     recorded = True
-                    self._record_usage(prepared, last_usage)
+                    await self._persist_usage(prepared, last_usage)
 
-                async for line in response.aiter_lines():
+                lines = response.aiter_lines()
+                async for line in lines:
                     if not line or not line.startswith("data:"):
                         continue
                     # SSE permits either ``data:value`` or ``data: value``;
@@ -435,8 +605,10 @@ class CoreHttpLLMClient:
                             },
                             provider_state=finalize_provider_stream_state(provider_state),
                         )
-                        await drain_recording(response)
-                        flush_usage()
+                        await _finish_terminal_response(response, lines, pooled=self._http_pool is not None)
+                        if qa_extra:
+                            _qa.stamp("core", "terminal_tail_drained", wire=prepared.metadata["_qa_realtime_wire"])
+                        await flush_usage()
                         break
                     try:
                         chunk = json.loads(data)
@@ -464,18 +636,78 @@ class CoreHttpLLMClient:
                             metadata=metadata,
                             provider_state=copy.deepcopy(provider_state),
                         )
-                        if event.kind == "done" and record_id(response) is not None:
+                        if event.kind == "done" and (self._http_pool is not None or record_id(response) is not None):
                             terminal_event = event
-                            await drain_recording(response)
-                            flush_usage()
+                            await _finish_terminal_response(response, lines, pooled=self._http_pool is not None)
+                            if qa_extra:
+                                _qa.stamp("core", "terminal_tail_drained", wire=prepared.metadata["_qa_realtime_wire"])
+                            await flush_usage()
                             stream_closed = True
                             break
                         yield event
                     if stream_closed:
                         break
-                flush_usage()
-                if terminal_event is not None:
-                    yield terminal_event
+                await flush_usage()
+        if qa_extra:
+            _qa.stamp("core", "stream_context_exited", wire=prepared.metadata["_qa_realtime_wire"])
+        if terminal_event is not None:
+            yield terminal_event
+
+    async def _persist_usage(self, request: LLMRequest, usage: Any) -> None:
+        # SQLite opens, locks and commits on a synchronous connection. Keep
+        # those waits away from the owner loop. Realtime may hand the write
+        # to its app-lifetime owner; other calls keep the durable-before-done contract.
+        loop = asyncio.get_running_loop()
+        context = copy_context()
+        wire = request.metadata.get("_qa_realtime_wire")
+
+        def record():
+            if wire:
+                _qa.stamp("core", "usage_worker_started", wire=wire)
+            token = _qa.wire_id.set(wire or "")
+            try:
+                self._record_usage(request, usage)
+            finally:
+                _qa.wire_id.reset(token)
+                if wire:
+                    _qa.stamp("core", "usage_worker_finished", wire=wire)
+
+        if wire:
+            _qa.stamp("core", "usage_submitted", wire=wire)
+        try:
+            write = loop.run_in_executor(None, context.run, record)
+        except RuntimeError:
+            # Shutdown can reject a submission before it starts. Retain the
+            # former synchronous, best-effort write in that exceptional case
+            # rather than dropping usage or failing an otherwise valid call.
+            _logger.warning("usage executor unavailable; recording synchronously", exc_info=True)
+            self._record_usage(request, usage)
+            return
+        session_id = str(request.metadata.get("_runtime_session_id") or "")
+        if (session_id.startswith("sunday-realtime:") and self._http_pool is not None
+                and self._http_pool.defer_realtime_usage(write)):
+            if wire:
+                _qa.stamp("core", "usage_deferred", wire=wire)
+            return
+        try:
+            await asyncio.shield(write)
+            if wire:
+                _qa.stamp("core", "usage_wait_finished", wire=wire)
+        except asyncio.CancelledError:
+            # The executor may already own a commit. Drain even on repeated
+            # cancellation; then propagate the original cancellation. Using
+            # an executor future (not another Task) also lets shutdown cancel
+            # active calls without cancelling the write's waiter itself.
+            while not write.done():
+                try:
+                    await asyncio.shield(write)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if not write.cancelled():
+                write.exception()
+            raise
 
     def _record_usage(self, request: LLMRequest, usage: Any) -> None:
         """Best-effort usage ledger write; bookkeeping never breaks a call."""
@@ -489,7 +721,7 @@ class CoreHttpLLMClient:
                 session_id=str(metadata.get("_runtime_session_id") or ""),
             )
         except Exception:  # noqa: BLE001 - usage recording is best-effort
-            logger.warning("failed to record LLM usage", exc_info=True)
+            _logger.warning("failed to record LLM usage", exc_info=True)
 
     def _forensic_context(self, request: LLMRequest) -> dict[str, Any]:
         metadata = request.metadata
@@ -547,10 +779,22 @@ class CoreHttpLLMClient:
             return build_profiled_gemini_request(request, self.adapter_profile, **kwargs)
         if protocol in {"openai-responses", "responses"}:
             return build_profiled_responses_request(request, self.adapter_profile, **kwargs)
-        return build_profiled_openai_request(request, self.adapter_profile, **kwargs)
+        assembled=build_profiled_openai_request(request,self.adapter_profile,**kwargs)
+        from lamtools_core.local_models.binding import managed_identity
+        identity=managed_identity(self.config.base_url,self.config.provider_extra)
+        if identity is not None and identity[0]=="llama":
+            payload=assembled["payload"]
+            if isinstance(payload.get("messages"),list):
+                payload["messages"]=_normalize_managed_llama_system_prefix(payload["messages"])
+            # The engine's template receives the existing thinking choice.
+            # Templates without this variable simply ignore it.
+            template_kwargs=payload.setdefault("chat_template_kwargs",{})
+            if isinstance(template_kwargs,dict):
+                template_kwargs.setdefault("enable_thinking",self.thinking_enabled)
+        return assembled
 
     async def _assemble_for_wire(self, request: LLMRequest, *, stream: bool) -> dict[str, Any]:
-        # 说明：(仅在 Go Flash 的发送副本处理历史图片，不改会话、地址或其他模型。)
+        # user:“然后在主线继续开发”+(仅在 Go Flash 的发送副本处理历史图片，不改会话、地址或其他模型。)
         assembled = self._assemble_request(request, stream=stream)
         payload = assembled["payload"]
         if (
@@ -566,6 +810,9 @@ class CoreHttpLLMClient:
                 from lamtools_core.llm.opencode_go_images import normalize_opencode_go_images
 
                 await asyncio.to_thread(normalize_opencode_go_images, messages)
+                # Opt-in QA only: inspect the wire-bound image objects without mutating payload.
+                from lamtools_voice import realtime_latency as grid_qa
+                grid_qa.note_grid_wire(request.metadata.get("_qa_realtime_wire"), messages)
         return assembled
 
     def _normalize_response(self, response: dict[str, Any], *, model: str = "") -> dict[str, Any]:
@@ -581,7 +828,7 @@ class CoreHttpLLMClient:
     def _normalize_stream_events(self, chunk: dict[str, Any], *, gemini_tool_index: int = 0) -> list[LLMStreamEvent]:
         """Normalize one wire chunk into every event it carries.
 
-        说明：(OpenAI 兼容网关会把思考尾部与第一段正文、
+        user:“有时会丢失回复开头的部分信息”+(OpenAI 兼容网关会把思考尾部与第一段正文、
         或把整段旁白与 tool_call 合并进同一个 chunk；只要每块只交出一个事件，同一块里的
         正文就会被丢掉。这里一律交出整块的全部事件，其他协议仍是一块一个事件)。
         """
@@ -635,15 +882,15 @@ class CoreHttpLLMClient:
         except Exception:  # noqa: BLE001 — progress notification is best effort
             _logger.warning("model request-sent hook failed", exc_info=True)
 
-    # 说明：(使用已解析的模型协议选择 OpenCode 推理路径与鉴权。)
+    # user:“包括 opencode go 和 zen”+(使用已解析的模型协议选择 OpenCode 推理路径与鉴权。)
     def _uses_opencode_inference_api(self) -> bool:
         return self.config.base_url.rstrip("/") in {
             "https://opencode.ai/inference/v1",
             _OPENCODE_GO_BASE_URL,
         }
 
-    def _request_url(self, path: str) -> str:
-        base_url = self.config.base_url.rstrip("/")
+    def _request_url(self, path: str, *, base_url: str | None = None) -> str:
+        base_url = (base_url or self.config.base_url).rstrip("/")
         if self._uses_opencode_inference_api():
             service = {
                 "anthropic-messages": "/anthropic/v1",
@@ -687,8 +934,34 @@ class CoreHttpLLMClient:
             and (path.startswith("/inference/") or path.startswith("/zen/"))
         )
 
+    def _managed_route(self, request: LLMRequest | None):
+        from lamtools_core.local_models.binding import managed_endpoint, managed_identity
+        url, extra = self.config.base_url, self.config.provider_extra
+        if managed_identity(url, extra):
+            return managed_endpoint(url, extra, (request.model if request else "") or self.config.model_id)
+        return None
+
+    def _wire_headers(self, request: LLMRequest, route) -> dict[str, str]:
+        if route is not None:
+            from lamtools_core.local_models.binding import LocalModelUnavailableError, is_published
+            if not is_published(route):
+                raise LocalModelUnavailableError("本地部署在请求发出前已切换，请重试。")
+        # Keep subclasses' additional ownership checks (e.g. realtime) on the wire path.
+        return self._headers(request)
+
     def _headers(self, request: LLMRequest | None = None) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
+        # (每次发送重验模型和进程归属；停机后绝不复用旧端口或回退到云端。)
+        if self.config.provider_extra.get("local_runtime"):
+            from lamtools_core.local_models.binding import local_key
+            route = self._managed_route(request)
+            key = route.key if route is not None else local_key(
+                self.config.base_url, self.config.provider_extra,
+                (request.model if request else "") or self.config.model_id,
+            )
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            return headers
         protocol = self._protocol()
         auth = self._auth_scheme()
         headers.update(provider_auth_headers(
@@ -710,7 +983,7 @@ class CoreHttpLLMClient:
                 if isinstance(value, str) and value.strip():
                     runtime_session_id = value.strip()
                     break
-            # 说明：(OpenCode 按会话做路由与提示词缓存亲和；
+            # user:“子代理和主代理用一个 id”+(OpenCode 按会话做路由与提示词缓存亲和；
             # 子会话沿用父会话 id，避免主/子代理被分到不同缓存桶。)
             session_id = provider_session_affinity(runtime_session_id, metadata)
             if not session_id:

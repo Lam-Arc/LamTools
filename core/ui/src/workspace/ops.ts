@@ -1,4 +1,4 @@
-// 说明：(ops 里每个函数都是纯函数：失败返回原因码，
+// user:“切布局 = 改 Placement；内容实例不重建”+(ops 里每个函数都是纯函数：失败返回原因码，
 // 成功返回新 model。布局操作从不删除 surfaces 注册表里的内容——那属于内容层，不属于布局)。
 //
 // 说明：布局操作不会“销毁内容”。关区域/关标签只是把内容从位置上摘掉，SurfaceRef 仍留在注册表里。
@@ -106,7 +106,7 @@ function splitInto(
 }
 
 /**
- * 说明：
+ * user:“拖到 Area 边缘 = 切分；右键「向右/向下分屏」”+
  * (切分只改树与位置；带 withSurface 时把这份内容搬进新区域，同一 Surface 仍只有一处)。
  */
 export function splitArea(model: WorkspaceModel, areaId: AreaId, edge: SplitEdge, withSurface?: SurfaceId): OpResult {
@@ -118,7 +118,7 @@ export function splitArea(model: WorkspaceModel, areaId: AreaId, edge: SplitEdge
   return { ok: true, model: normalizeWorkspace(split.model) }
 }
 
-/** 说明：(main 不可关；关掉的只是位置，内容注册表不因此删除)。 */
+/** user:“关闭区域”+(main 不可关；关掉的只是位置，内容注册表不因此删除)。 */
 export function closeArea(model: WorkspaceModel, areaId: AreaId): OpResult {
   const area = areasOf(model).find(item => item.id === areaId)
   if (!area) return fail('area-not-found')
@@ -146,7 +146,7 @@ export function resizeSplit(model: WorkspaceModel, path: number[], ratio: number
 
 
 
-/** 说明：(角色跟着位置，内容跟着互换)。 */
+/** user:“主辅互换：交换两个区域的内容集合，surface 实例不变”+(角色跟着位置，内容跟着互换)。 */
 export function swapAreas(model: WorkspaceModel, a: AreaId, b: AreaId): OpResult {
   if (a === b) return fail('same-area')
   const clone = cloneModel(model)
@@ -163,7 +163,7 @@ export function swapAreas(model: WorkspaceModel, a: AreaId, b: AreaId): OpResult
 }
 
 /**
- * 说明：
+ * user:“区域重停靠：拖 Area 角柄到另一 Area 边缘，先撤源再切目标，净变化为零”+
  * (先把源叶子从树上摘掉、再用同一块 Area 对象挂到目标边缘：标签对象不复制，内容不重建)。
  */
 export function moveArea(model: WorkspaceModel, areaId: AreaId, targetAreaId: AreaId, edge: SplitEdge): OpResult {
@@ -248,7 +248,7 @@ function attemptPin(
 ): { ok: true; model: WorkspaceModel; preview: Rect } | null {
   const clone = cloneModel(model)
   if (useCompact) clone.prefs.compact = true
-  // 说明：(此刻的浮层矩形就是“最新一次浮动”，先记下来再摘掉浮层；
+  // user:“pin 时保留上一次浮层尺寸”+(此刻的浮层矩形就是“最新一次浮动”，先记下来再摘掉浮层；
   //  之后 unpin 才能恢复原尺寸。纯置顶/焦点不会走到这里，所以不会把记录改乱)。
   clone.lastFloatRect[surfaceId] = { ...floatRect }
   dropFloat(clone, surfaceId)
@@ -263,13 +263,13 @@ function attemptPin(
 }
 
 /**
- * 说明：
+ * user:“固定（pin）：按中心落位选目标 Area，克隆布局算出结果，预览条 = 落地结果；失败给出原因”+
  * (候选按“重叠面积降序 → 中心距升序”逐个尝试；每一步都在克隆上算，所以 preview 就是落地矩形。
 //  失败原因码：not-a-float / insufficient)。
  */
-// 说明：(第一级优先无 insufficient 的舒适落位；若窗口较窄/较矮或已有多分屏，
+// user:“重写判定，满足随时固定的需求”+(第一级优先无 insufficient 的舒适落位；若窗口较窄/较矮或已有多分屏，
 // 第二级按主方向与紧凑配比直接落位，仅在视口本身极端过小时才拒绝对等拆分)。
-// 说明：(固定只改变布局树和落点，所有已打开的区域都继续显示)。
+// user:“浮层转为固定分屏之后 会使其他分屏的内容消失”+(固定只改变布局树和落点，所有已打开的区域都继续显示)。
 export const MIN_SPLIT_VIEWPORT = 160
 
 export function pinFloat(
@@ -346,12 +346,12 @@ export function pinFloat(
 }
 
 /**
- * 说明：
+ * user:“解除固定（unpin）：恢复该内容上一次浮层尺寸，位置贴近原 Area，置顶并聚焦”+
  * (优先用 lastFloatRect：尺寸照搬；位置若仍落在目标区域内就沿用用户摆过的地方，
 //  否则拉回区域左上角 +24 保持视觉联系；最后整体夹进视口——窗口变小也一定看得见。
 //  没有记录（旧档/从未浮动过）才退回区域 46%/52% 兜底。取走后区域空掉就收拢)。
  */
-// 说明：(根据原区域与视口按比例取舒适的浮窗宽高，既不缩成细条也不铺满整屏)
+// user:“分屏化为浮层时 给它安排合适的大小”+(根据原区域与视口按比例取舒适的浮窗宽高，既不缩成细条也不铺满整屏)
 export function defaultFloatSize(areaRect: Rect, viewport: Rect): { width: number; height: number } {
   const maxW = Math.max(240, Math.round(viewport.width * 0.65))
   const maxH = Math.max(180, Math.round(viewport.height * 0.78))
@@ -418,7 +418,7 @@ export function floatToBack(model: WorkspaceModel, surfaceId: SurfaceId): Worksp
   return clone
 }
 
-/** 说明：(焦点永远在最上面：轮转顺序只改 z 序，不改内容)。 */
+/** user:“Alt+` 循环焦点”+(焦点永远在最上面：轮转顺序只改 z 序，不改内容)。 */
 export function cycleFloatFocus(model: WorkspaceModel, direction: 1 | -1): WorkspaceModel {
   if (!model.floats.length) return model
   const clone = cloneModel(model)
@@ -442,7 +442,7 @@ export function setFloatRect(model: WorkspaceModel, surfaceId: SurfaceId, rect: 
     width: Math.max(1, Number.isFinite(rect.width) ? rect.width : current.width),
     height: Math.max(1, Number.isFinite(rect.height) ? rect.height : current.height),
   }
-  // 说明：(同一帧里重复写同一个矩形、或只是置顶/切焦点，
+  // user:“只在矩形真的变化时更新上一次浮层尺寸”+(同一帧里重复写同一个矩形、或只是置顶/切焦点，
   //  都不该动这条记录——否则“上一次合理的浮层尺寸”会被中间值污染)。
   if (next.x === current.x && next.y === current.y && next.width === current.width && next.height === current.height) return model
   const clone = cloneModel(model)

@@ -3,7 +3,7 @@
  *
  * Why it is a module of its own, and why it is not inside `#app`:
  *
- * 说明：
+ * user:“启动层独立于 #app，Vue 挂载不会清掉它。只有确认首屏已经渲染出内容后才淡出移除”
  * +(冷启动时那段文字以前写在 #app 里，Vue 一挂载就把它清空，而真正的首屏还要等几秒到
  * 几十秒，用户看到的就是一片纯白或纯黑)。
  *
@@ -68,7 +68,7 @@ function interfacePainted(): boolean {
   if (!node || node.childElementCount === 0) return false
   // The shell is positioned `fixed`, so `#app` itself can have zero height while the
   // interface is fully painted. A child with a real box is the honest signal.
-  // 说明：(远控遮罩的无盒容器不能把已经绘制的工作台判作空白)。
+  // user:“现在要做远程连接/手机端/远程控制/远程桌面/remote，你去把它做好”+(远控遮罩的无盒容器不能把已经绘制的工作台判作空白)。
   const hasPaintedChild = (parent: Element): boolean => Array.from(parent.children).some((child) => {
     const box = child.getBoundingClientRect()
     return (box.width > 1 && box.height > 1) ||
@@ -177,7 +177,7 @@ class BootScreen {
 
   /** The failure path: the error text and a retry button, never a blank screen.
    *
-   *  说明：
+   *  user:“失败路径保留：core_start 抛错时启动层显示错误与「重试」按钮，不要落在空白”
    *  +(所以这里把启动层留在原地，而不是先移除再让界面自己解释)。 */
   fail(message: string): void {
     if (this.failed) return
@@ -195,7 +195,8 @@ class BootScreen {
 
   /** Removes the layer once the workspace has painted, or after the deadline.
    *
-   *  说明：(两个条件都在这里：先等内容，等不到就按时让路)。 */
+   *  user:“只有确认首屏已经渲染出内容后才淡出移除；如果 45 秒内仍无内容，也要移除，
+   *  不能让启动层永久盖住界面”+(两个条件都在这里：先等内容，等不到就按时让路)。 */
   async reveal(): Promise<void> {
     if (this.settled) return
     const nodes = this.ensure()

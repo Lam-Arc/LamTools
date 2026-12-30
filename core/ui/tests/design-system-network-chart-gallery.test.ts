@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(网络图表在空采样与本地示例间切换)。
+// user:“直接渲染项目真实组件…参数调整、变体对比”+(网络图表在空采样与本地示例间切换)。
 describe('network chart gallery', () => {
   it('shows actual chart and waiting states with local sample data', async () => {
     const wrapper = mount(Gallery)

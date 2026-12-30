@@ -62,7 +62,7 @@ const props = defineProps<{
   hideNav?: boolean
   /** Controlled section from the host's drawer nav. */
   activeSection?: string
-  /** 说明：(插件管理内的入口也复用 Browser 标签)。 */
+  /** user:“做全”+(插件管理内的入口也复用 Browser 标签)。 */
   openPageInBrowser?: boolean
 }>()
 
@@ -75,7 +75,7 @@ const emit = defineEmits<{
 
 const sections = PLUGIN_SHELL_SECTIONS
 
-// 说明：(多个页面使用同一主题映射)。
+// user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(多个页面使用同一主题映射)。
 const settingsThemeStyle = computed(() => settingsThemeVars(props.theme))
 
 </script>

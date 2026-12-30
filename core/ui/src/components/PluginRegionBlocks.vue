@@ -13,7 +13,7 @@
         <span v-if="region.mode" class="plugin-region-mode">{{ region.mode }}</span>
       </header>
 
-      <!-- 说明：声明了 entry 的区域给插件一个空盒并注入模块脚本，
+      <!-- user:“自绘内容”+声明了 entry 的区域给插件一个空盒并注入模块脚本，
            插件自己往盒子里画；脚本每地址只执行一次。 -->
       <PluginRegionEntry v-if="region.entryUrl" :plugin="region.plugin" :entry-url="region.entryUrl" :request-rpc="props.requestRpc" />
 
@@ -37,7 +37,7 @@
         <template v-else-if="block.type === 'progress'">
           <span class="plugin-block-label">{{ block.label }}</span>
           <strong>{{ progressLabel(block) }}</strong>
-          <!-- 说明：(插件进度复用主题进度条并保留数值语义) -->
+          <!-- user:“统一与去重：建立统一的 Design Tokens 和可复用组件体系”+(插件进度复用主题进度条并保留数值语义) -->
           <SundayProgress :value="block.value" :max="block.max" :label="block.label || undefined" />
           <small v-if="block.detail">{{ block.detail }}</small>
         </template>
@@ -55,7 +55,7 @@
         </template>
       </div>
 
-      <!-- 说明：(失败直接显示在对应插件区域，便于修改后重试)。 -->
+      <!-- user:“确保视觉、功能和交互不退化”+(失败直接显示在对应插件区域，便于修改后重试)。 -->
       <p v-if="actionError && actionError.plugin === region.plugin && actionError.region === region.region" class="plugin-action-error" role="alert">{{ actionError.message }}</p>
       <div v-if="region.actions.length" class="plugin-region-actions">
         <button
@@ -73,7 +73,7 @@
         </button>
       </div>
 
-      <!-- 说明：执行前收集参数：文本/数字/开关三型小表单。 -->
+      <!-- user:“声明了入参的操作”+执行前收集参数：文本/数字/开关三型小表单。 -->
       <form
         v-if="pendingAction && pendingAction.region === region.region && pendingAction.plugin === region.plugin"
         class="plugin-action-form"
@@ -140,7 +140,7 @@ const viewRegions = computed<RegionView[]>(() =>
 
 const regions = viewRegions
 
-// 说明：(区域卸载时终止待处理授权，避免离开后执行)。
+// user:“确保视觉、功能和交互不退化”+(区域卸载时终止待处理授权，避免离开后执行)。
 const actionController = new AbortController()
 onBeforeUnmount(() => actionController.abort())
 const busy = ref('')
@@ -163,7 +163,7 @@ const pendingFields = computed<Record<string, ActionField>>(() => {
     schema && typeof schema === 'object' && (schema as { properties?: Record<string, Record<string, unknown>> }).properties
       ? (schema as { properties: Record<string, Record<string, unknown>> }).properties
       : {}
-  // 说明：(同时识别标准声明与原有字段级必填标记)。
+  // user:“确保视觉、功能和交互不退化”+(同时识别标准声明与原有字段级必填标记)。
   const requiredNames = Array.isArray(schema?.required) ? new Set(schema.required.map(String)) : new Set<string>()
   const fields: Record<string, ActionField> = {}
   for (const [name, property] of Object.entries(properties)) {
@@ -187,7 +187,7 @@ function coerce(name: string, field: ActionField): unknown {
   return String(value ?? '')
 }
 
-// 说明：(动作失败可见且保留参数，运行期间避免并发覆盖状态)。
+// user:“确保视觉、功能和交互不退化”+(动作失败可见且保留参数，运行期间避免并发覆盖状态)。
 async function runOperation(action: PluginAction, payload: Record<string, unknown>, target: { plugin: string; region: string }): Promise<boolean> {
   if (busy.value) return false
   busy.value = action.id
@@ -208,7 +208,7 @@ async function submitPending(): Promise<void> {
   if (!pending) return
   const payload: Record<string, unknown> = {}
   for (const [name, field] of Object.entries(pendingFields.value)) {
-    // 说明：(空数值不能被转换为零后绕过必填，false 和零仍有效)。
+    // user:“确保视觉、功能和交互不退化”+(空数值不能被转换为零后绕过必填，false 和零仍有效)。
     if (field.required && (pendingValues.value[name] === '' || pendingValues.value[name] == null)) {
       return
     }
@@ -220,7 +220,7 @@ async function submitPending(): Promise<void> {
 async function invoke(action: PluginAction, region: PluginRegionContribution): Promise<void> {
   if (busy.value) return
   actionError.value = null
-  // 说明：dangerous 标记的按钮点击先弹确认再执行。
+  // user:“危险操作先确认”+dangerous 标记的按钮点击先弹确认再执行。
   if (action.dangerous) {
     const label = action.mutates ? t("确定执行 {0}？该操作会修改数据。", { 0: action.title }) : t("确定执行 {0}？", { 0: action.title })
     if (!await confirmPluginOperation(action.title, label, actionController.signal)) return
@@ -280,6 +280,7 @@ function progressLabel(block: PluginBlock): string {
 .plugin-region-card {
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: 10px 12px;
   display: grid;
   gap: 8px;

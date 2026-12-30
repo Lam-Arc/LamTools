@@ -113,7 +113,7 @@ def plugin_http_token(host: Any, plugin: str, *, create: bool = True) -> str:
     token = str(view.get("httpToken") or "").strip()
     if token:
         return token
-    # 说明：(流存续校验只读取现有令牌；撤销后不能由后台检查重新生成凭据)。
+    # user:“第二阶段结束后 就继续开展第三阶段”+(流存续校验只读取现有令牌；撤销后不能由后台检查重新生成凭据)。
     if not create:
         return ""
     token = secrets.token_urlsafe(32)
@@ -132,13 +132,13 @@ def _provided_token(headers: dict[str, str]) -> str:
 
 
 def _safe_headers(headers: dict[str, str]) -> dict[str, str]:
-    # 说明：(Remote接入层的插件令牌与其他认证头一样只用于认证，不进入操作负载或回显)。
+    # user:“第二阶段结束后 就继续开展第三阶段”+(Remote接入层的插件令牌与其他认证头一样只用于认证，不进入操作负载或回显)。
     hidden = {"authorization", "x-plugin-token", "cookie", "set-cookie", "proxy-authorization"}
     return {str(key).lower(): str(value) for key, value in headers.items() if str(key).lower() not in hidden}
 
 
 def resource_guarded_operation(manifest, operation, routes=None, admitted=None):
-    # 说明：(同一操作的其他入口不能绕过明确声明的资源准入)。
+    # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(同一操作的其他入口不能绕过明确声明的资源准入)。
     http = manifest.raw.get("http") if isinstance(manifest.raw, dict) else None
     if not isinstance(http, dict):
         return False
@@ -223,10 +223,10 @@ async def dispatch_http_request(
     raw_headers = {str(key).lower(): str(value) for key, value in (headers or {}).items()}
     safe_headers = _safe_headers(raw_headers)
     if route.auth == "token":
-        # 说明：(Remote复验只读取现有令牌，撤回后不自动重建)。
+        # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(Remote复验只读取现有令牌，撤回后不自动重建)。
         expected = plugin_http_token(host, plugin, create=create_token)
         provided = _provided_token(raw_headers)
-        # 说明：(原URL安全令牌为ASCII；非ASCII请求明确拒绝，不让compare_digest抛出未处理异常)。
+        # user:“第二阶段结束后 就继续开展第三阶段”+(原URL安全令牌为ASCII；非ASCII请求明确拒绝，不让compare_digest抛出未处理异常)。
         if not expected or not provided or not expected.isascii() or not provided.isascii() or not hmac.compare_digest(expected, provided):
             return 401, {"error": "invalid plugin token"}
 
@@ -244,7 +244,7 @@ async def dispatch_http_request(
     if resource_guarded_operation(manifest, route.operation, routes, resource_checked):
         return 403, {"error": "route operation requires resource admission"}
 
-    # 说明：(Remote分发前复核最初的方法声明与启动代)。
+    # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(Remote分发前复核最初的方法声明与启动代)。
     if pre_dispatch is not None:
         rejection = pre_dispatch(manifest, route, spec)
         if rejection is not None:
@@ -270,7 +270,7 @@ async def dispatch_http_request(
 
 
 async def _read_request_body(request: Request):
-    # 说明：(HTTP和明确Remote入口共用同一有界请求读取，不缓冲无界请求体)。
+    # user:“第二阶段结束后 就继续开展第三阶段”+(HTTP和明确Remote入口共用同一有界请求读取，不缓冲无界请求体)。
     declared = request.headers.get("content-length")
     if declared is not None:
         try:
@@ -307,7 +307,7 @@ def create_plugin_http_router(host_provider, catalog_provider) -> APIRouter:
         from .remote_upload import dispatch_upload
         return await dispatch_upload(host_provider, catalog_provider, plugin, name, request)
 
-    # 说明：(显式资源入口复用插件令牌及原操作归属)。
+    # user:“第二阶段结束后 就继续开展第三阶段”+(显式资源入口复用插件令牌及原操作归属)。
     @router.api_route("/plugin-resource/{plugin}/{path:path}", methods=["GET", "HEAD"])
     async def plugin_resource(plugin: str, path: str, request: Request):
         from .remote_resource import HeadOnlyResponse, dispatch_resource
@@ -317,14 +317,14 @@ def create_plugin_http_router(host_provider, catalog_provider) -> APIRouter:
     @router.post("/plugin-remote/{plugin}/{namespace}/{method}")
     async def plugin_remote(plugin: str, namespace: str, method: str, request: Request):
         from .remote_gateway import authenticate_remote, dispatch_remote_request, remote_response
-        # 说明：(无有效令牌先拒绝，不读取或解析请求体)。
+        # user:“第三阶段先做Remote/网关的后端访问控制与明确方法名单”+(无有效令牌先拒绝，不读取或解析请求体)。
         host, catalog = host_provider(), catalog_provider()
         if catalog is None:
             return remote_response(503, {"error": "plugin system is not ready"})
         rejection = authenticate_remote(host, plugin, dict(request.headers))
         if rejection is not None:
             return remote_response(*rejection)
-        # 说明：(请求期间绑定原应用宿主与目录，不发布已替换提供方的结果)。
+        # user:“建立真实请求、错误、作用域、取消/流和清理验收”+(请求期间绑定原应用宿主与目录，不发布已替换提供方的结果)。
         def app_binding():
             try:
                 return host_provider() is host and catalog_provider() is catalog

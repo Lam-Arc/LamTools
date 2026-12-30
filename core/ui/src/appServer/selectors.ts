@@ -187,7 +187,7 @@ export function selectTurnControl(state: CoreAppSnapshot): CoreTurnControl {
   }
 }
 
-// 说明：(position 是重排序写入的第一排序键；没有
+// user:“排队项可拖拽上下移动重新排序”+(position 是重排序写入的第一排序键；没有
 //   position 的条目（重排序后才入队/旧数据）按事件序 seq 垫底，与服务器分发同序)。
 export function coreQueueOrderKey(item: CoreAppQueueItem): [number, number, string] {
   const position = item.position
@@ -527,7 +527,7 @@ function maybeAppendInitialAssistantWaiting(state: CoreAppSnapshot, messages: Co
     turnId ? state.turns?.[turnId] : undefined,
     turnId ? state.core?.turns?.[turnId] : undefined,
   )
-  // 说明：
+  // user:“这个会话已经跑了很久了，不可能没有上下文”
   // +(恢复中的等待消息也必须携带该回合已有的测量，不以助手正文是否到达决定有无上下文)。
   const coreTurn = turnId ? state.core?.turns?.[turnId] : undefined
   const providerUsage = coreTurn && isRecord(coreTurn.usage) ? coreTurn.usage : null
@@ -685,7 +685,7 @@ function mergedItemOrder(state: CoreAppSnapshot): string[] {
     }
   }
 
-  // 说明：
+  // user:“查一下 constant 内会话为什么出现了：部分消息在最新消息的下方”
   // +(缺乏外层开场行的历史回合若早于首个 outerTurn，过去会被跳出 continuationsByOuterTurn
   //   并在末尾兜底循环里甩到最新消息之后；改为优先按 seq 锚点归入正确时间位置，无 seq 时亦留在前方而非结尾)
   const minSeqForTurn = (turnId: string): number | null => {

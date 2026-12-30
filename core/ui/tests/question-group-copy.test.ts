@@ -6,7 +6,7 @@ import { questionGroupCopyText } from '@/helpers/questionGroupCopy.ts'
 import type { MessagePart } from '@/types.ts'
 
 /**
- * 说明：(复制这张卡现在的样子：分组、题目、题型、
+ * user:“询问卡右上角加一个复制图标按钮”+(复制这张卡现在的样子：分组、题目、题型、
  * 选项，以及已经填过的答案；收起成摘要胶囊之后也还能复制。)
  */
 

@@ -136,7 +136,8 @@ async def test_stop_resume_keeps_turn_history_and_does_not_replay_tools(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_stop_before_kernel_starts_then_resume_uses_accepted_input(tmp_path):
+@pytest.mark.parametrize("restart", [False, True])
+async def test_stop_before_kernel_starts_then_resume_uses_accepted_input(tmp_path, restart):
     model = ScriptedModel("stream")
     # The cancelled execution never sampled; the first resumed request completes.
     model.requests.append(None)
@@ -145,15 +146,21 @@ async def test_stop_before_kernel_starts_then_resume_uses_accepted_input(tmp_pat
     try:
         accepted = await handle_turn_start_operation(request_id=1, params={
             "thread_id": "thread", "input": [{"type": "text", "text": "early original task"}],
-            "include_snapshot": False,
+            "include_snapshot": False, "work_root": str(tmp_path), "model_id": "fixture",
         }, context=context)
         turn_id = accepted.runtime_start["turn_id"]
         # No yield to the runtime task between acceptance and Stop.
         await handle_turn_pause_operation(request_id=2, params={"thread_id": "thread", "turn_id": turn_id}, context=context)
         await wait_live_background_tasks()
+        if restart:
+            await db.close()
+            db = await open_core_app_db(tmp_path / "core.db")
+            context = await context_for(db, tmp_path, model)
         resumed = await handle_turn_resume_operation(request_id=3, params={"thread_id": "thread", "turn_id": turn_id}, context=context)
         assert "error" not in resumed.response, resumed.response
-        assert resumed.runtime_start["text"] == "" or "early original task" in resumed.runtime_start["text"]
+        assert resumed.runtime_start["text"] == "early original task"
+        assert resumed.runtime_start["work_root"] == str(tmp_path)
+        assert resumed.runtime_start["runtime_snapshot"]["model_id"] == "fixture"
         # Stop the resumed attempt before it starts too: terminal identities
         # must be distinct even though the Turn ID is unchanged.
         await handle_turn_pause_operation(request_id=4, params={"thread_id": "thread", "turn_id": turn_id}, context=context)
@@ -164,6 +171,39 @@ async def test_stop_before_kernel_starts_then_resume_uses_accepted_input(tmp_pat
         history = await db.runtime_state_store.get_history("thread")
         assert not [row for row in history if row["role"] == "user"]
         assert "early original task" in str(history)
+        assert "early original task" in str(model.requests[-1].messages)
+    finally:
+        context.runtime_task_registry.clear()
+        await wait_live_background_tasks()
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_accepted_input_recovered_once_across_repeated_resume(tmp_path):
+    model = ScriptedModel("stream")
+    db = await open_core_app_db(tmp_path / "core.db")
+    context = await context_for(db, tmp_path, model)
+    try:
+        accepted = await handle_turn_start_operation(request_id=1, params={
+            "thread_id": "thread", "input": [{"type": "text", "text": "unique original input"}],
+            "include_snapshot": False,
+        }, context=context)
+        turn_id = accepted.runtime_start["turn_id"]
+        await handle_turn_pause_operation(request_id=2, params={"thread_id": "thread", "turn_id": turn_id}, context=context)
+        await wait_live_background_tasks()
+        resumed = await handle_turn_resume_operation(request_id=3, params={"thread_id": "thread", "turn_id": turn_id}, context=context)
+        assert resumed.runtime_start["text"] == "unique original input"
+        await asyncio.wait_for(model.blocked.wait(), 10)
+        task = context.runtime_task_registry.task("thread")
+        await handle_turn_pause_operation(request_id=4, params={"thread_id": "thread", "turn_id": turn_id}, context=context)
+        await asyncio.gather(task, return_exceptions=True)
+        await wait_live_background_tasks()
+        resumed = await handle_turn_resume_operation(request_id=5, params={"thread_id": "thread", "turn_id": turn_id}, context=context)
+        assert resumed.runtime_start["text"] == ""
+        await asyncio.wait_for(context.runtime_task_registry.task("thread"), 10)
+        history = await db.runtime_state_store.get_history("thread")
+        assert sum(row.get("content") == "unique original input" for row in history) == 1
+        assert sum(msg.content == "unique original input" for msg in model.requests[-1].messages) == 1
     finally:
         context.runtime_task_registry.clear()
         await wait_live_background_tasks()
@@ -221,16 +261,41 @@ async def test_resumed_execution_uses_same_steering_identity_and_can_stop_again(
             assert guided.response["result"]["applied"] is True
             model.release.set()
         await asyncio.wait_for(task, 10)
-        history = await db.runtime_state_store.get_history("thread")
+        await wait_live_background_tasks()
         if second_action == "steer":
-            assert "steering after resume" in str(model.requests[-1].messages)
-            assert any("resume-guidance" in row.get("metadata", {}).get("guidance_ids", []) for row in history)
-        else:
-            assert len([row for row in history if row["role"] == "user"]) == 1
+            # The current final reply was already being sampled. Guidance that
+            # was not consumed at a new step is handed off as a normal next turn.
+            handoff_task = context.runtime_task_registry.task("thread")
+            if handoff_task is not None:
+                await asyncio.wait_for(handoff_task, 10)
+            await wait_live_background_tasks()
+        history = await db.runtime_state_store.get_history("thread")
         async with db.session_factory() as session:
             snapshot = await db.persistence.load(session, "thread")
-        assert list(snapshot["turns"]) == [turn_id]
+            events = await db.persistence.list_after(session, thread_id="thread", after_seq=0)
         assert snapshot["turns"][turn_id]["status"] == "completed"
+        if second_action == "steer":
+            assert "steering after resume" in str(model.requests[-1].messages)
+            assert sum(row.get("role") == "user" and "steering after resume" in str(row.get("content")) for row in history) == 1
+            accepted = [event for event in events if event.method == "turn/accepted" and event.client_message_id == "resume-guidance"]
+            assert len(accepted) == 1
+            assert accepted[0].turn_id != turn_id
+            assert snapshot["turns"][accepted[0].turn_id]["status"] == "completed"
+            assert len(snapshot["turns"]) == 2
+            assert len(model.requests) == 3  # original, resumed, handed-off input
+            retry = await handle_turn_steer_operation(request_id=7, params={
+                "thread_id": "thread", "turn_id": turn_id, "client_message_id": "resume-guidance",
+                "input": [{"type": "text", "text": "steering after resume"}], "include_snapshot": False,
+            }, context=context)
+            assert "error" not in retry.response
+            await wait_live_background_tasks()
+            assert len(model.requests) == 3
+            async with db.session_factory() as session:
+                events = await db.persistence.list_after(session, thread_id="thread", after_seq=0)
+            assert len([event for event in events if event.method == "turn/accepted" and event.client_message_id == "resume-guidance"]) == 1
+        else:
+            assert len([row for row in history if row["role"] == "user"]) == 1
+            assert list(snapshot["turns"]) == [turn_id]
     finally:
         context.runtime_task_registry.clear()
         await wait_live_background_tasks()
@@ -299,7 +364,8 @@ async def test_cli_resume_routes_to_the_same_live_operation(monkeypatch):
         resume_turn = CoreAppServerClient.resume_turn
     async def invoke(args, callback):
         return await callback(Client())
-    monkeypatch.setattr(cli, "_invoke_live", invoke)
+    from lamtools_core.cli_commands import connection
+    monkeypatch.setattr(connection, "_invoke_live", invoke)
     args = cli.build_parser().parse_args(["resume", "thread", "--turn-id", "turn", "--raw"])
     assert await args.func(args) == 0
     assert calls == [("turn.resume", {"thread_id": "thread", "turn_id": "turn"})]

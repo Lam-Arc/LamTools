@@ -2,16 +2,14 @@ package com.lamtools.sunday.core
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import org.json.JSONObject
 import java.io.File
-import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -94,206 +92,404 @@ fun readOverlayRingConfig(context: Context): OverlayRingConfig {
   return OverlayRingConfig(radius, ringWidth, sectors)
 }
 
-/**
- * 全屏透明的操作层：长按浮出环、移动高亮、松手执行。
- *
- * 说明：
- * (所以这个 View 同时负责手势与绘制：多开一个窗口就会多一层抢触摸的风险)。
- *
- * 几何与桌面完全一致，直接照 `core/ui/src/pet/ping/ringModel.ts` 的 `sectorIndexAt`：
- * 死区 0.35、角度从正上方开始顺时针、超出 `radius + ringWidth * 2` 视为环外。
+/** Compact edge dial: only the current capsule is present at rest.
+ * The other items orbit a true circle outside the display and fade in/out.
+ * Tap to open, rotate with a vertical/arc gesture, release to select.
  */
 class OverlayRingView(
   context: Context,
-  private val config: OverlayRingConfig,
+  private var config: OverlayRingConfig,
+  private var expanded: Boolean,
+  private var rightEdge: Boolean,
+  initialIndex: Int = 0,
   private val onSector: (OverlaySector) -> Unit,
   private val onDismiss: () -> Unit,
   private val onTapOutside: () -> Unit,
 ) : View(context) {
-
   private val density = resources.displayMetrics.density
-  private val longPressDelay = 450L
-  private val moveSlop = 12f * density
-  private val ringExpiryMs = 6000L
-
-  private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-  private val hubPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-  private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val colors = android.animation.ArgbEvaluator()
+  private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     textAlign = Paint.Align.CENTER
-    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
   }
-
-  private var ringVisible = false
-  private var centerX = 0f
-  private var centerY = 0f
-  private var highlighted = -1
-  private var downX = 0f
+  private val shape = Path()
+  private val iconPath = Path()
+  // Cache the unit superellipse; each animation frame only scales/translates it.
+  private val unitEnds = FloatArray(66).also { points ->
+    for (i in 0..32) {
+      val angle = -Math.PI/2 + Math.PI*i/32
+      fun curve(v: Double) = kotlin.math.sign(v)*Math.pow(kotlin.math.abs(v), 2.0/2.35).toFloat()
+      points[i*2] = curve(kotlin.math.cos(angle)).toFloat()
+      points[i*2+1] = curve(kotlin.math.sin(angle)).toFloat()
+    }
+  }
+  private data class LabelMetrics(val label: String, val width: Float)
+  private var labelScale = -1f
+  private var labelMetrics = emptyList<LabelMetrics>()
+  private var describedIndex = -1
+  private val expire = Runnable { onDismiss() }
+  private var reveal = if (expanded) 0f else 1f
+  private var turn = initialIndex.coerceIn(0, (config.sectors.size-1).coerceAtLeast(0)).toFloat()
+  private var animator: android.animation.ValueAnimator? = null
   private var downY = 0f
+  private var downX = 0f
+  private var startTurn = turn
+  private var drag = false
+  private var pressed = false
+  private var completing = false
+  private val radius get() = 54f*density
+  private val step = .70f
+  private val focusX: Float get() = if (rightEdge) width - 43f*density else 43f*density
+  private val focusY: Float get() = height*.5f
+  private val dark: Boolean get() = resources.configuration.uiMode and
+    android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+  private val baseSurface get() = if (dark) 0xE4222630.toInt() else 0xE1C9CFD7.toInt()
+  private val activeSurface get() = if (dark) 0xF13A414C.toInt() else 0xF1C6CFD9.toInt()
+  private val baseForeground get() = if (dark) 0xFFDFE3EA.toInt() else 0xFF303742.toInt()
+  private val activeForeground get() = if (dark) 0xFFF6F7F9.toInt() else 0xFF1F2933.toInt()
+  private val hairline get() = if (dark) 0x42FFFFFF else 0x300F1926
 
-  private val showRing = Runnable { show() }
-  private val expireRing = Runnable { cancel("timeout") }
+  private data class Node(
+    val index: Int, val x: Float, val y: Float, val w: Float, val h: Float,
+    val alpha: Float, val focus: Float, val label: String
+  )
 
-  private fun show() {
-    if (ringVisible) return
-    ringVisible = true
-    centerX = downX
-    centerY = downY
-    highlighted = -1
+  init {
+    isClickable = true
+    isFocusable = true
+    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    updateDescription()
+    // This small translucent overlay uses a single retained software surface.
+    // Hardware path blur was slower in repeatable Android emulator measurements.
+    setLayerType(LAYER_TYPE_SOFTWARE, null)
+  }
+
+  private fun wrapIndex(index: Int): Int {
+    val count = config.sectors.size.coerceAtLeast(1)
+    return ((index % count) + count) % count
+  }
+
+  private fun focusedIndex() = wrapIndex(kotlin.math.round(turn).toInt())
+  private fun updateDescription() {
+    val index = focusedIndex()
+    if (index == describedIndex) return
+    describedIndex = index
+    val label = config.sectors.getOrNull(index)?.label ?: ""
+    contentDescription = if (expanded) "Pin 拨盘，$label" else "Pin 拨盘，$label，点击打开"
+  }
+
+  private fun smooth(x: Float): Float {
+    val t = x.coerceIn(0f, 1f)
+    return t*t*t*(t*(t*6f-15f)+10f)
+  }
+
+  private fun animateValue(from: Float, to: Float, duration: Long, update: (Float) -> Unit, end: (() -> Unit)? = null) {
+    animator?.cancel()
+    var cancelled = false
+    animator = android.animation.ValueAnimator.ofFloat(from, to).apply {
+      this.duration = duration
+      interpolator = android.animation.TimeInterpolator { smooth(it) }
+      addUpdateListener { update(it.animatedValue as Float); invalidate() }
+      addListener(object : android.animation.AnimatorListenerAdapter() {
+        override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+        override fun onAnimationEnd(animation: android.animation.Animator) {
+          if (!cancelled) end?.invoke()
+        }
+      })
+      start()
+    }
+  }
+
+  fun setDialState(nextConfig: OverlayRingConfig, open: Boolean, right: Boolean, selected: Int) {
+    animator?.cancel()
+    removeCallbacks(expire)
+    if (config != nextConfig) {
+      config = nextConfig
+      labelScale = -1f
+    }
+    expanded = open
+    rightEdge = right
+    turn = selected.coerceIn(0, (config.sectors.size-1).coerceAtLeast(0)).toFloat()
+    pressed = false
+    drag = false
+    completing = false
+    reveal = if (open) 0f else 1f
+    describedIndex = -1
+    updateDescription()
+    if (open) {
+      animateValue(0f, 1f, 180L, { reveal = it })
+      postDelayed(expire, 15000L)
+    }
     invalidate()
-    removeCallbacks(expireRing)
-    postDelayed(expireRing, ringExpiryMs)
   }
 
-  /** 收起环并退出操作态。`reason` 只用于日志可读性。 */
-  private fun cancel(reason: String) {
-    removeCallbacks(showRing)
-    removeCallbacks(expireRing)
-    val wasVisible = ringVisible
-    ringVisible = false
-    highlighted = -1
-    if (wasVisible) invalidate()
-    onDismiss()
+  fun setEdge(right: Boolean) {
+    if (rightEdge == right) return
+    rightEdge = right
+    invalidate()
   }
 
-  private fun sectorAt(dx: Float, dy: Float): Int {
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (expanded) {
+      animateValue(0f, 1f, 180L, { reveal = it })
+      postDelayed(expire, 15000L)
+    }
+  }
+
+  override fun onDetachedFromWindow() {
+    animator?.cancel()
+    removeCallbacks(expire)
+    super.onDetachedFromWindow()
+  }
+
+  private fun nodeLayout(): List<Node> {
     val count = config.sectors.size
-    if (count <= 0) return -1
-    val radius = config.radiusDp * density
-    val ringWidth = config.ringWidthDp * density
-    val distance = hypot(dx, dy)
-    if (distance > radius + ringWidth * 2) return -1
-    if (distance < radius * 0.35f) return -1
-    var angle = atan2(dy, dx) + (Math.PI / 2).toFloat()
-    if (angle < 0f) angle += (Math.PI * 2).toFloat()
-    val step = (Math.PI * 2).toFloat() / count
-    return floor(angle / step).toInt() % count
-  }
-
-  override fun onTouchEvent(event: MotionEvent): Boolean {
-    when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN -> {
-        downX = event.x
-        downY = event.y
-        // 环已经浮出时不重新计时：第二根手指只是继续选方向。
-        if (!ringVisible) {
-          removeCallbacks(showRing)
-          removeCallbacks(expireRing)
-          postDelayed(showRing, longPressDelay)
-        }
-        return true
-      }
-
-      MotionEvent.ACTION_MOVE -> {
-        if (ringVisible) {
-          val index = sectorAt(event.x - centerX, event.y - centerY)
-          if (index != highlighted) {
-            highlighted = index
-            invalidate()
-          }
-        } else if (hypot(event.x - downX, event.y - downY) > moveSlop) {
-          // 划动而不是长按：这一次不算开环。
-          removeCallbacks(showRing)
-        }
-        return true
-      }
-
-      MotionEvent.ACTION_UP -> {
-        removeCallbacks(showRing)
-        if (ringVisible) {
-          val index = sectorAt(event.x - centerX, event.y - centerY)
-          removeCallbacks(expireRing)
-          ringVisible = false
-          highlighted = -1
-          invalidate()
-          if (index >= 0) onSector(config.sectors[index]) else onDismiss()
-        } else {
-          // 操作态里轻点一下就是取消。
-          onTapOutside()
-        }
-        return true
-      }
-
-      MotionEvent.ACTION_CANCEL -> {
-        cancel("cancelled")
-        return true
+    if (count == 0) return emptyList()
+    val scale = resources.displayMetrics.scaledDensity
+    if (labelScale != scale) {
+      labelScale = scale
+      text.textSize = 12f*scale
+      val textPaint = android.text.TextPaint(text)
+      labelMetrics = config.sectors.map { sector ->
+        val label = android.text.TextUtils.ellipsize(sector.label, textPaint, 57f*density, android.text.TextUtils.TruncateAt.END).toString()
+        LabelMetrics(label, text.measureText(label))
       }
     }
-    return true
+    val direction = if (rightEdge) 1f else -1f
+    return config.sectors.mapIndexedNotNull { index, _ ->
+      // Shortest signed angular offset supports arbitrary custom sector counts.
+      val d = ((index - turn + count/2f) % count + count) % count - count/2f
+      val distance = kotlin.math.abs(d)
+      val focus = 1f-smooth(distance/.72f)
+      if (!expanded && index != focusedIndex()) return@mapIndexedNotNull null
+      val amount = if (expanded) reveal else 0f
+      val edgeVisibility = 1f-smooth((distance-1.10f)/1.22f)
+      val alphaBase = (focus + (1f-focus)*amount*edgeVisibility*.62f).coerceIn(0f,1f)
+      if (alphaBase < .025f) return@mapIndexedNotNull null
+      val angle = d*step*amount
+      val orbitX = focusX + direction*radius*(1f-cos(angle))
+      val y = focusY + radius*sin(angle)
+      val miniScale = .63f + .37f*edgeVisibility
+      val miniW = 30f*density*miniScale
+      val miniH = 22f*density*miniScale
+      val metrics = labelMetrics[index]
+      val label = metrics.label
+      val fullW = (metrics.width + 39f*density).coerceIn(66f*density,96f*density)
+      val w = miniW + (fullW-miniW)*focus
+      val h = miniH + (34f*density-miniH)*focus
+      val x = if (focus>.001f) {
+        val minX=w*.5f+2f*density
+        orbitX.coerceIn(minX,(width-minX).coerceAtLeast(minX))
+      } else orbitX
+      val clearance = if (rightEdge) width-x-w*.5f else x-w*.5f
+      val alpha = alphaBase*(focus+(1f-focus)*smooth((clearance+3f*density)/(11f*density)))
+      if (alpha < .025f) return@mapIndexedNotNull null
+      Node(index,x,y,w,h,alpha,focus,label)
+    }.sortedBy { it.focus }
+  }
+
+  // Smooth superellipse ends: curvature approaches zero at their straight joins.
+  private fun capsule(cx: Float, cy: Float, w: Float, h: Float) {
+    val r = h*.5f
+    val straight = (w*.5f-r).coerceAtLeast(0f)
+    shape.reset()
+    for (half in 0..1) {
+      val sign = if (half == 0) 1f else -1f
+      for (i in 0..32) {
+        val x = cx + sign*straight + sign*r*unitEnds[i*2]
+        val y = cy + sign*r*unitEnds[i*2+1]
+        if (half == 0 && i == 0) shape.moveTo(x,y) else shape.lineTo(x,y)
+      }
+    }
+    shape.close()
+  }
+
+  private fun faded(color: Int, alpha: Float): Int {
+    val a = ((color ushr 24)*alpha).toInt().coerceIn(0,255)
+    return color and 0x00ffffff or (a shl 24)
   }
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
-    if (!ringVisible) return
+    for (node in nodeLayout()) {
+      if (node.alpha < .016f) continue
+      val sector = config.sectors[node.index]
+      capsule(node.x,node.y,node.w,node.h)
+      val background = colors.evaluate(node.focus,baseSurface,activeSurface) as Int
+      val foreground = colors.evaluate(node.focus,baseForeground,activeForeground) as Int
+      paint.style = Paint.Style.FILL
+      paint.color = faded(0x0A0A1220,node.alpha)
+      paint.setShadowLayer(5f*density,0f,2.5f*density,faded(0x36091220,node.alpha))
+      canvas.drawPath(shape,paint)
+      paint.color = faded(background,node.alpha)
+      paint.setShadowLayer(1.5f*density,0f,.7f*density,faded(0x30091220,node.alpha))
+      canvas.drawPath(shape,paint)
+      paint.clearShadowLayer()
+      paint.style = Paint.Style.STROKE
+      paint.strokeWidth = .7f*density
+      paint.color = faded(hairline,node.alpha)
+      canvas.drawPath(shape,paint)
+      val textReveal = smooth((node.focus-.55f)/.45f)
+      val iconSize = (15f+3f*node.focus)*density
+      val iconX = node.x - (node.w*.5f-17f*density).coerceAtLeast(0f)*textReveal
+      drawSectorIcon(canvas,sector.kind,sector.icon,iconX,node.y,iconSize,faded(foreground,node.alpha))
+      if (textReveal > .001f) {
+        text.color = faded(foreground,node.alpha*textReveal)
+        text.textSize = 12f*resources.displayMetrics.scaledDensity
+        val x = node.x - node.w*.5f + 35f*density + text.measureText(node.label)*.5f
+        canvas.drawText(node.label,x,node.y-(text.ascent()+text.descent())*.5f,text)
+      }
+    }
+  }
+
+  private fun nodeAt(x: Float, y: Float): Int? {
+    val nodes = nodeLayout().filter { it.alpha >= .25f }
+    return nodes.filter {
+      kotlin.math.abs(x-it.x) <= maxOf(it.w/2,22f*density) &&
+      kotlin.math.abs(y-it.y) <= maxOf(it.h/2,22f*density)
+    }.minByOrNull { hypot(x-it.x,y-it.y) }?.index
+  }
+
+  private fun choose(index: Int) {
+    if (completing || index !in config.sectors.indices) return
+    completing = true
+    removeCallbacks(expire)
     val count = config.sectors.size
-    if (count <= 0) return
+    val delta = ((index-turn+count/2f)%count+count)%count-count/2f
+    animateValue(turn,turn+delta,110L,{turn=it}, {
+      updateDescription()
+      onSector(config.sectors[index])
+    })
+  }
 
-    val radius = config.radiusDp * density
-    val ringWidth = config.ringWidthDp * density
-    val band = radius + ringWidth / 2f
-    val step = 360f / count
-
-    for (index in 0 until count) {
-      val start = index * step - 90f
-      val color = parseColor(config.sectors[index].color)
-      ringPaint.style = Paint.Style.STROKE
-      ringPaint.strokeWidth = if (index == highlighted) ringWidth * 1.6f else ringWidth
-      ringPaint.color = if (index == highlighted) brighten(color) else dim(color)
-      canvas.drawArc(
-        centerX - band,
-        centerY - band,
-        centerX + band,
-        centerY + band,
-        start,
-        step - 1.5f,
-        false,
-        ringPaint,
-      )
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (!expanded) return super.onTouchEvent(event)
+    if (completing) return true
+    when(event.actionMasked) {
+      MotionEvent.ACTION_OUTSIDE -> { onTapOutside(); return true }
+      MotionEvent.ACTION_DOWN -> {
+        removeCallbacks(expire); pressed=true; drag=false
+        // Finish unfolding before taking over the dial so its geometry stays stable.
+        animator?.cancel(); reveal=1f; startTurn=turn
+        downX=event.rawX; downY=event.rawY; invalidate(); return true
+      }
+      MotionEvent.ACTION_MOVE -> {
+        if (!pressed) return true
+        val dx=event.rawX-downX
+        val dy=event.rawY-downY
+        if (!drag && hypot(dx,dy)>6f*density) drag=true
+        if (drag) {
+          turn=startTurn-dy/(radius*step)
+          updateDescription()
+          postInvalidateOnAnimation()
+        }
+        return true
+      }
+      MotionEvent.ACTION_UP -> {
+        if (!pressed) return true
+        pressed=false
+        performClick()
+        val index=if (drag) focusedIndex() else nodeAt(event.x,event.y)
+        if (index == null) onDismiss() else choose(index)
+        return true
+      }
+      MotionEvent.ACTION_CANCEL -> { pressed=false; onDismiss(); return true }
     }
+    return true
+  }
 
-    // 中心盘：死区那里不选任何扇区，所以直接拿它当「松开执行」的提示位。
-    val hub = radius * 0.35f
-    hubPaint.style = Paint.Style.FILL
-    hubPaint.color = 0xE610151C.toInt()
-    canvas.drawCircle(centerX, centerY, hub, hubPaint)
-    hubPaint.style = Paint.Style.STROKE
-    hubPaint.strokeWidth = 1.5f * density
-    hubPaint.color = 0x66FFFFFF
-    canvas.drawCircle(centerX, centerY, hub, hubPaint)
-
-    textPaint.color = 0xE6FFFFFF.toInt()
-    textPaint.textSize = 12f * resources.displayMetrics.scaledDensity
-    drawCentered(canvas, "松开执行", centerX, centerY)
-
-    for (index in 0 until count) {
-      val sector = config.sectors[index]
-      val angle = Math.toRadians((index * step + step / 2f - 90f).toDouble())
-      val x = centerX + cos(angle).toFloat() * band
-      val y = centerY + sin(angle).toFloat() * band
-      val highlightedNow = index == highlighted
-      textPaint.textSize = (if (highlightedNow) 19f else 15f) * resources.displayMetrics.scaledDensity
-      textPaint.color = if (highlightedNow) Color.WHITE else 0xD9FFFFFF.toInt()
-      val mark = sector.icon.ifEmpty { sector.label.take(1) }
-      drawCentered(canvas, mark, x, y)
+  override fun performClick(): Boolean { super.performClick(); return true }
+  override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+    super.onInitializeAccessibilityNodeInfo(info)
+    config.sectors.forEachIndexed { index, sector ->
+      info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(0x100000 + index,sector.label))
     }
+    if (expanded) info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(0x110000,"关闭"))
+  }
+  override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+    if (action==0x110000 && expanded) { onDismiss(); return true }
+    val index=action-0x100000
+    if (index in config.sectors.indices) {
+      if (expanded) choose(index) else onSector(config.sectors[index])
+      return true
+    }
+    return super.performAccessibilityAction(action,arguments)
   }
 
-  private fun drawCentered(canvas: Canvas, text: String, x: Float, y: Float) {
-    if (text.isEmpty()) return
-    val baseline = y - (textPaint.ascent() + textPaint.descent()) / 2f
-    canvas.drawText(text, x, baseline, textPaint)
+  // Consistent 24-unit line geometry; never use oversized CJK characters as icons.
+  private fun drawSectorIcon(canvas: Canvas, kind: String, icon: String, x: Float, y: Float, size: Float, color: Int) {
+    canvas.save()
+    canvas.translate(x-size/2,y-size/2)
+    canvas.scale(size/24f,size/24f)
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = 1.85f
+    paint.strokeCap = Paint.Cap.ROUND
+    paint.strokeJoin = Paint.Join.ROUND
+    paint.color = color
+    iconPath.reset()
+    fun line(vararg coords: Float) {
+      iconPath.moveTo(coords[0],coords[1])
+      for (i in 2 until coords.size step 2) iconPath.lineTo(coords[i],coords[i+1])
+    }
+    val resolved = when(kind) {
+      "question","exclamation","note","select","chat","switch" -> kind
+      else -> when(icon) {
+        "?", "question", "message-circle-question-mark" -> "question"
+        "!", "alert", "triangle-alert" -> "exclamation"
+        "记", "note", "notebook-pen" -> "note"
+        "聊", "chat", "messages-square" -> "chat"
+        "⇄", "switch", "arrow-left-right" -> "switch"
+        else -> "custom"
+      }
+    }
+    when(resolved) {
+      "question" -> {
+        iconPath.moveTo(8.5f,9f)
+        iconPath.cubicTo(8.8f,5.2f,15.5f,5.2f,15.5f,9f)
+        iconPath.cubicTo(15.5f,12f,12f,12.1f,12f,14.4f)
+        canvas.drawCircle(12f,17.3f,.5f,paint)
+        iconPath.moveTo(21f,11.5f); iconPath.cubicTo(21f,17f,16.9f,21f,11.5f,21f)
+        iconPath.cubicTo(10f,21f,8.5f,20.6f,7.3f,20f)
+        iconPath.lineTo(3f,21f); iconPath.lineTo(4.1f,16.7f)
+        iconPath.cubicTo(3.4f,15.3f,3f,13.8f,3f,11.5f)
+        iconPath.cubicTo(3f,6.5f,7f,2.5f,12f,2.5f)
+        iconPath.cubicTo(17f,2.5f,21f,6.5f,21f,11.5f)
+      }
+      "exclamation" -> {
+        line(10.5f,3.7f,3f,17.8f,4.6f,20.3f,19.4f,20.3f,21f,17.8f,13.5f,3.7f,10.5f,3.7f)
+        line(12f,8.3f,12f,13.1f); canvas.drawCircle(12f,16.6f,.45f,paint)
+      }
+      "note" -> {
+        canvas.drawRoundRect(4f,3f,17.4f,21f,2f,2f,paint)
+        line(2.4f,7f,5.2f,7f); line(2.4f,12f,5.2f,12f); line(2.4f,17f,5.2f,17f)
+        line(8.5f,8f,13f,8f)
+        line(11.2f,16.4f,12f,13.3f,19.5f,5.8f,22.1f,8.4f,14.6f,15.9f,11.2f,16.4f)
+      }
+      "chat" -> {
+        iconPath.moveTo(7f,17f); iconPath.lineTo(3f,20f); iconPath.lineTo(3f,5.8f)
+        iconPath.quadTo(3f,4f,4.8f,4f); iconPath.lineTo(15.2f,4f)
+        iconPath.quadTo(17f,4f,17f,5.8f); iconPath.lineTo(17f,14.2f)
+        iconPath.quadTo(17f,16f,15.2f,16f); iconPath.lineTo(7f,16f); iconPath.close()
+        iconPath.moveTo(20f,8f); iconPath.quadTo(22f,8f,22f,10f)
+        iconPath.lineTo(22f,20.7f); iconPath.lineTo(18.5f,18f); iconPath.lineTo(11f,18f)
+        line(7f,9f,13f,9f); line(7f,12f,10.5f,12f)
+      }
+      "switch" -> {
+        line(3f,8f,20.5f,8f,16f,3.5f); line(20.5f,8f,16f,12.5f)
+        line(21f,16f,3.5f,16f,8f,11.5f); line(3.5f,16f,8f,20.5f)
+      }
+      "select" -> {
+        line(3f,8f,3f,3f,8f,3f); line(16f,3f,21f,3f,21f,8f)
+        line(21f,16f,21f,21f,16f,21f); line(8f,21f,3f,21f,3f,16f)
+      }
+      else -> {
+        line(12f,2.5f,14.4f,9.5f,21.5f,12f,14.4f,14.5f,12f,21.5f,9.6f,14.5f,2.5f,12f,9.6f,9.5f,12f,2.5f)
+      }
+    }
+    canvas.drawPath(iconPath, paint)
+    canvas.restore()
   }
 
-  private fun parseColor(value: String): Int = try {
-    Color.parseColor(value)
-  } catch (error: Throwable) {
-    0xFF6AA8FF.toInt()
-  }
-
-  private fun dim(color: Int): Int = Color.argb(150, Color.red(color), Color.green(color), Color.blue(color))
-
-  private fun brighten(color: Int): Int = Color.rgb(
-    (Color.red(color) + (255 - Color.red(color)) * 0.35f).toInt(),
-    (Color.green(color) + (255 - Color.green(color)) * 0.35f).toInt(),
-    (Color.blue(color) + (255 - Color.blue(color)) * 0.35f).toInt(),
-  )
 }

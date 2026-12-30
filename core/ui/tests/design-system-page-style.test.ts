@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 
-// 说明：(验证的是生产页面渲染出的通用布局与操作)。
+// user:“我不是说展厅要重做，而是这个组内的 UI 设计与风格”+(验证的是生产页面渲染出的通用布局与操作)。
 it('uses the same page styles across the real call console, settings and connection views', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })
   await server.listen()

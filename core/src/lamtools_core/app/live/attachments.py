@@ -1,7 +1,7 @@
 """Attachment operations using the live session context."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 from typing import Any
 from lamtools_core.attachment import AttachmentService
@@ -37,7 +37,7 @@ async def handle_attachment_operation(
                 result = {"preview": await service.preview(attachment_id)}
             else:
                 result = await service.open(attachment_id)
-    except (FileNotFoundError, LookupError, RuntimeError, ValueError) as exc:
+    except (OSError, LookupError, RuntimeError, ValueError) as exc:
         return CoreLiveOperationOutcome(
             response=rpc_error(request_id, code=INVALID_REQUEST, message=str(exc))
         )

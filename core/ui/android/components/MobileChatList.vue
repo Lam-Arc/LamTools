@@ -1,12 +1,12 @@
 <template>
   <section class="mobile-chat-list" data-mobile-chat-list aria-label="聊天">
-    <!-- 说明：(从运行环境、主操作到项目列表依次展开)。 -->
+    <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(从运行环境、主操作到项目列表依次展开)。 -->
     <header class="mobile-chat-list__head">
       <h1 class="mobile-chat-list__title">{{ t('聊天') }}</h1>
       <slot name="tools" />
     </header>
 
-    <!-- 说明：(这一行只说运行在哪台设备上，点它只换环境；
+    <!-- user:“项目不应该和环境放在一个选项内”+(这一行只说运行在哪台设备上，点它只换环境；
          项目是下面可折叠的分组标题，不再和环境挤进同一个入口)。 -->
     <button
       type="button"
@@ -18,6 +18,10 @@
       <span class="mobile-chat-list__env">{{ props.environmentName || t('本机 Android') }}</span>
       <ChevronDown :size="13" :stroke-width="2" aria-hidden="true" />
     </button>
+
+    <div v-if="protagonist" class="mobile-chat-list__home">
+      <SundayProtagonistEntry v-if="protagonist" :session="protagonist" :active="props.activeSessionId === protagonist.id" @open="emit('open', protagonist.id)" />
+    </div>
 
     <div v-if="props.groups.length" class="mobile-chat-list__actions">
       <div class="mobile-chat-list__search">
@@ -51,7 +55,15 @@
     </div>
 
     <div class="mobile-chat-list__scroll" :class="{ 'is-empty': !props.groups.length }">
-      <div v-if="!props.groups.length" class="mobile-chat-list__welcome">
+      <div v-if="!props.groups.length && props.startupPending" class="mobile-chat-list__welcome" data-mobile-chat-startup :role="props.startupError ? 'alert' : 'status'">
+        <span class="mobile-chat-list__welcome-icon"><SundayStatusMark :kind="props.startupError ? 'error' : 'loading'" :size="27" /></span>
+        <h2>{{ props.startupError ? t('会话加载失败') : t('正在加载会话') }}</h2>
+        <p v-if="props.startupError" class="mobile-chat-list__startup-error">{{ props.startupError }}</p>
+        <p v-else>{{ t('正在等待当前设备的 Sunday 核心就绪。') }}</p>
+        <button v-if="props.startupError" type="button" class="mobile-chat-list__new-project" data-mobile-chat-retry @click="emit('retry-startup')">{{ t('重试') }}</button>
+        <ErrorFeedback v-if="props.startupError" area="Android Core startup" :error="props.startupError" />
+      </div>
+      <div v-else-if="!props.groups.length" class="mobile-chat-list__welcome">
         <span class="mobile-chat-list__welcome-icon"><FolderPlus :size="27" :stroke-width="1.55" aria-hidden="true" /></span>
         <h2>{{ t('还没有项目') }}</h2>
         <p>{{ t('项目保存工作目录、会话和运行配置。') }}</p>
@@ -75,7 +87,14 @@
             <span class="mobile-chat-card__avatar" aria-hidden="true">{{ entry.initial }}</span>
             <span class="mobile-chat-card__body">
               <span class="mobile-chat-card__title">{{ entry.title }}</span>
-              <span class="mobile-chat-card__sub">{{ entry.projectName }} · {{ entry.subtitle }}</span>
+              <template v-if="entry.running">
+                <span class="mobile-chat-card__sub mobile-chat-card__sub--status" :data-status="entry.status || undefined">
+                  <SundayStatusMark :kind="taskStatusKind(entry.status || '')" :size="15" />
+                  <span class="mobile-chat-card__status-text">{{ entry.subtitle }}</span>
+                </span>
+                <span class="mobile-chat-card__sub">{{ entry.projectName }}</span>
+              </template>
+              <span v-else class="mobile-chat-card__sub">{{ entry.projectName }} · {{ entry.subtitle }}</span>
             </span>
             <span class="mobile-chat-card__time">{{ entry.time }}</span>
           </button>
@@ -92,9 +111,9 @@
         </div>
       </template>
 
-      <!-- 说明：(每个项目一条可折叠标题：
+      <!-- user:“可以折叠掉会话的父级标签…这个抽屉就是项目”+(每个项目一条可折叠标题：
            轻点收起/展开；右侧 ⋯ 是项目菜单（项目设置/重命名/删除），＋ 是在这一组里新建会话)。
-           说明：(不再藏在长按里，⋯ 常显)。 -->
+           user:“项目设置和‘更多’在哪里去进入？”+(不再藏在长按里，⋯ 常显)。 -->
       <section
         v-for="group in visibleGroups"
         :key="group.id"
@@ -166,10 +185,10 @@
               <span class="mobile-chat-card__avatar" aria-hidden="true">{{ entry.initial }}</span>
               <span class="mobile-chat-card__body">
                 <span class="mobile-chat-card__title">{{ entry.title }}</span>
-                <span class="mobile-chat-card__sub" :data-status="entry.status || undefined">
-                  <SundayStatusMark v-if="entry.hasStatus" :kind="taskStatusKind(entry.status?.toLowerCase() || '')" :size="15" />
-                  <span>{{ entry.subtitle }}</span>
-                </span>
+                <span class="mobile-chat-card__sub mobile-chat-card__sub--status" :data-status="entry.status || undefined">
+                    <SundayStatusMark v-if="entry.running" :kind="taskStatusKind(entry.status || '')" :size="15" />
+                    <span :class="{ 'mobile-chat-card__status-text': entry.running }">{{ entry.subtitle }}</span>
+                  </span>
               </span>
               <span class="mobile-chat-card__time">{{ entry.time }}</span>
             </button>
@@ -193,7 +212,7 @@
       </p>
 
       <button
-        v-if="!query"
+        v-if="!query && !props.startupPending"
         type="button"
         class="mobile-chat-list__new-project"
         data-mobile-chat-create-project
@@ -207,14 +226,16 @@
 </template>
 
 <script setup lang="ts">
+import SundayProtagonistEntry from '@/components/SundayProtagonistEntry.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import ErrorFeedback from '@/components/ErrorFeedback.vue'
+import { watch, computed, onBeforeUnmount, ref } from 'vue'
 import { ChevronDown, ChevronRight, FolderPlus, MonitorSmartphone, MoreHorizontal, Plus, Search } from 'lucide-vue-next'
 import { t } from '@/i18n/index.ts'
 import ProjectVisualIcon from '@/components/ProjectVisualIcon.vue'
 
 /**
- * 说明：“首页从上到下：标题、搜索、新建、置顶、普通会话”+
+ * user:“聊天优先：用户首先看到会话”+“首页从上到下：标题、搜索、新建、置顶、普通会话”+
  * (L1 会话列表：WeChat 式单列卡片，头像 + 名称 + 状态/时间；置顶与全部两段；
  *  只消费现有会话数据，最后一条消息摘要与未读数是后端缺口，先用状态文案占位)。
  */
@@ -234,6 +255,9 @@ interface GroupLike {
 
 const props = defineProps<{
   groups: GroupLike[]
+  startupPending?: boolean
+  startupError?: string
+    protagonist?: { id: string; title?: string; status?: string }
   activeSessionId?: string
   /** 当前项目：只在它的分组标题上标「当前」，切换项目靠打开该项目的会话。 */
   activeProjectId?: string
@@ -248,13 +272,14 @@ const emit = defineEmits<{
   create: []
   'pick-environment': []
   'create-project': []
+  'retry-startup': []
   /** 用户在某条项目标题上点「+」：在那一组里新建会话。 */
   'create-session': [projectId: string]
   'session-menu': [sessionId: string, event: Event]
   'project-menu': [projectId: string, event: Event]
 }>()
 
-// 说明：(长按菜单保留为快捷手势，但长按抬手之后浏览器还会补发
+// user:“项目设置和‘更多’在哪里去进入？”+(长按菜单保留为快捷手势，但长按抬手之后浏览器还会补发
 // 一次 click；那一下必须丢掉，否则菜单刚弹出就把会话打开了、或把项目折叠了。)
 const suppressClickUntil = ref(0)
 function longPressFired(): void {
@@ -264,7 +289,7 @@ function clickSuppressed(): boolean {
   return Date.now() < suppressClickUntil.value
 }
 
-// 说明：
+// user:“长按置顶、重命名、归档、删除等操作”+
 // (卡片长按 450ms 弹会话菜单；指针一移动/抬起就取消，不影响轻点打开)。
 let pressTimer: ReturnType<typeof setTimeout> | null = null
 function cancelPress(): void {
@@ -307,7 +332,7 @@ interface Entry {
   initial: string
   time: string
   status?: string
-  hasStatus: boolean
+  running: boolean
 }
 
 function relativeTime(value?: string): string {
@@ -329,7 +354,6 @@ function statusText(status?: string): string {
   if (value === 'waiting' || value === 'pending') return t('等待你确认')
   if (value === 'sub_agents') return t('子代理执行中')
   if (value === 'paused') return t('已暂停')
-  if (value === 'completed' || value === 'done') return t('已完成')
   if (value === 'failed' || value === 'error') return t('执行失败')
   return ''
 }
@@ -345,12 +369,12 @@ const allEntries = computed<Entry[]>(() => {
         projectId: group.id,
         projectName: group.name || t('未命名项目'),
         subtitle: statusText(session.status) || (relativeTime(session.updatedAt) ? t('最近活动') : t('暂无消息')),
-        // 说明：(没有 Agent 数据时用会话名首字，
+        // user:“左：头像，区分 Agent、用户和系统会话”+(没有 Agent 数据时用会话名首字，
         // 全用项目名首字会让每个头像都长得一样，反而分不清会话)。
         initial: (title || group.name || '?').slice(0, 1).toUpperCase(),
         time: relativeTime(session.updatedAt),
-        status: session.status,
-        hasStatus: statusText(session.status) !== '',
+        status: session.status?.toLowerCase(),
+        running: statusText(session.status) !== '',
       })
     }
   }
@@ -365,9 +389,10 @@ function matches(entry: Entry): boolean {
 
 const pinnedEntries = computed(() => allEntries.value.filter(entry => pinnedIds.value.has(entry.id) && matches(entry)))
 
-// 说明：(折叠状态按项目记在本地：收起哪个项目就一直是收起的，
+// user:“可以折叠掉会话的父级标签”+(折叠状态按项目记在本地：收起哪个项目就一直是收起的，
 // 直到用户自己再展开；搜索时强制展开，否则搜到了却看不见)。
 const collapsedIds = ref<string[]>(loadCollapsedIds())
+watch(() => props.pinKey, () => { collapsedIds.value = loadCollapsedIds() })
 function loadCollapsedIds(): string[] {
   if (typeof localStorage === 'undefined' || !props.pinKey) return []
   try {
@@ -394,7 +419,7 @@ function openEntry(sessionId: string): void {
   emit('open', sessionId)
 }
 function toggleGroup(projectId: string): void {
-  if (clickSuppressed()) return
+  if (clickSuppressed() || query.value.trim()) return
   collapsedIds.value = collapsedIds.value.includes(projectId)
     ? collapsedIds.value.filter(id => id !== projectId)
     : [...collapsedIds.value, projectId]
@@ -429,14 +454,10 @@ onBeforeUnmount(cancelGroupPress)
 <style scoped>
 .mobile-chat-list {
   --mobile-ink: var(--theme-main-text);
-  /* 说明：(标题、搜索、项目沿同一阅读栏排列；手机保持满幅)。 */
+  /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(标题、搜索、项目沿同一阅读栏排列；手机保持满幅)。 */
   --mobile-gutter: max(clamp(16px, 5%, 32px), calc((100% - 880px) / 2));
   position: fixed;
-  /* The page paints behind the system status bar; only content starts below it.
-     Insetting the surface itself would expose the still-mounted conversation. */
-  inset: 0 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px) 0;
-  box-sizing: border-box;
-  padding-top: var(--mobile-header-offset, max(var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px)));
+  inset: var(--mobile-header-offset, var(--native-safe-area-top, 0px)) 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px) 0;
   z-index: var(--z-main-surface);
   display: flex;
   flex-direction: column;
@@ -552,6 +573,9 @@ onBeforeUnmount(cancelGroupPress)
   font-size: 14px;
 }
 
+.mobile-chat-list__home { flex: none; padding: 0 var(--mobile-gutter); }
+.mobile-chat-list__home :deep(.sunday-home-entry) { width: 100%; margin: 10px 0 12px; min-height: 62px; }
+
 .mobile-chat-list__scroll {
   flex: 1;
   min-height: 0;
@@ -575,6 +599,8 @@ onBeforeUnmount(cancelGroupPress)
   max-width: 26ch;
   text-align: center;
 }
+
+.mobile-chat-list__startup-error { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 9em; overflow-y: auto; }
 
 .mobile-chat-list__welcome-icon {
   display: grid;
@@ -680,24 +706,27 @@ onBeforeUnmount(cancelGroupPress)
   font-weight: 600;
 }
 
-/* 说明：(标记与状态共用基线；不在时间和更多按钮旁再浮一颗状态点)。 */
 .mobile-chat-card__sub {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: color-mix(in srgb, var(--theme-main-text) 76%, transparent);
-}
-.mobile-chat-card__sub > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--theme-main-text) 75%, transparent);
 }
+
+.mobile-chat-card__sub[data-status='running'],
+.mobile-chat-card__sub[data-status='sub_agents'] {
+  color: color-mix(in srgb, var(--green) 30%, var(--theme-main-text));
+}
+
+.mobile-chat-card__sub[data-status='waiting'],
+.mobile-chat-card__sub[data-status='pending'] {
+  color: color-mix(in srgb, var(--orange) 30%, var(--theme-main-text));
+}
+
 .mobile-chat-card__sub[data-status='failed'],
 .mobile-chat-card__sub[data-status='error'] {
-  color: color-mix(in srgb, var(--red) 54%, var(--theme-main-text));
+  color: color-mix(in srgb, var(--red) 35%, var(--theme-main-text));
 }
 
 .mobile-chat-card__time {
@@ -708,6 +737,17 @@ onBeforeUnmount(cancelGroupPress)
   font-variant-numeric: tabular-nums;
 }
 
+.mobile-chat-card__sub--status { display: flex; align-items: center; gap: 5px; }
+.mobile-chat-card__sub--status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An active task's state must survive long names and translated text. */
+.mobile-chat-card__sub--status:has(.mobile-chat-card__status-text) { align-items: flex-start; line-height: 1.5; }
+.mobile-chat-card__sub--status > .mobile-chat-card__status-text {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.mobile-chat-card__sub--status :deep(.sunday-status-mark) { margin-top: 1px; }
 
 /* 每行 = 会话卡片 + 右侧 ⋯；⋯ 常显，长按只是快捷方式。 */
 .mobile-chat-row {
@@ -849,4 +889,9 @@ onBeforeUnmount(cancelGroupPress)
   color: color-mix(in srgb, var(--theme-main-text) 50%, transparent);
   font-size: 13px;
 }
+
+/* One hierarchy rather than a stack of outlined boxes. */
+.mobile-chat-group { border-color: transparent; padding: 4px; border-radius: 20px; corner-shape: superellipse(2); }
+.mobile-chat-group__head { font-size: 14px; font-weight: 650; }
+.mobile-chat-group__count { color: color-mix(in srgb, var(--theme-main-text) 58%, transparent); }
 </style>

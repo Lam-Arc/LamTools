@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import RemoteConnectionPanel from '../src/components/RemoteConnectionPanel.vue'
 
-// 说明：
+// user:“只有业务真正可用才显示「已连接电脑」；Core 无响应时必须降级显示”+
 // (设备页以前只看 connected 布尔：隧道还在、电脑上的 Core 已经死了，界面照样说
 //  「手机已连上这台电脑」。这几条测试锁住新的显示规则)。
 function mountPanel(status: Record<string, unknown>) {
@@ -70,7 +70,7 @@ it('does not show a false "connected" while the session is still resuming', asyn
   delete (window as any).__TAURI_INTERNALS__
 })
 
-// 说明：
+// user:“记住用户是否开启远程访问（持久化，不依赖临时状态）”+
 // (桌面开关必须真的写进宿主，而不是只改本地 ref)。
 it('persists the auto-connect switch through the host', async () => {
   const { wrapper, invoke } = mountPanel({

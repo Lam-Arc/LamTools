@@ -54,7 +54,7 @@ export function writeComposerDraft(
   threadId: string | null | undefined,
   text: string,
 ): boolean {
-  // 说明：(存储不可用时由会话草稿的内存备份接住引导)。
+  // user:“全做”+(存储不可用时由会话草稿的内存备份接住引导)。
   if (!storage || !threadId) return false
   try {
     const key = composerDraftStorageKey(threadId)

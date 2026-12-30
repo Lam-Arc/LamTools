@@ -7,7 +7,7 @@ import {
   WORKSPACE_STORAGE_KEY,
 } from '../src/workspace/persist'
 
-// 说明：(持久化层只认结构，不猜内容)。
+// user:“v1–v3 迁移；坏档回 fallback；单个坏 surface/浮层只丢自己”+(持久化层只认结构，不猜内容)。
 
 const refs: SurfaceRef[] = [
   { id: 'agent', kind: 'agent', title: 'Agent' },

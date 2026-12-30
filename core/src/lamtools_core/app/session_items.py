@@ -1,18 +1,20 @@
 """Assistant display items written straight into a thread.
 
-说明：(界面气泡
+user:“让「写进会话」真的能看见：补 item 写入端点（或投影兼容层）”+(界面气泡
 只从 ``core.items`` 组装，``POST /sessions/{id}/messages`` 只写 messages 表，
 于是出现「写得进、看不见」。这个模块提供真正的写入侧：把一条助手展示内容变成
 真实 turn 用的同一套 RunItemEvent，交给 AppPersistenceHost 做快照投影
 （core.items + item_order），再用 live hub 广播，界面立即出现气泡。)
 
-说明：(所以这里不碰
+user:“行为：写 core.items + item_order，并通过现有 live 通道广播 item 事件
+（复用真实 turn 用的同一套投影与广播路径，别另造一套）”+(所以这里不碰
 messages 表、不建 user turn、不触发模型运行：只追加 runItem 事件。)
 
-说明：(校验和 id 生成都在本模块内，路由
+user:“严格校验：只允许 role='assistant' 的展示类 kind，拒绝工具调用与执行类；
+单项与总量大小上限；id 由服务端生成并稳定”+(校验和 id 生成都在本模块内，路由
 只负责搬运。)
 
-说明：(client_item_id
+user:“幂等：支持 client_item_id，重复提交同 id 不重复插入”+(client_item_id
 决定 turn_id / item_id，重复提交先查库，命中就原样回执不重复插入。)
 """
 
@@ -439,7 +441,7 @@ async def write_session_items(
 
     existing = await _existing_item_ids(session_factory, snapshot_store, thread_id, planned_ids)
     if existing and existing >= set(planned_ids):
-        # 说明：(命中就回执，
+        # user:“幂等：支持 client_item_id，重复提交同 id 不重复插入”+(命中就回执，
         # 不再追加事件；调用方据此知道这次是重试。)
         return {
             "thread_id": thread_id,

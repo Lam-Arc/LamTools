@@ -10,7 +10,8 @@ import {
 } from '../src/pet/translate/request.ts'
 import { TranslateFailure, createTranslator } from '../src/pet/translate/client.ts'
 
-// 说明：
+// user:“在 OCR 结果面板加「翻译」…语言对默认「自动 → 简体中文」，至少支持中/英切换；
+// 失败给可读原因（无可用模型、语言不支持、无文字）”+
 // (先证明「请求怎么拼、语言对怎么映射、失败怎么说人话」，再接到界面上。)
 const textModel: CatalogModel = {
   model_record_id: 'm-text',

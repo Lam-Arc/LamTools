@@ -35,7 +35,7 @@ export type CoreUiDensity = 'compact' | 'standard' | 'loose'
 export interface CoreUiPreferencesValue {
   density: CoreUiDensity
   contentWidth: number
-  // 说明：(消息流样式与其它界面偏好一起持久化)。
+  // user:“在「设置 → 界面」新增「消息流（Message Stream）」配置模块”+(消息流样式与其它界面偏好一起持久化)。
   messageStream: MessageStreamSettings
   theme: ThemeData
   themeMode: ThemeMode
@@ -71,7 +71,7 @@ function runThemeTransition(update: () => void) {
 export function useCoreUiPreferences(storageKey: string, adapter: CoreUiPreferencesAdapter = {}) {
   const density = ref<CoreUiDensity>('standard')
   const contentWidth = ref(780)
-  // 说明：(normalize 对 undefined 直接给默认配置)。
+  // user:“老数据缺字段回落默认值，不能报错”+(normalize 对 undefined 直接给默认配置)。
   const messageStream = ref<MessageStreamSettings>(normalizeMessageStream(DEFAULT_MESSAGE_STREAM))
   const themeMode = ref<ThemeMode>('system')
   const themeSchedule = ref<ThemeSchedule>({ ...DEFAULT_THEME_SCHEDULE })
@@ -164,7 +164,7 @@ export function useCoreUiPreferences(storageKey: string, adapter: CoreUiPreferen
   }
   function setDensity(value: CoreUiDensity) { density.value = value; void save() }
   function setContentWidth(value: number) { contentWidth.value = clampWidth(value); void save() }
-  // 说明：(设置页只改这一份配置，写库后由下面的 watchEffect 落到根元素)。
+  // user:“把配置落成全局 CSS 变量 + 根元素 data 属性”+(设置页只改这一份配置，写库后由下面的 watchEffect 落到根元素)。
   function setMessageStream(value: MessageStreamSettings) { messageStream.value = normalizeMessageStream(value); void save() }
   function resetMessageStream() { messageStream.value = normalizeMessageStream(DEFAULT_MESSAGE_STREAM); void save() }
   function setThemeMode(value: ThemeMode) {
@@ -200,7 +200,7 @@ export function useCoreUiPreferences(storageKey: string, adapter: CoreUiPreferen
   function updateThemeAngle(area: ThemeArea, value: number) { setThemeField(`${area}Angle`, value) }
   function updateThemeOpacity(area: ThemeArea, value: number) { setThemeField(`${area}Opacity`, value) }
   function updateThemeText(area: ThemeArea, value: string) { setThemeField(`${area}Text`, value) }
-  // 说明：
+  // user:“将主题的色彩设置改成 纯色/渐变/玻璃……再加一项/图片”+
   // (每个区域独立选样式；玻璃只有现成的高透/低透两档，图片保留 original data URL。)
   function updateThemeFill(area: ThemeArea, value: ThemeFillMode) { setThemeField(`${area}Fill`, value) }
   function updateThemeGlass(area: ThemeArea, value: ThemeGlassPreference) { setThemeField(`${area}Glass`, value) }
@@ -226,7 +226,8 @@ export function useCoreUiPreferences(storageKey: string, adapter: CoreUiPreferen
     void save()
   }
 
-  // 说明：(属性写在根元素上，所以样式表里的选择器
+  // user:“变量应用时机：在 useCoreUiPreferences 里 watchEffect 写到 document.documentElement，
+  // 随 effectiveThemeMode 同步 data-ms-theme-mode”+(属性写在根元素上，所以样式表里的选择器
   // 一律用 :root[data-ms-*]，不要写成 .thread[...])。
   watchEffect(() => {
     if (typeof document === 'undefined') return

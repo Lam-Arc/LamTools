@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
-// 说明：(共享控件接入真实组件后，仍能选语言、翻译和操作传输)。
+// user:“确保视觉、功能和交互不退化”+(共享控件接入真实组件后，仍能选语言、翻译和操作传输)。
 it('exercises shared controls in the capture and device transfer previews', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })
   await server.listen()

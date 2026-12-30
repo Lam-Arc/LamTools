@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes as C
 from dataclasses import replace
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,12 +25,28 @@ _MAX_PIXELS = 3840 * 2160
 _MAX_TRUST_BYTES = 1024 * 1024
 
 
-def _capability_reader(trust_file: Path, *, clipboard: bool = False):
+def _dev_pair_stamp() -> str:
+    # user:“先通了再说”+(开发启动器可为这次联调明确指定一个配对；打包版、其他后端和普通启动不适用)。
+    stamp = os.environ.pop("SUNDAY_DEV_REMOTE_PAIR_STAMP", "")
+    if (getattr(sys, "frozen", False) or not os.environ.get("LAMTOOLS_DEV_BACKEND_PORT")
+            or os.environ.get("SUNDAY_REMOTE_BACKEND") != "crossdesk-original"):
+        return ""
+    return stamp
+
+
+def _capability_reader(trust_file: Path, *, clipboard: bool = False, dev_pair_stamp: str = ""):
     """Read the existing Rust trust record; never emit/log/save its contents."""
+    try:
+        # A revoke followed by restoring the original bytes must not restore a DEV grant.
+        generation = trust_file.stat().st_mtime_ns if dev_pair_stamp and not clipboard else None
+    except OSError:
+        generation = None
+
     def allowed(peer: str) -> bool:
         try:
             with trust_file.open("rb") as stream:
                 raw = stream.read(_MAX_TRUST_BYTES + 1)
+                same_launch = generation is not None and os.fstat(stream.fileno()).st_mtime_ns == generation
             if len(raw) > _MAX_TRUST_BYTES:
                 return False
             state = json.loads(raw)
@@ -40,10 +57,14 @@ def _capability_reader(trust_file: Path, *, clipboard: bool = False):
                    for row in (*devices, *revoked)):
                 return False
             matches = [row for row in devices if row["id"] == peer]
-            return (len(matches) == 1
-                    and matches[0].get("remote_control") is True
-                    and (not clipboard or matches[0].get("remote_clipboard") is True)
-                    and not any(row["id"] == peer for row in revoked))
+            if len(matches) != 1 or any(row["id"] == peer for row in revoked):
+                return False
+            if matches[0].get("remote_control") is True:
+                return not clipboard or matches[0].get("remote_clipboard") is True
+            # Local DEV consent binds the authenticated peer to this exact pairing file.
+            # Never extend it to clipboard, other peers, a re-pair, or another launch.
+            return (same_launch and matches[0].get("remote_control") is False
+                    and hashlib.sha256(peer.encode("ascii") + b"\0" + raw).hexdigest() == dev_pair_stamp)
         except (OSError, ValueError, UnicodeError, KeyError, TypeError, RecursionError):
             return False
     return allowed
@@ -76,7 +97,7 @@ def _prepare_nv12(image, width, height):
 
     if image.size != (width, height):
         image = image.resize((width, height), Image.Resampling.BILINEAR)
-    # 说明：(尺寸已匹配，跳过整帧裁剪复制，保留 NV12 转换)。
+    # user:“如果不需要，省去以优化性能”+(尺寸已匹配，跳过整帧裁剪复制，保留 NV12 转换)。
     y, u, v = image.convert("YCbCr").split()
     u = u.resize((width // 2, height // 2), Image.Resampling.BOX).tobytes()
     v = v.resize((width // 2, height // 2), Image.Resampling.BOX).tobytes()
@@ -453,14 +474,14 @@ def _producer(factory, capture, ensure_desktop, accelerator=None, *, qa_observe=
     return frames
 
 
-def _configured_host_capabilities(location: str):
+def _configured_host_capabilities(location: str, *, dev_pair_stamp: str = ""):
     from .native_media_clipboard import read_windows_text, write_windows_text
     from .native_remote_desktop import _interactive_desktop
 
     trust_file = Path(location) / "p2p-trust.json"
     clipboard = NativeClipboard(_capability_reader(trust_file, clipboard=True), _interactive_desktop,
                                 read_windows_text, write_windows_text)
-    return _capability_reader(trust_file), clipboard, _interactive_desktop
+    return _capability_reader(trust_file, dev_pair_stamp=dev_pair_stamp), clipboard, _interactive_desktop
 
 
 def _unavailable_legacy_frames(*_args):
@@ -474,7 +495,7 @@ def configured_host(*, minirtc: bool = False) -> NativeMediaHost | None:
     if not location or sys.platform != "win32" or not Path(location).is_absolute():
         return None
     if minirtc:
-        allowed, clipboard, ensure_desktop = _configured_host_capabilities(location)
+        allowed, clipboard, ensure_desktop = _configured_host_capabilities(location, dev_pair_stamp=_dev_pair_stamp())
         # These are allowed requests, not a measured encoder or network claim.
         # The Rust/MiniRTC host is the sole producer for this profile.
         return NativeMediaHost(allowed, _unavailable_legacy_frames, VIDEO_FPS_OPTIONS, _plan, clipboard,
@@ -493,7 +514,7 @@ def configured_host(*, minirtc: bool = False) -> NativeMediaHost | None:
     if not fps_options:
         return None
     from .native_remote_desktop import _interactive_desktop, _open_bgra_capture
-    # 说明：(原生远控入口使用 D3D11 加载器的默认策略，失败时沿用 CPU)。
+    # user:“默认改为GPU”+(原生远控入口使用 D3D11 加载器的默认策略，失败时沿用 CPU)。
     try:
         from .native_media_d3d11 import GPU_PREPROCESS_ENGINE, RawBgra, candidate
         accelerator = candidate(codec.with_name(GPU_PREPROCESS_ENGINE))
@@ -510,7 +531,7 @@ def configured_host(*, minirtc: bool = False) -> NativeMediaHost | None:
                            and getattr(factory, "surface_encoder", None))
     surface_retired_monitors = set()
 
-    # 说明：(原生视频生成器持有自己的抓屏缓冲，关闭流即回收)。
+    # user:“想办法优化，可以参考crossdesk的设计方式”+(原生视频生成器持有自己的抓屏缓冲，关闭流即回收)。
     def captured_frames(selection, stop, live, stage, try_surface):
         with _open_bgra_capture(reuse=reuse_bitmap, dxgi=dxgi, prefer_surface=try_surface,
                                 trace_path=stage.capture_path if stage is not None else None) as grab:

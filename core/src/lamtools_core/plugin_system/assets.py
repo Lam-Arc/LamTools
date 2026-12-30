@@ -1,6 +1,6 @@
 """Resolve a plugin asset path for the same-origin asset route.
 
-说明：插件目录里的 CSS 和图片要能以 URL 加载，但不能越出
+user:“样式注入主界面”+插件目录里的 CSS 和图片要能以 URL 加载，但不能越出
 插件根，也不能从一个已禁用的插件里取文件。
 """
 
@@ -52,7 +52,7 @@ def media_type_for(path: Path) -> str:
     return MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
 
 
-# 说明：(HTML 可以加载同插件的资源，系统操作经宿主转发)。
+# user:“插件页面的自由开发和使用（浏览器直接渲染）”+(HTML 可以加载同插件的资源，系统操作经宿主转发)。
 def plugin_document_security_headers(origin: str, plugin_name: str) -> dict[str, str]:
     assets = f"{origin}/api/core/plugin-system/{quote(plugin_name, safe='')}/assets/"
     policy = (

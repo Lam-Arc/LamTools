@@ -1,6 +1,6 @@
 import type { CoreProjectClient } from '@/projects/client'
 
-// 说明：(展厅文件和目录仅存于独立内存，所有操作均不触及真实项目)。
+// user:“交互测试”+(展厅文件和目录仅存于独立内存，所有操作均不触及真实项目)。
 export function createLibraryPreviewData({ bundledSearch = false, officeSample, nativeIconSample = false }: {
   bundledSearch?: boolean
   officeSample?: { id: string; size: number }
@@ -19,12 +19,12 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
   contents.set('方案/实施联调.md', '# 实施联调\n\n## 验证\n\n- [x] 验证读取\n- [ ] 验证保存\n\n```md\n- [x] 示例语法\n```')
   let memoryCore = '优先保存可反复使用的偏好和决定。当前项目的实现细节保存在项目记忆中。'
   const clone = <T>(value: T): T => structuredClone(value)
-  // 说明：(展厅可复现离线资产，文件操作只作用于模拟数据)。
+  // user:“检查一遍是否均实现到位，并找出最大的问题修复”+(展厅可复现离线资产，文件操作只作用于模拟数据)。
   let localAssets = [{
     asset_id: 'gallery-offline', path: 'C:/示例/海报.png', name: '海报.png',
     rating: 5, favorite: true, tags: ['海报'], missing: true, identity_kind: 'fileid',
   }]
-  // 说明：(展厅用两篇内存笔记验证阅读、编辑、链接和反链，不写磁盘)。
+  // user:“包括 UI 什么的，你想改就改”+(展厅用两篇内存笔记验证阅读、编辑、链接和反链，不写磁盘)。
   const sampleNotes = new Map([
     ['索引.md', '# 索引\n\n这里链接到 [[项目记录|项目记录]]。'],
     ['项目记录.md', '# 项目记录\n\n支持编辑并保存这一份示例。'],
@@ -62,18 +62,18 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
       },
     }
   }
-  // 说明：(展厅以示例展示表格和压缩包，不读取真实文件)。
+  // user:“各类文件均能易用且美观的预览或编辑了吗”+(展厅以示例展示表格和压缩包，不读取真实文件)。
   const exampleFiles = [
     { path: 'C:/示例/预算.csv', name: '预算.csv', extension: 'csv', size: 42, kind: 'document' },
     { path: 'C:/示例/文档.zip', name: '文档.zip', extension: 'zip', size: 512, kind: 'archive' },
-    // 说明：(可在展厅验证原图和缩略图均不可读时的提示)。
+    // user:“有些无法正常预览”+(可在展厅验证原图和缩略图均不可读时的提示)。
     { path: 'C:/示例/无法读取的图片.png', name: '无法读取的图片.png', extension: 'png', size: 2048, kind: 'image' },
   ]
   const officeFile = { path: 'C:/示例/预算表.xls', name: '预算表.xls', extension: 'xls', size: 20480, kind: 'document' }
   if (officeSample) exampleFiles.push(officeFile)
   const nativeIconFile = { path: 'C:/示例/Sunday.exe', name: 'Sunday.exe', extension: 'exe', size: 32768, kind: 'other' }
   if (nativeIconSample) exampleFiles.push(nativeIconFile)
-  // 说明：(展厅能从示例磁盘返回本机，并沿面包屑查看共享目录)。
+  // user:“修，如有类似问题都修”+(展厅能从示例磁盘返回本机，并沿面包屑查看共享目录)。
   const exampleRoots = [
     { path: 'C:\\', name: 'C:', kind: 'drive' },
     { path: 'E:\\', name: 'E:', kind: 'drive' },
@@ -82,7 +82,7 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
   const exampleFolder = (path: string, name: string, directory: string) => ({
     path, name, directory, kind: 'folder', is_dir: true, size: 0, extension: '', modified_at: '',
   })
-  // 说明：(展厅覆盖程序、动态库和常见文档的 Fluent 实心图标)。
+  // user:“就用这个吧”+(展厅覆盖程序、动态库和常见文档的 Fluent 实心图标)。
   const iconFolder = 'E:\\图标示例'
   const iconFiles = [
     ['应用程序.EXE', 'other'], ['动态库.dll', 'other'], ['扩展模块.pyd', 'other'],
@@ -94,7 +94,7 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
   }))
   async function localFilesRpc(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     switch (method) {
-      // 说明：(展厅模拟首次启用与就绪，不执行本机安装)。
+      // user:“随包分发”+(展厅模拟首次启用与就绪，不执行本机安装)。
       case 'libraryfs.status':
         return searchReady ? { state: 'ready', available: true } : {
           state: 'not_running', available: false, can_start: true, bundled_setup: true,
@@ -106,7 +106,7 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
       case 'libraryfs.office.preview':
         return officeSample && params.path === officeFile.path ? { id: officeSample.id, size: officeSample.size } : { code: 'unavailable' }
       case 'libraryfs.thumbs': {
-        // 说明：(展厅用 Sunday 自己的图标演示，不读取本机文件)。
+        // user:“如果那个文件有自己的图标，就直接用它自己的图标”+(展厅用 Sunday 自己的图标演示，不读取本机文件)。
         if (!nativeIconSample || !Array.isArray(params.paths) || !params.paths.includes(nativeIconFile.path)) return { items: [] }
         const { default: dataUrl } = await import('@/assets/sunday-app-icon-dark.png?inline')
         return { items: [{ path: nativeIconFile.path, mime: 'image/png', data: dataUrl.split(',')[1] }] }
@@ -130,7 +130,7 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
       case 'libraryfs.search': {
         const query = String(params.query || '').toLowerCase()
         const items = exampleFiles.filter(file => file.name.toLowerCase().includes(query))
-        // 说明：(展厅未启用索引时仍能搜，明确显示范围。)
+        // user:“避免让用户觉得不稳定”+(展厅未启用索引时仍能搜，明确显示范围。)
         if (!searchReady) return {
           items, source: 'local', total: null, total_exact: false, has_more: false,
           search_notice: '内置搜索 · 仅搜索了部分本机位置，可在筛选中指定目录', index_error: 'not_running',

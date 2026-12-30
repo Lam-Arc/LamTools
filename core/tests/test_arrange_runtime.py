@@ -19,6 +19,7 @@ async def _wait_idle(runner: ArrangeRunner, timeout: float = 5.0) -> None:
     deadline = loop.time() + timeout
     while runner._active_tasks and loop.time() < deadline:
         await asyncio.sleep(0.01)
+    assert not runner._active_tasks, 'Arrange execution did not settle'
 
 
 @pytest.mark.asyncio
@@ -35,7 +36,7 @@ async def test_once_job_runs_and_completes() -> None:
         trigger={"type": "once", "run_at": NOW.isoformat()},
         now=NOW,
     )
-    runner = ArrangeRunner(store, lambda claimed: seen.append(claimed.to_dict()), clock=lambda: NOW)
+    runner = ArrangeRunner(store, lambda claimed: seen.append(claimed.to_dict()), clock=lambda: NOW, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
 
     assert await runner.run_due_once() == 1
     await _wait_idle(runner)
@@ -61,7 +62,7 @@ async def test_interval_job_reschedules_until_max_runs() -> None:
         trigger={"type": "interval", "every_seconds": 60, "start_at": NOW.isoformat()},
         max_runs=2,
     )
-    runner = ArrangeRunner(store, lambda _job: None, clock=lambda: current)
+    runner = ArrangeRunner(store, lambda _job: None, clock=lambda: current, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
 
     assert await runner.run_due_once() == 1
     await _wait_idle(runner)
@@ -91,7 +92,7 @@ async def test_event_job_waits_until_signalled() -> None:
         payload={"message": "inspect release"},
         trigger={"type": "event", "key": "project.released"},
     )
-    runner = ArrangeRunner(store, lambda _job: None, clock=lambda: NOW)
+    runner = ArrangeRunner(store, lambda _job: None, clock=lambda: NOW, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
 
     assert await runner.run_due_once() == 0
     assert await manager.signal("project.released", now=NOW) == 1
@@ -138,9 +139,9 @@ async def test_event_signal_keeps_payload_and_queues_while_job_is_busy() -> None
         },
         now=NOW,
     )
-    runner = ArrangeRunner(store, execute, clock=lambda: NOW)
+    runner = ArrangeRunner(store, execute, clock=lambda: NOW, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     running = asyncio.create_task(runner.run_due_once())
-    await started.wait()
+    await asyncio.wait_for(started.wait(), timeout=5)
 
     second = await manager.emit_signal(
         {
@@ -232,7 +233,7 @@ async def test_runner_recovers_abandoned_job_from_same_occurrence() -> None:
     runner = ArrangeRunner(
         store,
         lambda item: seen_occurrences.append(item.occurrence_id),
-        clock=lambda: NOW + timedelta(seconds=31),
+        clock=lambda: NOW + timedelta(seconds=31), new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}",
     )
 
     assert await store.recover_running(now=NOW + timedelta(seconds=31)) == 1
@@ -344,7 +345,7 @@ async def test_runner_records_operation_result_on_occurrence() -> None:
     runner = ArrangeRunner(
         store,
         lambda _job: {"status": "ok", "payload": {"turn_id": "turn-1"}},
-        clock=lambda: NOW,
+        clock=lambda: NOW, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}",
     )
 
     assert await runner.run_due_once() == 1
@@ -375,9 +376,9 @@ async def test_runner_can_cancel_an_active_execution_without_marking_it_failed()
         trigger={"type": "once", "run_at": NOW.isoformat()},
         now=NOW,
     )
-    runner = ArrangeRunner(store, execute, clock=lambda: NOW)
+    runner = ArrangeRunner(store, execute, clock=lambda: NOW, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     run = asyncio.create_task(runner.run_due_once())
-    await started.wait()
+    await asyncio.wait_for(started.wait(), timeout=5)
 
     assert await runner.cancel(job.id) is True
     await run
@@ -467,7 +468,7 @@ async def test_daily_calendar_job_keeps_local_wall_clock_time() -> None:
 
     assert job.next_run_at == datetime(2026, 7, 16, 1, 0, tzinfo=timezone.utc)
 
-    runner = ArrangeRunner(store, lambda _job: None, clock=lambda: job.next_run_at)  # type: ignore[arg-type]
+    runner = ArrangeRunner(store, lambda _job: None, clock=lambda: job.next_run_at, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")  # type: ignore[arg-type]
     assert await runner.run_due_once() == 1
     await _wait_idle(runner)
     repeated = await manager.get(job.id)
@@ -555,9 +556,8 @@ async def test_runner_cancel_persists_cancelled_status() -> None:
         started.set()
         await asyncio.sleep(10)
 
-    runner = ArrangeRunner(store, blocking_executor, clock=lambda: NOW)
+    runner = ArrangeRunner(store, blocking_executor, clock=lambda: NOW, new_thread_factory=lambda job: f"test-arrange-{job.occurrence_id}")
     assert await runner.run_due_once() == 1
-    await _wait_idle(runner)
     await asyncio.wait_for(started.wait(), timeout=1)
 
     assert await runner.cancel(job.id) is True

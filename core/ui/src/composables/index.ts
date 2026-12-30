@@ -156,6 +156,7 @@ export {
 export {
   readUpdateAutoCheck,
   setUpdateAutoCheck,
+  coreUpdateStateKey,
   useCoreUpdateState,
   type CoreUpdateCheckPayload,
   type CoreUpdateRequestRpc,

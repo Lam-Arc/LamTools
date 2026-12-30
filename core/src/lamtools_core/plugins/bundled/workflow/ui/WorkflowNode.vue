@@ -316,6 +316,7 @@ function onSchemaPorts(value: WorkflowPort[]): void {
   display: flex;
   align-items: stretch;
   border-radius: var(--radius, 12px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   border: 1px solid var(--theme-main-border);
   background: var(--theme-main-background);
   color: var(--theme-main-text);
@@ -334,6 +335,7 @@ function onSchemaPorts(value: WorkflowPort[]): void {
   inset: -3px;
   z-index: -1;
   border-radius: calc(var(--radius, 12px) + 3px);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   opacity: 0;
   background: conic-gradient(from var(--wf-run-angle, 0deg), var(--purple), var(--blue), var(--green), var(--orange), var(--purple));
   filter: blur(3px);
@@ -342,6 +344,7 @@ function onSchemaPorts(value: WorkflowPort[]): void {
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--theme-main-background);
 }
 .wf-node.kind-ai { border-color: color-mix(in srgb, var(--purple) 30%, var(--theme-main-border)); }
@@ -398,12 +401,12 @@ function onSchemaPorts(value: WorkflowPort[]): void {
 
 /* Inline fields */
 .wf-field {
-  width: 100%; box-sizing: border-box; border: 1px solid var(--theme-main-border); border-radius: 4px;
+  width: 100%; box-sizing: border-box; border: 1px solid var(--theme-main-border); border-radius: 4px; corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background, transparent); color: inherit;
   padding: 3px 6px; font-size: 11px;
 }
 .wf-field-text {
-  width: 100%; box-sizing: border-box; border: 1px solid var(--theme-main-border); border-radius: 4px;
+  width: 100%; box-sizing: border-box; border: 1px solid var(--theme-main-border); border-radius: 4px; corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background, transparent); color: inherit;
   padding: 4px 6px; font-size: 11px; font-family: var(--font-mono, monospace); resize: vertical;
 }
@@ -413,7 +416,7 @@ function onSchemaPorts(value: WorkflowPort[]): void {
 
 /* Handles */
 .wf-handle {
-  width: 8px; height: 8px; border-radius: 50%;
+  width: 8px; height: 8px; border-radius: 50%; corner-shape: round;
   background: color-mix(in srgb, var(--theme-main-text) 45%, transparent);
   border: 2px solid var(--theme-main-background);
   position: absolute; top: 50%; transform: translateY(-50%);

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const source = (name: string) => readFileSync(resolve(import.meta.dirname, '../src', name), 'utf8')
 
-// 说明：(保护逐页审查修正的入口和操作层级)。
+// user:“桌面端的通用 UI 也公式化过一遍，粒度细到每个页面都要看，并处理可能存在的 UI 问题”+(保护逐页审查修正的入口和操作层级)。
 describe('desktop page audit', () => {
   it('gives the empty start page a single available action and omits empty sidebar decoration', () => {
     const page = source('components/CoreStartPage.vue')

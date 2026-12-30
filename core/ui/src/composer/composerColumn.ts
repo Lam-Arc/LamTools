@@ -1,7 +1,7 @@
 /**
  * 输入栏所在的「主内容列」几何。
  *
- * 说明：
+ * user:“输入栏跨出了主区——那条输入栏从聊天区一直横跨到右侧分屏上方，压住了打开内容/辅助对话按钮”+
  * (输入栏是 position:fixed、靠 --composer-anchor-left / --composer-full-width 定位的；
  *  分屏时这两个变量由 --split-primary-x/-width 拼出来，一旦那些变量缺失，
  *  calc() 整条失效 → width/left 退化成 auto，就会横跨到分屏上方。
@@ -32,7 +32,7 @@ export interface ComposerBoxOptions {
 }
 
 /**
- * 说明：
+ * user:“允许的最多是把「主区宽度 - 安全边距」；窗口很窄 / 分屏很宽时输入栏仍然可用（保持最小宽度、不被裁切）”+
  * (宽度 = 列宽 − 两侧内边距，再与内容栏上限取小；但永远不小于 minWidth —— 列真的比 minWidth 还窄时，
  *  宁可贴着列居中溢出一点，也不要把输入栏压成一条缝。)
  */
@@ -53,7 +53,8 @@ export function composerInsideColumn(column: Box, composer: Box, epsilon = 0.5):
 }
 
 /**
- * 说明：
+ * user:“若某些形态下主列几何变量缺失，就回退到「主区容器 getBoundingClientRect()」而不是 100vw——
+ * 宽度绝不允许多于主列”+
  * (上一轮只把实测值写成 CSS 变量，还要跨两跳才生效：`.workspace-shell--split` 类命中 + 变量继承。
  *  任何一跳失配，`var()` 找不到就整条回退到 100vw，于是输入栏又横跨到分屏上。
  *  这里直接把结论算成**内联样式**：内联优先级最高，不需要选择器命中，也不可能被别的规则顶掉。

@@ -1,7 +1,7 @@
 """Local task execution, task commands and live event watching."""
 from __future__ import annotations
 
-# 说明：(按业务职责分组，保留兼容入口，避免大文件再次集中。)
+# user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
 import argparse
 import asyncio
@@ -117,7 +117,7 @@ async def run_core_cli_task(
     thread_id = _resolve_thread_id(options.thread_id)
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    # 说明：(先保留显式模型，缺省才解析运行档场景；同一结果用于后续配置加载与运行)。
+    # user:“复用现有宿主权威”+(先保留显式模型，缺省才解析运行档场景；同一结果用于后续配置加载与运行)。
     resolved_model_id = options.model_id
     profile_spec = None
     if getattr(options, "profile", ""):
@@ -125,17 +125,17 @@ async def run_core_cli_task(
         from lamtools_core.plugin_system.paths import default_plugin_roots
 
         host = PluginHost(
-            # 说明：(运行档发现沿用实际装配的显式插件根，缺省才取原默认目录)。
+            # user:“复用现有宿主权威”+(运行档发现沿用实际装配的显式插件根，缺省才取原默认目录)。
             roots=list(options.plugin_roots) if options.plugin_roots else default_plugin_roots(work_root),
             state_path=run_dir / "plugin-system.jsonc",
         )
         profile_spec = resolve_profile(host.discover(), options.profile)
-        # 说明：场景解析提前到模型配置装载之前。
+        # user:“运行档声明模型场景”+场景解析提前到模型配置装载之前。
         if profile_spec.model_scene and not resolved_model_id:
             from lamtools_core.config.model_selection import resolve_scene_model
 
             resolved_model_id = resolve_scene_model(profile_spec.model_scene).model_id
-    # 说明：声明档为基础，CLI 参数覆盖；
+    # user:"profile 支持后续参数与 CLI 即席定义"+声明档为基础，CLI 参数覆盖；
     # --tools 即席构造（无需声明档）；--mode 走既有 active_mode 机制收窄（两者相交）。
     has_cli_override = bool(
         options.profile_tools
@@ -166,7 +166,7 @@ async def run_core_cli_task(
                     else (base.budget.max_tokens if base is not None else None)
                 ),
             )
-            # 说明：(覆盖指定CLI参数时保留原运行档的MCP限制等完整声明，避免手工重建遗漏字段)。
+            # user:“复用现有宿主权威”+(覆盖指定CLI参数时保留原运行档的MCP限制等完整声明，避免手工重建遗漏字段)。
             profile_spec = replace(
                 base if base is not None else ProfileSpec(
                     full_name="cli:adhoc", plugin="cli", profile="adhoc", title="CLI ad-hoc run profile",
@@ -232,7 +232,7 @@ async def run_core_cli_task(
     plugin_assembly = {}
     runtime_task_registry = None
     mcp_registry = None
-    # 说明：(数据库取得后整个原CLI初始化进入同一清理范围，不能只保护kernel运行阶段)。
+    # user:“完成真实接口、参数/错误、作用域、取消/清理”+(数据库取得后整个原CLI初始化进入同一清理范围，不能只保护kernel运行阶段)。
     try:
 
         # Resolve the stored workspace in the same write transaction that
@@ -291,7 +291,7 @@ async def run_core_cli_task(
             runtime_task_registry=runtime_task_registry,
             services=dict(options.plugin_services),
         )
-        # 说明：(原无界面入口在插件启动前公开实际任务/身份/已解析权限；快照不授予额外目录)。
+        # user:“每一个地方 sunday 都有等价或者近似接口”+(原无界面入口在插件启动前公开实际任务/身份/已解析权限；快照不授予额外目录)。
         from lamtools_core.plugin_system.startup_access import HeadlessStartupValues
         plugin_context.set_service("headless_startup", HeadlessStartupValues(
             task=options.message, thread_id=thread_id, requested_session_id=options.thread_id or None,
@@ -307,7 +307,7 @@ async def run_core_cli_task(
         from lamtools_core.mcp import MCPToolRegistry
 
         mcp_registry = MCPToolRegistry(work_root, config_files=plugin_assembly.get("mcp_files") or [])
-        # 说明：(本地 CLI 代理也不预加载和注入 MCP 协议工具)。
+        # user:“通过 command 运行”+(本地 CLI 代理也不预加载和注入 MCP 协议工具)。
         from lamtools_core.mcp.command_service import MCPCommandService
         mcp_service = MCPCommandService(mcp_registry)
         if plugin_assembly["hook_engine"] is not None:
@@ -427,7 +427,7 @@ async def run_core_cli_task(
                 raise RuntimeError("operation catalog is not configured")
             return await operation_catalog.execute(name, payload, metadata=metadata)
 
-        # 说明：声明工具在装配期已补全，这里直接归并。
+        # user:“换芯声明”+声明工具在装配期已补全，这里直接归并。
         plugin_tool_specs: list[Any] = list(plugin_assembly.get("plugin_runtime_specs") or [])
 
         toolbox = build_core_toolbox(
@@ -450,7 +450,7 @@ async def run_core_cli_task(
             artifact_store=getattr(core_db, "artifact_store", None),
             plugin_mode_exclusive_tools=plugin_assembly.get("plugin_mode_exclusive_tools") or {},
         )
-        # 说明：白名单可见面、execute 拒绝、审批覆盖、预算计数。
+        # user:“运行档由宿主强制”+白名单可见面、execute 拒绝、审批覆盖、预算计数。
         if profile_spec is not None:
             from lamtools_core.plugin_system.profiles import apply_profile
 
@@ -526,10 +526,10 @@ async def run_core_cli_task(
     finally:
         from lamtools_core.plugin_system import shutdown_plugin_backends
 
-        # 说明：(先撤回启动事实，再按原顺序清理插件/任务/MCP/数据库；一项失败也要执行其余已取得资源的清理)。
+        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(先撤回启动事实，再按原顺序清理插件/任务/MCP/数据库；一项失败也要执行其余已取得资源的清理)。
         if plugin_context is not None:
             plugin_context.services.pop("headless_startup", None)
-        # 说明：(复用原取消收尾权威，重复取消调用者也不能截断已取得资源的整组清理)。
+        # user:“完成真实接口、参数/错误、作用域、取消/清理”+(复用原取消收尾权威，重复取消调用者也不能截断已取得资源的整组清理)。
         from lamtools_core.async_tasks import finish_on_cancel
         async def cleanup_owned_resources():
             async with AsyncExitStack() as cleanup:

@@ -3,7 +3,7 @@
 模型的坐标按“截图像素”给，程序按 scale 换算回物理屏幕坐标。这样模型只需要
 看图给数，不用心算缩放比例，少一个出错环节。
 
-说明：(截图既要给模型看，也要落成证据给用户回看)。
+user:“查一下 computer use 功能怎么做”+(截图既要给模型看，也要落成证据给用户回看)。
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Sequence
 
 from PIL import Image, ImageDraw
 
-# 说明：
+# user:“按理说应该是 1440×2560 的 2K 屏，这里是不是设计没设计妥当”+
 # (实测 2560x1440 缩到 2000 宽后 PNG 反而更大，坐标还要多一层换算；
 #  改成只在超宽屏才缩，2K 保持原尺寸，截图坐标就等于物理像素坐标。)
 MAX_MODEL_WIDTH = 2800
@@ -30,6 +30,7 @@ class Frame:
     screen_height: int
     origin_x: int
     origin_y: int
+    window_id: int = 0  # local coordinates stay with this window if it moves
 
     @property
     def scale_x(self) -> float:
@@ -58,7 +59,9 @@ class Frame:
 
 
 def rgba_to_image(width: int, height: int, rgba: bytes) -> Image.Image:
-    return Image.frombytes("RGBA", (width, height), rgba, "raw", "BGRA")
+    # GDI BI_RGB / DXGI desktop capture supply BGRX: X is not a valid alpha channel.
+    # Do not turn colored desktop pixels transparent when emitting the model PNG.
+    return Image.frombytes("RGB", (width, height), rgba, "raw", "BGRX")
 
 
 MAX_MODEL_BYTES = 1_400_000
@@ -96,7 +99,7 @@ MAX_OCR_BYTES = 2_500_000
 def crop_frame(frame: Frame, area: Sequence[float] | None, *, max_bytes: int = MAX_OCR_BYTES) -> Frame:
     """裁出截图里的一块，返回新的 Frame；不传 area 就原样返回。
 
-    说明：
+    user:“区域：支持整图与矩形裁剪（复用现有裁剪）”+
     (整图不裁；给了 area 就按**这张截图自己的像素**裁，自动夹到图内，
      完全落在图外时明确报错而不是给一张空图去识别)。
     """
@@ -114,7 +117,7 @@ def crop_frame(frame: Frame, area: Sequence[float] | None, *, max_bytes: int = M
     if right <= left or bottom <= top:
         raise ValueError(
             f"area {x},{y} {width}x{height} 落在截图 {image.width}x{image.height} 之外，"
-            "没有可识别的像素；area 用最近一次截图里的像素坐标"
+            "没有可识别的像素；area 用本次 OCR 抓取图内的像素坐标"
         )
     cropped = image.crop((left, top, right, bottom))
     png, image_w, image_h = encode_png(cropped, max_width=cropped.width, max_bytes=max_bytes)

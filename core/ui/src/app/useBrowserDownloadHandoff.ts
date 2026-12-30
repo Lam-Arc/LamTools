@@ -1,5 +1,5 @@
-// 说明：
-// 说明：
+// user:“接管时把 Cookie 和 User-Agent 传给 aria2；接管失败要能退回浏览器直接下载”
+// user:“下载进度不镜像本身就是反直觉且不原生，改掉”
 // +(交给 EasyNet 的任务要和浏览器原生下载一样：有进度、有速度、能暂停继续取消、完成能打开)。
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import {
@@ -83,7 +83,7 @@ export function useBrowserDownloadHandoff(options: { requestRpc: RequestRpc; toa
     if (!hasSplitNative()) return false
     let ready = false
     try {
-      // 说明：(下载接管直接检查内置服务，不依赖插件列表)。
+      // user:“同时将easy net从插件变成正式功能”+(下载接管直接检查内置服务，不依赖插件列表)。
       const status = (await options.requestRpc('easynet.status', {})) as { downloads?: unknown } | undefined
       ready = Array.isArray(status?.downloads)
     } catch {

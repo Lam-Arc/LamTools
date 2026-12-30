@@ -703,6 +703,7 @@ onMounted(() => {
   margin-top: 10px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
   caret-color: var(--theme-composer-text);
@@ -722,6 +723,7 @@ onMounted(() => {
   min-height: 34px;
   border: 1px solid color-mix(in srgb, var(--settings-control-text, var(--settings-main-text, #fff)) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--settings-control-solid, #343331) 70%, transparent);
   color: var(--settings-control-text, var(--settings-main-text, #fff));
   font-size: 13px;
@@ -765,6 +767,7 @@ onMounted(() => {
   min-height: 32px;
   margin: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background);
   color: color-mix(in srgb, var(--text) 65%, transparent);
   padding: var(--space-2) var(--space-3);
@@ -817,6 +820,7 @@ onMounted(() => {
   padding: var(--space-2);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--theme-main-subtle-background);
 }
 
@@ -834,6 +838,7 @@ onMounted(() => {
   min-height: 32px;
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   outline: 0;
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
@@ -859,6 +864,7 @@ onMounted(() => {
   margin: 0;
   border: 1px solid color-mix(in srgb, var(--red) 28%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--red) var(--alpha-hover), transparent);
   color: color-mix(in srgb, var(--red) 68%, var(--text));
   padding: var(--space-2) var(--space-3);

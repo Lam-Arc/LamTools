@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(订阅、测速和节点切换只使用本地示例)。
+// user:“直接渲染项目真实组件…交互测试”+(订阅、测速和节点切换只使用本地示例)。
 it('previews subscription and node selection without network access', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()
   const browser = await chromium.launch({ headless: true })

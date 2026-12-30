@@ -1,4 +1,4 @@
-/* 说明：(由 core-settings.css 按区块拆出：设置页统一主表面；
+/* user:“还有大文件拆分，以及你的分类是否覆盖了所有样式”+(由 core-settings.css 按区块拆出：设置页统一主表面；
    各分片按原文件顺序挂到 CoreSettings.vue 的多个 <style scoped src>，层叠顺序与拆分前一致)。 */
 /* ── 设置页统一主表面 ── */
 .models-workspace.settings-surface {
@@ -6,6 +6,7 @@
   flex-direction: column;
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, var(--settings-main-background, var(--theme-main-background, #111111)));
 }
 
@@ -29,6 +30,7 @@
   padding: 0 var(--space-3);
   border: 1px solid color-mix(in srgb, var(--theme-composer-text) 12%, transparent);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   outline: 0;
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: var(--theme-composer-text);
@@ -130,5 +132,6 @@
 .models-empty-state--full.settings-surface {
   border: 1px solid color-mix(in srgb, var(--settings-main-text, var(--theme-main-text, #fff)) 12%, transparent);
   border-radius: var(--radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: var(--settings-card-background, var(--settings-main-background, var(--theme-main-background, #111111)));
 }

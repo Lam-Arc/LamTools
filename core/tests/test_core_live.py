@@ -1163,19 +1163,6 @@ class BlockingCoreLLM:
         yield LLMStreamEvent(kind="done")
 
 
-class GuidedCoreLLM(BlockingCoreLLM):
-    async def stream(self, request: LLMRequest):
-        self.requests.append(request)
-        if len(self.requests) == 1:
-            self.started.set()
-            await self.release.wait()
-            yield LLMStreamEvent(kind="content_delta", content="first final")
-            yield LLMStreamEvent(kind="done")
-            return
-        yield LLMStreamEvent(kind="content_delta", content="guided final")
-        yield LLMStreamEvent(kind="done")
-
-
 @pytest.mark.asyncio
 async def test_live_and_queue_forward_instructions_and_request_local_late_context(tmp_path):
     engine, context = await _context(tmp_path)
@@ -1823,138 +1810,10 @@ async def test_live_turn_reuses_accepted_id_for_core_events_terminal_and_task_re
         await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_live_turn_steer_reaches_the_next_model_call_before_a_no_tool_final(tmp_path):
-    llm = GuidedCoreLLM()
-    engine, context = await _live_core_context(tmp_path, llm)
-    try:
-        started = await handle_turn_start_operation(
-            request_id=1,
-            params={
-                "thread_id": "thread-steer-live",
-                "client_message_id": "client-steer-live",
-                "input": [{"type": "text", "text": "complete this"}],
-            },
-            context=context,
-        )
-        turn_id = started.response["result"]["events"][0]["turn_id"]
-        task = context.runtime_task_registry.task("thread-steer-live", run_id=turn_id)
-        assert task is not None
-        await llm.started.wait()
-
-        steered = await handle_turn_steer_operation(
-            request_id=2,
-            params={
-                "thread_id": "thread-steer-live",
-                "turn_id": turn_id,
-                "client_message_id": "client-steer-now",
-                "input": [{"type": "text", "text": "use the safer path"}],
-            },
-            context=context,
-        )
-        assert steered.response["result"]["applied"] is True
-        assert steered.response["result"]["events"][0]["method"] == "turn/steered"
-
-        llm.release.set()
-        await task
-
-        assert len(llm.requests) == 2
-        assert any(message.content == "use the safer path" for message in llm.requests[1].messages)
-        resumed = await handle_thread_resume_operation(
-            request_id=3,
-            params={"thread_id": "thread-steer-live", "last_seen_seq": 0, "include_snapshot": False},
-            context=context,
-        )
-        assert any(event["method"] == "turn/steered" for event in resumed.response["result"]["events"])
-        assert context.runtime_task_registry.inject_guidance(
-            "thread-steer-live", "late", run_id=turn_id
-        ) is False
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_live_queue_guidance_reaches_the_next_model_call(tmp_path):
-    llm = GuidedCoreLLM()
-    engine, context = await _live_core_context(tmp_path, llm)
-    try:
-        started = await handle_turn_start_operation(
-            request_id=1,
-            params={
-                "thread_id": "thread-queue-guide-live",
-                "client_message_id": "client-queue-guide-live",
-                "input": [{"type": "text", "text": "complete this"}],
-            },
-            context=context,
-        )
-        turn_id = started.response["result"]["events"][0]["turn_id"]
-        task = context.runtime_task_registry.task("thread-queue-guide-live", run_id=turn_id)
-        assert task is not None
-        await llm.started.wait()
-        queued = await handle_queue_create_operation(
-            request_id=2,
-            params={
-                "thread_id": "thread-queue-guide-live",
-                "input": [{"type": "text", "text": "queued guidance"}],
-            },
-            context=context,
-        )
-        queue_item_id = queued.response["result"]["queue_item"]["queue_item_id"]
-        guided = await handle_queue_guidance_operation(
-            request_id=3,
-            params={
-                "thread_id": "thread-queue-guide-live",
-                "turn_id": turn_id,
-                "queue_item_id": queue_item_id,
-            },
-            context=context,
-        )
-        assert guided.response["result"]["applied"] is True
-
-        llm.release.set()
-        await task
-
-        assert len(llm.requests) == 2
-        assert any(message.content == "queued guidance" for message in llm.requests[1].messages)
-
-        # The guided instruction's transcript bubble is projected when the
-        # kernel drains the guidance, so its anchor sits after everything the
-        # in-flight response wrote and before everything written afterwards.
-        # A click-time bubble would sit above the response it interrupted
-        # (2026-09-28).
-        async with context.session_factory() as db:
-            events = await context.persistence.list_thread(
-                db, thread_id="thread-queue-guide-live"
-            )
-        run_items = [event for event in events if event.method == "core/runItem"]
-
-        def _inner(event) -> dict:
-            payload = event.payload if isinstance(event.payload, dict) else {}
-            inner = payload.get("payload")
-            return inner if isinstance(inner, dict) else {}
-
-        guidance_items = [
-            event for event in run_items
-            if str((event.payload or {}).get("kind") or "") == "message"
-            and str(_inner(event).get("type") or "") == "userMessage"
-        ]
-        assert len(guidance_items) == 1
-        assert _inner(guidance_items[0])["content"] == [
-            {"type": "text", "text": "queued guidance"}
-        ]
-        guidance_seq = int(guidance_items[0].seq or 0)
-        first_text_seqs = [
-            int(event.seq or 0) for event in run_items
-            if str(event.item_id or "").endswith("response-0:text")
-        ]
-        second_text_seqs = [
-            int(event.seq or 0) for event in run_items
-            if str(event.item_id or "").endswith("response-1:text")
-        ]
-        assert first_text_seqs and second_text_seqs
-        assert max(first_text_seqs) < guidance_seq < min(second_text_seqs)
-    finally:
-        await engine.dispose()
+# Direct and queued tail-guidance integration is covered by
+# test_guidance_tail_ownership.py using the actual CoreAppEvent schema. The
+# previous local fixture writes to a test-only journal which pending_steering
+# deliberately does not read, and expected the superseded same-turn policy.
 
 
 @pytest.mark.asyncio

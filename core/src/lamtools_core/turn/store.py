@@ -54,7 +54,7 @@ class TurnStore:
         self.write_coordinator = write_coordinator
         self._session = session
 
-    # 说明：(一次控制操作的状态、执行与控制记录共用同一事务，失败全部回滚)。
+    # user:“该修修，相关插件也要修”+(一次控制操作的状态、执行与控制记录共用同一事务，失败全部回滚)。
     async def transaction(self, action: Callable[[TurnStore], Awaitable[T]]) -> T:
         if self._session is not None:
             return await action(self)
@@ -511,7 +511,7 @@ class TurnStore:
             if scope:
                 conditions.append(CoreTurnInteraction.scope == scope)
             if scopes:
-                # 说明：关闭范围必须按卡片作用域收窄，
+                # user:“暂停关闭子问题”+关闭范围必须按卡片作用域收窄，
                 # 否则父回合的暂停会把子代理仍要回答的问题一起关掉。
                 conditions.append(CoreTurnInteraction.scope.in_(tuple(scopes)))
             rows = (
@@ -731,6 +731,16 @@ class TurnStore:
                 )
             ).scalars().first()
             if existing is not None:
+                if existing.status == "preflight_failed":
+                    # Exact resubmission of a decision that never reached the
+                    # operation. Keep the original job identity and attempt
+                    # counter (lease fencing); never reopen ordinary failures.
+                    existing.status = "pending"
+                    existing.available_at_ms = now
+                    existing.last_error = ""
+                    existing.payload_json = dict(payload)
+                    existing.updated_at = _now_datetime()
+                    await db.flush()
                 return _job_dict(existing)
             row = CoreTurnJob(
                 job_id=job_id,
@@ -936,7 +946,7 @@ class TurnStore:
         approval that the control path had already superseded.
         """
         async def write(db: Any) -> int:
-            # 说明：(暂停只结束目标回合的续跑工作，不能关闭新回合的任务)。
+            # user:“修 问题严重的话 就重新设计”+(暂停只结束目标回合的续跑工作，不能关闭新回合的任务)。
             result = await db.execute(
                 update(CoreTurnJob)
                 .where(
@@ -983,7 +993,7 @@ class TurnStore:
 
             rust_db = get_rust_db(self.session_factory)
             if rust_db is not None:
-                # 说明：(多子代理状态写入与轮询列表走 Rust，避免占满 Python 连接池)。
+                # user:“加载/切换/多会话多 agent 同时读写”+(多子代理状态写入与轮询列表走 Rust，避免占满 Python 连接池)。
                 await rust_db.call(
                     "agent_run_upsert",
                     {

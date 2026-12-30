@@ -7,7 +7,7 @@ import { firstRunVisibleAfterStartup, readFirstRunMemory, writeFirstRunMemory } 
 
 afterEach(() => { document.body.replaceChildren() })
 
-// 说明：(自定义服务配置一次就能生成可用于聊天的模型，保存失败可重试。)
+// user:“开局的引导体验极差且有bug”+(自定义服务配置一次就能生成可用于聊天的模型，保存失败可重试。)
 it('opens directly on configuration and retries a failed save without losing the form', async () => {
   const save = vi.fn().mockRejectedValueOnce(new Error('保存失败')).mockResolvedValueOnce(undefined)
   const wrapper = mount(OnboardingWizard, {

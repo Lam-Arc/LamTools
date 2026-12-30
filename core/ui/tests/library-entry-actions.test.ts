@@ -7,7 +7,7 @@ import { closeContextMenu } from '../src/components/context-menu/context-menu.ts
 import { registerPreviewLightboxHost, resetPreviewLightbox, usePreviewLightbox } from '../src/preview/usePreviewLightbox'
 import type { LamToolsTransport, TransportHttpResponse } from '../src/transport'
 
-// 说明：
+// user:“在资料库条目上补：预览（走统一链路）、转换（复用 document_normalize → Markdown）、用默认应用打开”+
 // (三个动作都要真的落到那个文件上：预览进灯箱、转换产出并登记、打开交系统；
 // 失败必须落在就近的错误行上，不允许点了没反应。)
 
@@ -94,7 +94,7 @@ describe('library entry actions', () => {
   })
 
   it('opens the entry in the lightbox — the same unified resolve chain', async () => {
-    // 说明：(不是另开一套查看器：目标交给灯箱，由 resolve 三态决定)。
+    // user:“预览（走统一链路）”+(不是另开一套查看器：目标交给灯箱，由 resolve 三态决定)。
     const transport = { request: vi.fn(async () => ({ status: 200, headers: {}, body: new Uint8Array() })) } as unknown as LamToolsTransport
     // 灯箱宿主必须在场，否则入口会诚实地报「预览器还没就绪」而不是假装打开了。
     const unregister = registerPreviewLightboxHost()
@@ -148,7 +148,7 @@ describe('library entry actions', () => {
   })
 
   it('shows the backend reason when a conversion is refused', async () => {
-    // 说明：。
+    // user:“失败要有明确错误，不允许点了没反应”。
     const request = vi.fn(async (input: { path: string }) => {
       if (input.path === '/files/convert') {
         return {

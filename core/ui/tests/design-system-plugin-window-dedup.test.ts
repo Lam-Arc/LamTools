@@ -5,7 +5,7 @@ import { openPluginWindow } from '../src/helpers/pluginWindow'
 
 vi.mock('../src/helpers/pluginWindow', () => ({ openPluginWindow: vi.fn(async () => true) }))
 
-// 说明：(插件卡片和补充入口共用窗口数据和打开方式，保留没有卡片的窗口)。
+// user:“统一与去重”+(插件卡片和补充入口共用窗口数据和打开方式，保留没有卡片的窗口)。
 it('shows each window once and uses the same desktop opener', async () => {
   const known = { plugin: 'alpha', id: 'main', title: '插件窗口 A', url: '/a', width: 400, height: 300 }
   const orphan = { plugin: 'other', id: 'main', title: '插件窗口 B', url: '/b', width: 500, height: 400 }

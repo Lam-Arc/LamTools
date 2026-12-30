@@ -7,7 +7,8 @@ from .operation_catalog import OperationCatalog, OperationHandler
 
 CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "thread.read",
-    "thread.writeReceipts",  # 说明：(开放断线重连回执核对)。
+    "thread.delegations",
+    "thread.writeReceipts",  # user:“全修”+(开放断线重连回执核对)。
     "thread.resume",
     "thread.history",
     "thread.outline",
@@ -15,7 +16,7 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "sync.start",
     "thread.start",
     "turn.start",
-    "turn.replace",  # 说明：(开放安全的历史消息替换操作)。
+    "turn.replace",  # user:“全做”+(开放安全的历史消息替换操作)。
     "turn.resume",
     "turn.steer",
     "turn.pause",
@@ -45,7 +46,7 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "artifact.use",
     "artifact.stats",
     "artifact.upload",
-    # 说明：(Library 的本机文件、资产与集合也走同一个
+    # user:“先记到方案，再完成这个PRD”+(Library 的本机文件、资产与集合也走同一个
     # live RPC；不登记就会被实时通道当成未知方法)。
     "libraryfs.status",
     "libraryfs.start_engine",
@@ -72,13 +73,14 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "libraryfs.file.operate",
     "libraryfs.open",
     "libraryfs.reveal",
-    # 说明：(原目录笔记通过同一实时入口访问)。
+    # user:“吃掉Obsidian 和 everything 以及文件资源管理器它们的能力”+(原目录笔记通过同一实时入口访问)。
     "libraryfs.notes.list",
     "libraryfs.notes.read",
     "libraryfs.notes.save",
     "libraryfs.asset.link",
     "libraryfs.duplicates",
-    # 说明：(调用台走同一个 live RPC；不登记就会在实时通道里被当成未知方法。)
+    # user:“实现，先读现在的模型配置与管理的代码，尽可能复用，如果代码与需求不匹配，咋考虑新增功能”
+    # +(调用台走同一个 live RPC；不登记就会在实时通道里被当成未知方法。)
     "direct.catalog",
     "direct.run",
     "direct.get",
@@ -103,7 +105,7 @@ CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "config.provider.update",
     "config.provider.delete",
     "config.models.list",
-    # 说明：(设置页可通过桌面实时连接保存后台模型。)
+    # user:“改，然后再搞一套兜底逻辑，兜到当前/最新聊天模型，能做到吗？”+(设置页可通过桌面实时连接保存后台模型。)
     "config.models.background",
     "config.models.usage",
     "config.model.create",

@@ -4,7 +4,7 @@ import { chromium, type Locator, type Page } from 'playwright'
 import { createServer } from 'vite'
 import { expect, it } from 'vitest'
 
-// 说明：“把这整张图模糊之后”+(每个阶段保存三种文字状态和整屏模糊图。)
+// user:“每一页都要按照这种方式处理一下”“把这整张图模糊之后”+(每个阶段保存三种文字状态和整屏模糊图。)
 async function captureVisualStates(page: Page, scope: Locator, stage: string) {
   const destination = process.env.LAMTOOLS_ONBOARDING_VISUAL_DIR
   if (!destination) return
@@ -44,7 +44,7 @@ async function captureVisualStates(page: Page, scope: Locator, stage: string) {
   await blur.evaluate(node => node.remove())
 }
 
-// 说明：(检查三种文字密度下的同一版式及分步反馈。)
+// user:“假设完全没有文字/仅大字/少量小字的情况下，能不能大概猜到要干什么”+(检查三种文字密度下的同一版式及分步反馈。)
 it('keeps the two paths visually distinct at three text densities', async () => {
   const entry = 'virtual:onboarding-first-screen'
   const server = await createServer({
@@ -119,7 +119,7 @@ it('keeps the two paths visually distinct at three text densities', async () => 
       expect(await left.locator('.onboarding-entry-icon svg').isVisible()).toBe(true)
       expect(await right.locator('li[aria-current="step"] svg').isVisible()).toBe(true)
       expect(await left.locator('[data-onboarding-direct] svg').isVisible()).toBe(true)
-      // 说明：。
+      // user:“右下按钮铺满整行…语言配置应该在真·首屏，而且标题中英双语，语言选项使用对应语言”。
       expect(await left.locator('h1 [lang="zh-Hans"]').textContent()).toBe('直接开始')
       expect(await left.locator('h1 [lang="en"]').textContent()).toBe('Start now')
       expect(await right.locator('h2 [lang="en"]').textContent()).toBe('Connect your first model')
@@ -142,7 +142,7 @@ it('keeps the two paths visually distinct at three text densities', async () => 
       const stepTop = async () => (await right.locator('.onboarding-steps').boundingBox())!.y
       await captureVisualStates(page, dialog, '01-model')
 
-      // 说明：(自定义一键展开，宽屏两列，小桌面窗口能回到单列。)
+      // user:“你自行优化吧”+(自定义一键展开，宽屏两列，小桌面窗口能回到单列。)
       const service = right.getByRole('button', { name: '模型服务' })
       const customAction = right.getByRole('button', { name: '自定义服务' })
       expect(await customAction.isVisible()).toBe(true)
@@ -151,7 +151,7 @@ it('keeps the two paths visually distinct at three text densities', async () => 
       await page.keyboard.press('Escape')
       await menu.waitFor({ state: 'detached' })
       await customAction.click()
-      // 说明：。
+      // user:“仅真首屏白屏部分大屏，后续白屏缩小为一个‘快速开始’圆形按钮”。
       const quickStart = dialog.getByRole('button', { name: '快速开始' })
       const circle = (await quickStart.boundingBox())!
       expect(Math.abs(circle.width - circle.height)).toBeLessThan(1)

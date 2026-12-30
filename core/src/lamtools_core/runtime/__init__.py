@@ -112,10 +112,12 @@ class RuntimeTurnInput:
     guidance_finalizer: Callable[[], list[Any] | None | Awaitable[list[Any] | None]] | None = field(default=None, repr=False, compare=False)
     guidance_acknowledger: Callable[[list[str]], Any] | None = field(default=None, repr=False, compare=False)
     # Closes guidance intake for this run, atomically, at every terminal exit.
-    # 说明：(非正常收尾（等待输入/失败/暂停/取消）也要越过同一条结束边界：之后到达
+    # user:“引导遇上结束阶段：当前回合正常结束，引导转为一条新的用户消息”
+    # +(非正常收尾（等待输入/失败/暂停/取消）也要越过同一条结束边界：之后到达
     #   的引导一律改走新回合，而不是先被登记表收下、再随任务退出悄悄丢掉)。
     guidance_sealer: Callable[[], Any] | None = field(default=None, repr=False, compare=False)
-    # 说明：(本回合一旦给出「无工具调用」的自然结束答复，这段运行就不再接收
+    # user:“引导的回合归属，应由其所在 Step 的最终结果决定，而不是引导到达时的
+    # 回合状态”+(本回合一旦给出「无工具调用」的自然结束答复，这段运行就不再接收
     # 引导：此刻仍在队列里的引导不并入本回合，由执行层投成下一回合。主回合开启；
     # 子代理的补充消息保持原语义，故默认关闭)。
     defer_tail_guidance: bool = False
@@ -125,7 +127,7 @@ class RuntimeTurnInput:
     settings_source: Callable[[int], tuple[int, dict[str, Any]] | None] | None = field(
         default=None, repr=False, compare=False
     )
-    # 说明：(仅在当前运行收到引导时解析；发布事件和持久存储不放像素。)
+    # user:“比如图片，可以直传”+(仅在当前运行收到引导时解析；发布事件和持久存储不放像素。)
     guidance_attachments: Callable[[str, list[str]], Awaitable[list[dict[str, Any]] | None]] | None = field(
         default=None, repr=False, compare=False
     )
@@ -243,7 +245,7 @@ class InMemoryRuntimeStateStore:
         return deepcopy(self._history.get(session_id, [])[after_seq:])
 
     async def read_history_page(self, session_id: str, *, after_seq: int = 0, limit: int = 200) -> list[dict[str, Any]]:
-        # 说明：(按原始消息序号分页读取，不应用压缩过滤，也不改写历史)。
+        # user:“上下文应当能够被精确召回”+(按原始消息序号分页读取，不应用压缩过滤，也不改写历史)。
         if type(after_seq) is not int or after_seq < 0 or type(limit) is not int or not 1 <= limit <= 200:
             raise ValueError("Invalid history page bounds")
         result = []
@@ -268,7 +270,7 @@ class InMemoryRuntimeStateStore:
         if not messages:
             return
         existing = self._history.get(session_id, [])
-        # 说明：(与 SQLite 一样返回原始记录的稳定序号，压缩不再重编号)。
+        # user:“去重构吧”+(与 SQLite 一样返回原始记录的稳定序号，压缩不再重编号)。
         for index, msg in enumerate(messages, len(existing) + 1):
             msg.setdefault("metadata", {})["history_seq"] = index
             existing.append(deepcopy(msg))
@@ -284,7 +286,7 @@ class InMemoryRuntimeStateStore:
         self._states[state.session_id] = state
 
     async def save_compaction(self, state: RuntimeState, messages: list[dict[str, Any]]) -> None:
-        # 说明：(内存存储与 SQLite 使用相同的摘要和基线提交边界)。
+        # user:“去重构吧”+(内存存储与 SQLite 使用相同的摘要和基线提交边界)。
         await self.append_history(state.session_id, messages)
         await self.save(state)
 
@@ -336,7 +338,7 @@ def normalize_run_id(thread_id: str, run_id: str | None) -> str:
 @dataclass
 class _RuntimeTaskEntry:
     run_id: str
-    # 说明：登记表要记住这次执行属于
+    # user:“严格分离回合编号和执行编号，拒绝过期写入”+登记表要记住这次执行属于
     # 哪个逻辑回合；缺它就只能拿 run_id 猜回合，旧的暂停便会打到新执行上。
     turn_id: str = ""
     task: asyncio.Task[Any] | None = None
@@ -346,7 +348,7 @@ class _RuntimeTaskEntry:
     staged_guidance_ids: set[str] = field(default_factory=set)
     offered_guidance_ids: set[str] = field(default_factory=set)
     guidance_changed: asyncio.Event = field(default_factory=asyncio.Event)
-    # 说明：(运行中的回合用一个
+    # user:“模式、权限、思考强度在下一步生效（即时生效）”+(运行中的回合用一个
     # 最新值信箱接收输入参数组变化；它不是排队，后来的值直接覆盖前面的)。
     settings: dict[str, Any] = field(default_factory=dict)
     settings_generation: int = 0
@@ -356,9 +358,15 @@ class _RuntimeTaskEntry:
 class RuntimeTaskRegistry:
     """Track active tasks and stage/offer guidance until checkpoint acknowledgement."""
 
-    def __init__(self, *, background_process_registry: BackgroundProcessRegistry | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        background_process_registry: BackgroundProcessRegistry | None = None,
+        track_work: Callable[[asyncio.Task[Any]], None] | None = None,
+    ) -> None:
         self._entries: dict[str, _RuntimeTaskEntry] = {}
-        # 说明：(执行代次保留到任务退出之后，迟到的控制收尾不能作用于新执行)。
+        self._track_work = track_work
+        # user:“修 问题严重的话 就重新设计”+(执行代次保留到任务退出之后，迟到的控制收尾不能作用于新执行)。
         self._control_generations: dict[str, int] = {}
         self._cancel_events: dict[str, asyncio.Event] = {}
         # Pause requests are their own signal: a pause keeps the run resumable
@@ -416,7 +424,7 @@ class RuntimeTaskRegistry:
             return False
         if run_id is not None and normalize_run_id(thread_id, entry.run_id) != normalize_run_id(thread_id, run_id):
             return False
-        # 说明：请求点名的回合必须就是这条执行的回合；
+        # user:“只有一个控制服务能决定暂停”+请求点名的回合必须就是这条执行的回合；
         # 对不上（含登记表还没记下回合）就不发信号、不取消，旧回合的暂停到此为止。
         if turn_id is not None and str(turn_id or "").strip():
             wanted = str(turn_id or "").strip()
@@ -441,7 +449,7 @@ class RuntimeTaskRegistry:
         self._drop_done_entry(thread_id)
         entry = self._entries.get(thread_id)
         if entry is not None:
-            # 说明：(失败的所有权申请不能修改当前执行的身份)。
+            # user:“修 问题严重的话 就重新设计”+(失败的所有权申请不能修改当前执行的身份)。
             if entry.run_id != run_id:
                 return False
             if entry.turn_id == "" and turn_id:
@@ -498,10 +506,12 @@ class RuntimeTaskRegistry:
             entry.turn_id = turn_id
         if entry.task is not None and entry.task is not task and not entry.task.done():
             return False
+        if entry.task is not task and self._track_work is not None:
+            self._track_work(task)
         entry.task = task
 
         def _cleanup(done_task: asyncio.Task[Any]) -> None:
-            # 说明：(即使运行认领已提前释放，登记表仍负责取回后台失败结果并记录完整原因)。
+            # user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(即使运行认领已提前释放，登记表仍负责取回后台失败结果并记录完整原因)。
             if not done_task.cancelled():
                 error = done_task.exception()
                 if error is not None:
@@ -737,7 +747,7 @@ class RuntimeTaskRegistry:
     ) -> bool:
         """Publish a latest-wins composer settings patch to the active run.
 
-        说明：(同一个会话只保留
+        user:“模式、权限、思考强度在下一步生效（即时生效）”+(同一个会话只保留
         最新一组参数，内核在下一步边界取走；回合结束后补丁自然消失，持久化由
         会话 metadata 负责)。
         """
@@ -813,7 +823,8 @@ class RuntimeTaskRegistry:
     def seal_guidance(self, thread_id: str, *, run_id: str) -> bool:
         """Close guidance intake for this run; later input becomes the next turn.
 
-        说明：(回合一旦越过结束边界就不再接收引导。封口是一次同步的原子状态转换：
+        user:“引导遇上结束阶段：当前回合正常结束，引导转为一条新的用户消息”
+        +(回合一旦越过结束边界就不再接收引导。封口是一次同步的原子状态转换：
           它之后的 accept_guidance 一律返回 "closed"，调用方据此把这段文字交给
           普通发送链路开新回合，而不是写一条永远不会被模型读到的 turn/steered)。
         """
@@ -854,6 +865,21 @@ class RuntimeTaskRegistry:
         if entry is not None and entry.task is not None and entry.task.done():
             self._entries.pop(thread_id, None)
             self._background_process_registry.cleanup_session(thread_id)
+
+    def discard_idle_thread(self, thread_id: str) -> bool:
+        """Release control state for an ended, never-reused session identity.
+
+        Ordinary persistent sessions keep their cancellation generations across
+        turns. The ephemeral owner must stop and join its run before calling
+        this method; a live or reserved run is never erased.
+        """
+        self._drop_done_entry(thread_id)
+        if thread_id in self._entries:
+            return False
+        self._cancel_events.pop(thread_id, None)
+        self._pause_events.pop(thread_id, None)
+        self._control_generations.pop(thread_id, None)
+        return True
 
     def clear(self) -> None:
         self._entries.clear()

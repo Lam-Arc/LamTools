@@ -19,6 +19,8 @@
       :model-value="modelValue"
       :model-options="modelOptions"
       :model-loading="modelLoading"
+      :allow-model-create="allowModelCreate"
+      @add-model="$emit('add-model', $event)"
       :catalog-view="catalogView"
       :thinking-mode="thinkingMode"
       :thinking-mode-options="thinkingModeOptions"
@@ -54,6 +56,7 @@ const props = withDefaults(defineProps<{
   modelOptions?: CoreSelectOption[]
   /** 模型清单还没读到过：菜单要区分「正在加载」和「真的没有」。 */
   modelLoading?: boolean
+  allowModelCreate?: boolean
   catalogView?: CoreModelCatalogView
   thinkingMode: CoreThinkingMode | string
   thinkingModeOptions: CoreThinkingModeOption[]
@@ -89,6 +92,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  'add-model': [providerId?: string]
   'update:modelValue': [value: string]
   'update:catalogView': [value: CoreModelCatalogView]
   'update:thinkingMode': [value: string]

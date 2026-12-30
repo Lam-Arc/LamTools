@@ -103,7 +103,9 @@ async def test_send_then_stop_with_stale_revision_still_targets_only_the_request
             params={"thread_id": thread_id, "turn_id": "old-turn", "expected_revision": 0},
             context=context,
         )
-        assert foreign.response["result"]["status"] == "idle"
+        assert foreign.response["result"]["status"] == "stale_target"
+        assert foreign.response["result"]["current_turn_id"] == turn_id
+        assert foreign.response["result"]["event"] is None
         await wait_live_background_tasks()
         assert not task.done() and not task.cancelling()
 

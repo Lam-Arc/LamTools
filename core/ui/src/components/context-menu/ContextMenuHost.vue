@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <!-- 说明：(关闭菜单时只淡出画面，马上解除交互与焦点)。 -->
+    <!-- user:“做”+(关闭菜单时只淡出画面，马上解除交互与焦点)。 -->
     <Transition name="sunday-motion-fade" @before-leave="el => el.setAttribute('inert', '')">
         <ContextMenuPanel
           v-if="contextMenuState.open"

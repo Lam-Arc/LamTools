@@ -1,6 +1,6 @@
 """Host operations: hook management, skill management and legacy aliases.
 
-说明：钩子页与技能页的正式操作从旧 v1 操作目录搬到
+user:“拆 v1 成单一系统”+钩子页与技能页的正式操作从旧 v1 操作目录搬到
 新系统；``plugin.list/install/deps-status`` 以旧名转发新实现，前端搜索页
 和模型工具不改调用方。websearch 配置垫片保留到右栏迁移（收尾方案步骤 5）。
 """
@@ -98,13 +98,13 @@ def register_host_operations(
     skill_state_store: Any,
     skill_registry_factory: SkillRegistryFactory,
     hook_trust_store: HookTrustStore,
-    # 说明：(宿主显式注入用量账本；
+    # user:“我希望能够在插件界面中看见 skill 的调用统计”+(宿主显式注入用量账本；
     # 不传时从启停账本同目录的 skill_usage.json 派生)。
     skill_usage_store: Any | None = None,
 ) -> None:
     """Register the hook/skill management surface plus legacy aliases."""
 
-    # 说明：(未显式注入时与工具箱走同一条派生规则)。
+    # user:“我希望能够在插件界面中看见 skill 的调用统计”+(未显式注入时与工具箱走同一条派生规则)。
     usage_store = skill_usage_store or derive_skill_usage_store(skill_state_store)
 
     def hook_registry_factory() -> _LiveHookRegistry:
@@ -274,7 +274,7 @@ def register_host_operations(
         )
 
     def _deletable_skill_dir(skill: Any) -> Path | None:
-        # 说明：(内存技能没有文件路径，管理视图不得把它当作可删除目录)。
+        # user:“宿主能力补齐和接口完善与文档更新”+(内存技能没有文件路径，管理视图不得把它当作可删除目录)。
         if skill.location is None:
             return None
         location = Path(skill.location).resolve()
@@ -304,7 +304,7 @@ def register_host_operations(
         # 一次读盘拿到分组表与每个技能的启用/分组状态；逐技能读账本是 N+1。
         groups, state_entries = skill_state_store.snapshot() if skill_state_store else ([], {})
         discovered = list(skill_registry_factory().available(work_root)) if skill_registry_factory is not None else []
-        # 说明：(列表一次带上每个技能的用量，界面不用再逐条发请求)。
+        # user:“我希望能够在插件界面中看见 skill 的调用统计”+(列表一次带上每个技能的用量，界面不用再逐条发请求)。
         usage_entries = (
             usage_store.stats_for([skill.name for skill in discovered]) if usage_store is not None else {}
         )
@@ -323,7 +323,7 @@ def register_host_operations(
                     "source": source,
                     "enabled": enabled,
                     "deletable": _deletable_skill_dir(skill) is not None,
-                    # 说明：(列表直接带上
+                    # user:“skill 界面也做成瀑布流，并分组管理”+(列表直接带上
                     # 每个技能的分组与完整分组表，界面一次拉取即可渲染筛选。)
                     "group": str(state.get("group") or ""),
                     "usage": usage_entries.get(skill.name) or dict(_EMPTY_SKILL_USAGE),
@@ -351,7 +351,7 @@ def register_host_operations(
         )
 
     # ── skill 分组管理 ─────────────────────────────────────────────────────
-    # 说明：(分组的增删改名与技能归属
+    # user:“skill 界面也做成瀑布流，并分组管理”+(分组的增删改名与技能归属
     # 都走宿主 RPC，状态与启停同账本；CLI 提供同名能力。)
 
     def _skill_group_store() -> Any:
@@ -571,7 +571,7 @@ def register_host_operations(
 
     # ── legacy aliases（旧名转发新实现，调用方不必改）─────────────────────
 
-    # 说明：(旧名称只转发同一宿主入口，不能另建安装/卸载实现)。
+    # user:“该重建就重建”+(旧名称只转发同一宿主入口，不能另建安装/卸载实现)。
     async def forward(request, method):
         return await catalog.execute(method, request.payload, metadata=request.metadata)
 

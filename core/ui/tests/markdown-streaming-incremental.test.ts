@@ -454,7 +454,7 @@ describe('MarkdownRenderer incremental streaming', () => {
     expect(wrapper.find('.math-auto-plot-anchor').exists()).toBe(false)
     expect(wrapper.find('.mermaid-placeholder').exists()).toBe(false)
     expect(wrapper.find('.mermaid-diagram').exists()).toBe(false)
-    // 说明：(矢量图围栏闭合就出图，不再等收尾；mermaid 仍延后)
+    // user:“SVG 现在还不是流式渲染”+(矢量图围栏闭合就出图，不再等收尾；mermaid 仍延后)
     expect(wrapper.find('.study-inline-svg').exists()).toBe(true)
     expect(wrapper.find('code.language-mermaid').text()).toBe(mermaidSource)
 
@@ -507,7 +507,7 @@ describe('MarkdownRenderer incremental streaming', () => {
   })
 })
 
-// 说明：
+// user:“收尾那一次必须立即刷新，不能因为待着的定时器而让最后几个字晚 120ms 出现或残留 span”
 // +(尾段 120ms 节流只允许发生在流式过程中；一旦退出 streaming，最后几个字必须立刻出现在
 // 收尾整体渲染里，并且动画 span 同步清掉 —— 不推进任何定时器也要成立。)
 describe('MarkdownRenderer 收尾即时性', () => {

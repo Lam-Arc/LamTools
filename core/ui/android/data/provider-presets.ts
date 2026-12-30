@@ -1,3 +1,4 @@
+import { directorySnapshot, type DirectoryWire, type DirectoryRow, type DirectoryModel } from './provider-directory.ts'
 import * as catalogs from './provider-model-snapshots.ts'
 import type { PublishedModel } from './provider-model-snapshots.ts'
 
@@ -32,6 +33,9 @@ export type ProviderPreset = {
   modelCatalogIds?: readonly string[]
   /** Some OpenAI-compatible APIs require an account-specific base URL. */
   baseUrlEditable?: boolean
+  deploymentRequired?: boolean
+  tenantField?: 'sap-resource-group' | 'watsonx-project'
+  directory?: { modelCount: number; protocols: string[]; needsSetup: boolean; toolSupport: boolean }
   extra?: Record<string, unknown>
   defaultApiKey?: string
   defaultModelId: string
@@ -54,7 +58,7 @@ export function providerPresetModelExtra(model: ProviderPresetModel): Record<str
   return extra
 }
 
-// 说明：(保留上游硬上限，预设保存半额，并限制思考预算。)
+// user:“输出不要填最大输出，配置为最大输出的一半”+(保留上游硬上限，预设保存半额，并限制思考预算。)
 function publishedModels(rows: readonly PublishedModel[], enabledIds: readonly string[], nativeMessages = false): ProviderPresetModel[] {
   const enabled = new Set(enabledIds)
   return rows.map(([modelId, displayName, contextWindow, upstreamMaxOutputTokens, inputs, reasoning, protocol]) => {
@@ -98,7 +102,7 @@ export function providerPresetModelPayload(model: ProviderPresetModel, defaultMo
 }
 
 export function inferredModelExtra(model: InferredModel): Record<string, unknown> {
-  // Protocol overrides are safe only on the provider whose model card supplied them.
+  // A parameter hint is not evidence that the entered model uses this request protocol.
   if (!model.providerMatch) return {}
   const { adapter_profile_id, adapter_profile_override } = providerPresetModelExtra(model)
   return {
@@ -107,7 +111,84 @@ export function inferredModelExtra(model: InferredModel): Record<string, unknown
   }
 }
 
-export const PROVIDER_PRESETS: ProviderPreset[] = [
+// user:“覆盖市面上已知的所有provider，可参考opencode有多少个供应商”+(目录模型按声明协议绑定，兼容网关不得凭模型名改写协议。)
+const directoryProfiles: Record<DirectoryWire, string> = {
+  chat: 'openai-compatible', responses: 'openai-responses', messages: 'anthropic-messages', gemini: 'gemini',
+}
+
+function wireOverride(id: string, wire: DirectoryWire) {
+  if (id === 'azure') return { auth: 'api-key' }
+  if (id === 'sap-ai-core') return { auth: 'bearer', transport: 'sap-responses' }
+  if (id === 'watsonx') return { auth: 'bearer', transport: 'watsonx-chat' }
+  if (id === 'google-vertex-anthropic') return {
+    auth: 'bearer', transport: 'vertex-anthropic', request: { omit_sampling_always: true },
+  }
+  if (id === 'amazon-bedrock') return { auth: 'bearer' }
+  if (wire === 'messages') return { auth: 'x-api-key', endpoint: '/messages' }
+  if (wire === 'gemini') return {
+    auth: id === 'google-vertex' ? 'bearer' : 'x-goog-api-key',
+    endpoint: '/models/{model}:generateContent',
+    stream_endpoint: '/models/{model}:streamGenerateContent?alt=sse',
+  }
+  return undefined
+}
+
+function directoryModel(id: string, entry: DirectoryModel, enabled: boolean): ProviderPresetModel {
+  const [modelId, displayName, contextWindow, upstreamMaxOutputTokens, inputs, thinkingSupported, wire, tools] = entry
+  const maxOutputTokens = Math.floor(upstreamMaxOutputTokens / 2)
+  const override = wireOverride(id, wire)
+  let profile = directoryProfiles[wire]
+  if (id === 'google-vertex-anthropic' && /^claude-(?:opus|sonnet|haiku|fable)-(?:4-[6789]|5)(?:[-@]|$)/.test(modelId)) {
+    profile = 'anthropic-adaptive'
+  }
+  if (wire === 'chat') {
+    if (/^(moonshotai|kimi-code-plan)(-|$)/.test(id)) profile = 'kimi'
+    if (/^(zai|zhipuai)(-|$)/.test(id)) profile = 'glm'
+    if (/^alibaba(-|$)/.test(id) && /^(qwen|qwq)/i.test(modelId)) profile = 'qwen'
+  }
+  return {
+    modelId, displayName, contextWindow, maxOutputTokens, upstreamMaxOutputTokens,
+    enabled, thinkingSupported, thinkingBudget: thinkingSupported ? Math.min(8_192, Math.floor(maxOutputTokens / 2)) : 0,
+    temperature: 0.7,
+    extra: {
+      adapter_profile_id: profile, ...(override && { adapter_profile_override: override }),
+      input_modalities: [...inputs], capability: inputs.includes('image') ? 'multimodal' : 'text',
+      tool_call: tools,
+    },
+  }
+}
+
+// Persist a small starter set, not hundreds of model records on every gateway.
+// Additional exact model IDs at the selected endpoint retain their own wire profile.
+function directoryPreset([id, name, baseUrl, docsUrl, wire, entries]: DirectoryRow): ProviderPreset {
+  const mixed = entries.some(entry => entry[6] !== wire)
+  const override = mixed ? undefined : wireOverride(id, wire)
+  // user:“优选一些模型启用，其他默认不启用”+(目录与启用分开，精选为空时不能猜一个默认型号。)
+  const models = (directorySnapshot.starters[id] ?? []).flatMap(modelId => {
+    const entry = entries.find(row => row[0] === modelId)
+    return entry && entry[7] ? [directoryModel(id, entry, true)] : []
+  })
+  return {
+    id, name, label: name, group: 'standard', docsUrl, baseUrl,
+    modelCatalogIds: entries.map(([modelId]) => modelId),
+    directory: {
+      modelCount: entries.length,
+      protocols: [...new Set([wire, ...entries.map(item => item[6])])],
+      needsSetup: baseUrl.includes('{') || id === 'azure',
+      toolSupport: entries.some(item => item[7]),
+    },
+    baseUrlEditable: baseUrl.includes('{') || baseUrl.startsWith('http://'),
+    apiType: wire === 'chat' ? 'openai' : wire === 'messages' ? 'anthropic' : wire,
+    adapterProfile: directoryProfiles[wire],
+    ...(override && { extra: { adapter_profile_override: override } }),
+    ...(id === 'azure' && { deploymentRequired: true }),
+    ...(id === 'sap-ai-core' && { tenantField: 'sap-resource-group' as const }),
+    ...(id === 'watsonx' && { tenantField: 'watsonx-project' as const }),
+    defaultModelId: models[0]?.modelId ?? '', models,
+  }
+}
+
+const curatedPresets: ProviderPreset[] = [
   {
     id: 'openai',
     label: 'OpenAI',
@@ -117,7 +198,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: 'https://api.openai.com/v1',
     adapterProfile: 'openai-responses',
     defaultModelId: 'gpt-6.2-sol',
-    models: publishedModels(catalogs.openAI, ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.4-mini']),
+    models: publishedModels(catalogs.openAI, ['gpt-6.2-sol', 'gpt-6-luna']),
   },
   {
     id: 'anthropic',
@@ -128,7 +209,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: 'https://api.anthropic.com/v1',
     adapterProfile: 'anthropic-messages',
     defaultModelId: 'claude-sonnet-5-5',
-    models: publishedModels(catalogs.anthropic, ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'], true),
+    models: publishedModels(catalogs.anthropic, ['claude-sonnet-5-5', 'claude-haiku-5-5'], true),
   },
   {
     id: 'deepseek',
@@ -156,7 +237,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     adapterProfile: 'openai-chat',
     defaultModelId: 'glm-5.3',
-    models: publishedModels(catalogs.zhipu, ['glm-5.3', 'glm-5.3-flash', 'glm-5v-turbo']),
+    models: publishedModels(catalogs.zhipu, ['glm-5.3', 'glm-5.3-flash']),
   },
   {
     id: 'xfyun-coding',
@@ -208,7 +289,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     modelCatalogUrl: 'https://opencode.ai/inference/v1/models',
     modelCatalogIds: catalogs.opencodeZenIds,
     defaultModelId: 'deepseek-v4.1-flash',
-    models: publishedModels(catalogs.opencodeZen, ['deepseek-v4.1-flash', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'glm-5.3-flash']),
+    models: publishedModels(catalogs.opencodeZen, ['deepseek-v4.1-flash', 'claude-sonnet-5-5']),
   },
   {
     id: 'opencode-go',
@@ -223,7 +304,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     modelCatalogUrl: 'https://opencode.ai/inference/go/v1/models',
     modelCatalogIds: catalogs.opencodeGoIds,
     defaultModelId: 'deepseek-v4.1-flash',
-    models: publishedModels(catalogs.opencodeGo, ['deepseek-v4.1-flash', 'mimo-v2.6-flash', 'glm-5.3-flash', 'gpt-6-luna']),
+    models: publishedModels(catalogs.opencodeGo, ['deepseek-v4.1-flash', 'glm-5.3-flash']),
   },
   {
     id: 'command-code',
@@ -238,7 +319,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     modelCatalogUrl: 'https://api.commandcode.ai/provider/v1/models',
     modelCatalogIds: catalogs.commandCodeIds,
     defaultModelId: 'deepseek/deepseek-v4.1-flash',
-    models: publishedModels(catalogs.commandCode, ['deepseek/deepseek-v4.1-flash', 'Qwen/Qwen3.8-Max', 'z-ai/glm-5.3-flash']),
+    models: publishedModels(catalogs.commandCode, ['deepseek/deepseek-v4.1-flash', 'Qwen/Qwen3.8-Max']),
   },
   {
     id: 'command-code-free',
@@ -277,7 +358,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     apiKeyUrl: 'https://console.groq.com/keys',
     docsUrl: 'https://console.groq.com/docs/openai',
     defaultModelId: 'openai/gpt-oss-120b',
-    models: publishedModels(catalogs.groq, ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']),
+    models: publishedModels(catalogs.groq, ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b']),
   },
   {
     id: 'google-gemini-free',
@@ -327,11 +408,18 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
 ]
 
 
-// 说明：(保留版本号和具体变体，只规整 ID 的常用写法。)
+export const PROVIDER_PRESETS = [...curatedPresets, ...directorySnapshot.rows.map(directoryPreset)]
+const directoryById = new Map(directorySnapshot.rows.map(row => [row[0], row]))
+// user:“优选一些模型启用，其他默认不启用”+(手动选中的型号优先，不额外启用第三个型号。)
 export function presetWithDefaultModel(preset: ProviderPreset, modelId: string): ProviderPreset {
   if (!modelId || preset.deploymentRequired || modelId === preset.defaultModelId) return preset
   const existing = preset.models.find(item => item.modelId === modelId)
-  if (!existing) return preset
+  if (!existing) {
+    const exact = directoryById.get(preset.id)?.[5].find(entry => entry[0] === modelId)
+    if (!exact) return preset
+    const models = [directoryModel(preset.id, exact, true), ...preset.models.slice(0, 1)]
+    return { ...preset, defaultModelId: modelId, models }
+  }
   const models = preset.models.map(item => {
     if (item === existing) return { ...item, enabled: true }
     if (item.enabled && item.modelId !== preset.defaultModelId) return { ...item, enabled: false }
@@ -340,25 +428,86 @@ export function presetWithDefaultModel(preset: ProviderPreset, modelId: string):
   return { ...preset, defaultModelId: modelId, models }
 }
 
+const directoryByRoot = new Map<string, DirectoryRow[]>()
+for (const row of directorySnapshot.rows) {
+  const key = providerScopeKey(row[2])
+  if (key && !row[2].includes('{')) directoryByRoot.set(key, [...(directoryByRoot.get(key) ?? []), row])
+}
+
+// user:“最好别看命名，去看 iD”+(保留版本号和具体变体，只规整 ID 的常用写法。)
 function normalizeModelId(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_]+/g, '-')
     .replace(/(^|\/)deepseek-?v?(\d+(?:\.\d+)?)-?flash(?=$|[:-])/, '$1deepseek-v$2-flash')
 }
 
 interface InferredModel extends ProviderPresetModel {
-  /** Whether the parameters and request profile were verified for this exact provider. */
+  /** The full ID or a declared alias matches the provider at this base URL. */
   providerMatch: boolean
 }
 
-export function inferKnownModel(modelId: string, baseUrl = ''): InferredModel | undefined {
-  const id = normalizeModelId(modelId)
-  if (!id) return undefined
-  const unwrapped = id.replace(/(?::(?:free|nitro|floor|online)|-free)$/, '')
-  const url = baseUrl.trim().replace(/\/+$/, '').toLowerCase()
-  const scopedModels = PROVIDER_PRESETS
-    .filter(preset => url && preset.baseUrl.replace(/\/+$/, '').toLowerCase() === url)
+function providerScopeKey(value: string): string | undefined {
+  try {
+    // URL normalizes the host; the provider's path remains case-sensitive.
+    return new URL(value.trim()).href.replace(/\/+$/, '')
+  } catch {
+    return undefined
+  }
+}
+
+function asParameterHint(model: ProviderPresetModel): InferredModel {
+  const { capability, input_modalities } = model.extra ?? {}
+  return {
+    ...model, providerMatch: false,
+    extra: {
+      ...(capability === 'text' || capability === 'multimodal' ? { capability } : {}),
+      ...(Array.isArray(input_modalities) ? { input_modalities } : {}),
+    },
+  }
+}
+
+// Newly available models stay in the searchable index until the user chooses one.
+// Never infer a tenant or transport from the model ID alone.
+export function installedDirectory(provider?: {
+  id: string, api_type?: string, base_url?: string, extra?: Record<string, unknown> | null
+}): ProviderPreset | undefined {
+  if (!provider?.base_url) return
+  const root = providerScopeKey(provider.base_url)
+  const saved = provider.extra?.model_directory_id
+  const matches = PROVIDER_PRESETS.filter(p => p.directory && !p.deploymentRequired
+    && p.tenantField !== 'sap-resource-group' && p.apiType === provider.api_type
+    && (!provider.extra?.adapter_profile_id || provider.extra.adapter_profile_id === p.adapterProfile)
+    && (saved ? saved === p.id : !p.baseUrlEditable && root && providerScopeKey(p.baseUrl) === root))
+  if (matches.length === 1) return matches[0]
+}
+
+export function inferKnownModel(modelId: string, baseUrl = '', directory?: ProviderPreset): InferredModel | undefined {
+  const exactId = modelId.trim()
+  if (!exactId) return undefined
+  if (directory?.directory) {
+    const entry = directoryById.get(directory.id)?.[5].find(row => row[0] === exactId)
+    if (entry) return { ...directoryModel(directory.id, entry, true), providerMatch: true }
+  }
+  const url = providerScopeKey(baseUrl)
+  const scopedModels = curatedPresets
+    .filter(preset => url !== undefined && providerScopeKey(preset.baseUrl) === url)
     .flatMap(preset => preset.models)
-  const catalogModels = PROVIDER_PRESETS.flatMap(preset => preset.models)
+  const exact = scopedModels.find(model => model.modelId === exactId)
+    ?? scopedModels.find(model => model.modelIdAliases?.includes(exactId))
+  if (exact) return { ...exact, providerMatch: true }
+  const matches = (url && directoryByRoot.get(url)) || []
+  const sameOrigin = matches.flatMap(([id, , , , , rows]) => {
+    const entry = rows.find(item => item[0] === exactId)
+    return entry ? [directoryModel(id, entry, true)] : []
+  })
+  if (sameOrigin.length && sameOrigin.every(item =>
+    item.extra?.adapter_profile_id === sameOrigin[0].extra?.adapter_profile_id,
+  )) return { ...sameOrigin[0], providerMatch: true }
+
+  // Case/spelling variations, namespace tails and gateway suffixes can inform
+  // limits and capabilities, but cannot select a model-specific protocol.
+  const id = normalizeModelId(exactId)
+  const unwrapped = id.replace(/(?::(?:free|nitro|floor|online)|-free)$/, '')
+  const catalogModels = curatedPresets.flatMap(preset => preset.models)
     .filter(model => model.upstreamMaxOutputTokens)
 
   for (const candidateId of new Set([id, unwrapped])) {
@@ -368,10 +517,12 @@ export function inferKnownModel(modelId: string, baseUrl = ''): InferredModel | 
       normalizeModelId(model.modelId).split('/').at(-1) === modelKey,
     )
     const scoped = findById(scopedModels) ?? findByModelKey(scopedModels)
-      ?? scopedModels.find(model => model.modelIdAliases?.some(alias => normalizeModelId(alias) === modelKey))
-    if (scoped) return { ...scoped, providerMatch: candidateId === id }
-    const known = findById(catalogModels) ?? findByModelKey(catalogModels)
-    if (known) return { ...known, providerMatch: false }
+      ?? scopedModels.find(model => model.modelIdAliases?.some(alias => {
+        const aliasId = normalizeModelId(alias)
+        return aliasId === candidateId || aliasId.split('/').at(-1) === modelKey
+      }))
+    const hint = scoped ?? findById(catalogModels) ?? findByModelKey(catalogModels)
+    if (hint) return asParameterHint(hint)
   }
   return undefined
 }

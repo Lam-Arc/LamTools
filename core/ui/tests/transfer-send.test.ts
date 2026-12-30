@@ -10,7 +10,8 @@ import {
 } from '../src/transfer/send'
 
 /**
- * 说明：
+ * user:“发送入口：列出已信任设备（含在线状态与直连/中继），选中后开始传输；对端离线/未配对
+ * 给可读原因，不要静默失败”+
  * 每一种「点不动」都必须有一句话解释，不能让按钮静静躺在那儿。
  */
 const online: TransferTarget = { id: 'd1', name: '手机', trusted: true, online: true, path: 'direct' }

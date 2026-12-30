@@ -43,9 +43,9 @@ const props = withDefaults(defineProps<{
   decimals?: number
   disabled?: boolean
   bare?: boolean
-  /** 说明：(保留调用方对真实原生滑条的标识与表单属性) */
+  /** user:“通过参数、变体和组合保留必要差异”+(保留调用方对真实原生滑条的标识与表单属性) */
   inputAttrs?: Record<string, string>
-  /** 说明：(支持与原始数值不同的可读单位，例如小数表示百分比)。 */
+  /** user:“保留必要差异”+(支持与原始数值不同的可读单位，例如小数表示百分比)。 */
   valueText?: string
 }>(), {
   min: 0,
@@ -75,7 +75,7 @@ const trackStyle = computed<Record<string, string>>(() => ({
   '--sunday-range-fill': `${fillPercent.value}%`,
 }))
 
-// 说明：(允许调用方在拖动时预览、在原生提交时保存)。
+// user:“通过参数、变体和组合保留必要差异”+(允许调用方在拖动时预览、在原生提交时保存)。
 function onChange(event: Event): void {
   emit('change', Number((event.target as HTMLInputElement).value))
 }

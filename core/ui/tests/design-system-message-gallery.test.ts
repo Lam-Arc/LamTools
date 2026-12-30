@@ -2,7 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import Gallery from '../src/design-system/Gallery.vue'
 
-// 说明：(消息预览仅使用本地示例)。
+// user:“直接渲染项目真实组件…变体对比及交互测试”+(消息预览仅使用本地示例)。
 describe('message gallery', () => {
   it('compares real user and assistant messages and expands long user text', async () => {
     const wrapper = mount(Gallery, { attachTo: document.body })

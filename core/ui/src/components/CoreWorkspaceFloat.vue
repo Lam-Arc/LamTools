@@ -2,7 +2,9 @@
 /**
  * 浮层外壳（V2-C1）。
  *
- * 说明：
+ * user:“浮层：拖动/缩放跟手（setFloatRect 每次变更即写、每帧最多一次、矩形不变不写，
+ * 松手补最后一帧）、点击置顶、关闭=收起（内容不销毁，可唤回）、Alt+` 循环焦点、
+ * Esc 回主区、pin/unpin 接 ops.pinFloat/unpinArea 并显示预览条（预览=落地结果）”+
  * (跟手的关键只有三条：变更立刻排队、每帧只下发一次、值没变就一个字节都不写；
  *  松手时补最后一帧，避免“松手才跟上”的旧病。
  *  浮层拖动**不算**重排手势——交互相位用 'floating'，网页因此保持可见、跟着走。)
@@ -10,7 +12,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { SplitTab } from '@/workspace/types'
 import type { Rect } from '@/workspace'
-// 说明：(浮窗直接使用独立裁切逻辑，避免与工作区互相加载)。
+// user:“中间消失了”+(浮窗直接使用独立裁切逻辑，避免与工作区互相加载)。
 import { buildCutoutClipPath } from '@/workspace/composition'
 import type { WorkspaceContentTarget } from './workspaceInjection'
 import type { ComponentPublicInstance } from 'vue'
@@ -44,10 +46,11 @@ const MIN_HEIGHT = 160
 type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se'
 
 const dragging = ref(false)
-// 说明：
+let dragPointerId: number | undefined
+// user:“优化一下浮层的拖动手感， 浮层的角落应当可以被拖动以更改大小”+
 // (拖动/缩放期间直接驱动本地 liveRect 保证 60/120fps 跟手零卡顿，同时通过 rAF 队列同步到控制器，松手时补最后一帧)
 const liveRect = ref<Rect | null>(null)
-// 说明：(V2-C1b：不再内联第二份 rAF 队列，统一用 `useWorkspace.ts::createRectQueue`，
+// user:“浮层队列复用”+(V2-C1b：不再内联第二份 rAF 队列，统一用 `useWorkspace.ts::createRectQueue`，
 // 语义不变：同一帧最多下发一次、矩形不变不写、松手 flush 补最后一帧)。
 import { createRectQueue } from '@/workspace/useWorkspace'
 const rectQueue = createRectQueue(value => emit('rect-change', value), { initial: props.rect })
@@ -66,12 +69,12 @@ const style = computed(() => {
     top: `${r.y}px`,
     width: `${r.width}px`,
     height: `${r.height}px`,
-    // 说明：(只有上方活网页覆盖的部分让出，浮窗其余区域照常绘制)。
+    // user:“网页层级不正确”+(只有上方活网页覆盖的部分让出，浮窗其余区域照常绘制)。
     clipPath: props.cutoutHoles?.length ? buildCutoutClipPath(r, props.cutoutHoles) : undefined,
   }
 })
 
-// 说明：
+// user:“这个页面这个问题好像 bug 还不少，你去统一查一查，统一修一修”+
 // (浮层里的原生浏览器同样需要基于 origin + liveRect 的窗口绝对坐标，否则网页会左偏并脱离浮窗，拖动时也不跟随)
 const FLOAT_HEAD_HEIGHT = 36
 const BROWSER_BAR_HEIGHT = 36
@@ -116,27 +119,35 @@ const previewStyle = computed(() => {
 let start = { x: 0, y: 0, rect: { ...props.rect }, corner: 'se' as ResizeCorner }
 
 function onHeaderDown(event: PointerEvent) {
-  if (event.button !== 0) return
+  if (event.button !== 0 || dragging.value) return
+  dragPointerId = event.pointerId
   emit('focus')
   dragging.value = true
   start = { x: event.clientX, y: event.clientY, rect: { ...props.rect }, corner: 'se' }
   liveRect.value = { ...props.rect }
   ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  window.addEventListener('pointerup', stop, true)
+  window.addEventListener('pointercancel', stop, true)
+  window.addEventListener('blur', stop)
   emit('begin-drag')
 }
 
 function onResizeDown(corner: ResizeCorner, event: PointerEvent) {
-  if (event.button !== 0) return
+  if (event.button !== 0 || dragging.value) return
+  dragPointerId = event.pointerId
   emit('focus')
   dragging.value = true
   start = { x: event.clientX, y: event.clientY, rect: { ...props.rect }, corner }
   liveRect.value = { ...props.rect }
   ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  window.addEventListener('pointerup', stop, true)
+  window.addEventListener('pointercancel', stop, true)
+  window.addEventListener('blur', stop)
   emit('begin-drag')
 }
 
 function onMove(event: PointerEvent) {
-  if (!dragging.value) return
+  if (!dragging.value || (dragPointerId !== undefined && event.pointerId !== dragPointerId)) return
   const dx = event.clientX - start.x
   const dy = event.clientY - start.y
   queue({
@@ -148,7 +159,7 @@ function onMove(event: PointerEvent) {
 }
 
 function onResizeMove(event: PointerEvent) {
-  if (!dragging.value) return
+  if (!dragging.value || (dragPointerId !== undefined && event.pointerId !== dragPointerId)) return
   const dx = event.clientX - start.x
   const dy = event.clientY - start.y
   const fromLeft = start.corner === 'nw' || start.corner === 'sw'
@@ -160,8 +171,16 @@ function onResizeMove(event: PointerEvent) {
   queue({ x, y, width, height })
 }
 
-function stop() {
-  if (!dragging.value) return
+function detachGesture() {
+  window.removeEventListener('pointerup', stop, true)
+  window.removeEventListener('pointercancel', stop, true)
+  window.removeEventListener('blur', stop)
+}
+
+function stop(event?: Event) {
+  if (!dragging.value || (event instanceof PointerEvent && dragPointerId !== undefined && event.pointerId !== dragPointerId)) return
+  detachGesture()
+  dragPointerId = undefined
   dragging.value = false
   // 松手补最后一帧：拖动期间被合并掉的那一次必须落地。
   flush()
@@ -169,7 +188,10 @@ function stop() {
   emit('end-drag')
 }
 
-onBeforeUnmount(() => rectQueue.dispose())
+onBeforeUnmount(() => {
+  stop()
+  rectQueue.dispose()
+})
 </script>
 
 <template>
@@ -195,6 +217,7 @@ onBeforeUnmount(() => rectQueue.dispose())
       @pointermove="onMove"
       @pointerup="stop"
       @pointercancel="stop"
+      @lostpointercapture.self="stop"
     >
       <span class="ws2-float__title">{{ props.tab.title }}</span>
       <button
@@ -233,6 +256,7 @@ onBeforeUnmount(() => rectQueue.dispose())
       @pointermove="onResizeMove"
       @pointerup="stop"
       @pointercancel="stop"
+      @lostpointercapture.self="stop"
     ></span>
   </div>
 </template>

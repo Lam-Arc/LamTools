@@ -40,6 +40,7 @@
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-composer-background) 70%, transparent);
   color: color-mix(in srgb, var(--theme-control-text) 66%, transparent);
   display: flex;
@@ -84,6 +85,7 @@
   overflow: hidden;
   border: 1px solid transparent;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   transition:
     width var(--dur-base) var(--ease-out),
@@ -188,6 +190,7 @@
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .sidebar-section-toggle:hover,
@@ -208,6 +211,7 @@
 .project-block {
   position: relative;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   padding: var(--sidebar-padding-y) var(--space-2);
   margin-bottom: var(--sidebar-list-gap);
   background: transparent;
@@ -290,12 +294,12 @@
 .project-menu-button {
   flex: 0 0 auto;
 }
-/* 说明：按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
+/* user:“把“新建会话”按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
    (行内最右常驻该项目的“新建会话”图标；「···」浮层整体让出这一格，悬停时贴在它左侧)。 */
 .project-row.has-project-new-session .project-btns {
   right: calc(var(--sidebar-icon-size) + var(--sidebar-item-gap));
 }
-/* 说明：
+/* user:“新建会话的那个图标，可以把它稍微调小一点吗？再换一个更圆润一点的图标”+
    (新建入口换成圆形气泡加号，图标比同排的「···」小一档，按钮的点击范围保持不变)。 */
 .project-action.project-new-session svg {
   width: 15px;
@@ -310,6 +314,7 @@
 .project-action {
   width: var(--sidebar-icon-size); height: var(--sidebar-icon-size);
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--sidebar-text-muted);
   display: grid;
@@ -363,13 +368,14 @@
   display: grid;
   gap: var(--sidebar-row-gap);
 }
-/* 说明：
+/* user:“红框位置的这个选择标签样式没有对齐，观感很参差”+
    (行的右缩进由外层统一给出（项目块 8px、最近列表 8px），会话行不再另加右内边距：
     否则项目行最右的 ⊕、会话行的状态环、标题省略号会分别落在三条不同的竖线上。) */
 .conversation {
   width: 100%; min-width: 0;
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   padding: 0 0 0 var(--space-2);
   height: var(--sidebar-row-height);
@@ -385,7 +391,8 @@
 /* 行式高亮：沿用最初设计的左右渐隐遮罩，背景只表达 hover/active 状态。 */
 .conversation::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--space-2) * -1); right: calc(var(--space-2) * -1); z-index: -1;
-  border-radius: var(--sidebar-row-radius); background: transparent; pointer-events: none;
+  border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2)); background: transparent; pointer-events: none;
   -webkit-mask-image: linear-gradient(
     180deg,
     transparent 0,
@@ -436,6 +443,7 @@
     /* 只缩绘制层；保留行、按钮和键盘焦点的实际几何。 */
     inset: var(--session-plate-inset, 3px) calc(-1 * var(--space-2) - 3px);
     border-radius: calc(var(--sidebar-row-height) / 2);
+    corner-shape: var(--sunday-g2-corner, superellipse(2));
     background: color-mix(in srgb, currentColor 10%, transparent);
     -webkit-mask-image: none;
     mask-image: none;
@@ -447,6 +455,7 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
 }
 @media (forced-colors: active) {
   .conversation.active::before { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -505,7 +514,7 @@
   display: block; margin-top: 0;
   color: var(--sidebar-text-muted); font-size: var(--sidebar-meta-text-size);
 }
-/* 说明：
+/* user:“红框位置的这个选择标签样式没有对齐，观感很参差”+
    (尾部是固定 18px 的图标槽（= --sidebar-icon-size），槽内内容居中，
     所以状态环和项目行的 ⊕ 共用一条中心轴。这个槽即使当前行没有状态也保留：
     否则会话开始/结束运行会让标题的可截断宽度横向跳动。) */
@@ -527,7 +536,7 @@
   gap: 2px;
 }
 .session-menu-button {
-  /* 说明：(
+  /* user:“红框位置的这个选择标签样式没有对齐，观感很参差”+(
      「···」的点击区比图标槽宽一档，用等量负边距把它压在同一个中心轴上：
      既不挤动标题，悬停底衬也不会越出侧栏内边距)。 */
   flex: 0 0 28px;
@@ -544,6 +553,7 @@
   transition: background .14s ease, color .14s ease;
   border: 0;
   border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   cursor: pointer;
 }
 .session-menu-button:hover,
@@ -563,7 +573,7 @@
 .session-status {
   flex: 0 0 auto;
 }
-/* 说明：
+/* user:“红框位置的这个选择标签样式没有对齐，观感很参差”+
    (状态不再用 absolute + right:7px 贴在尾部空列里，而是始终落在图标槽中心，
     和项目行的 ⊕ 同一条轴；是否显示「···」也不再改变它的位置。) */
 .conversation-status {
@@ -571,7 +581,7 @@
   transition: opacity .12s ease;
 }
 
-/* 说明：(图标共用原位置，悬停菜单和读屏状态仍由会话行管理)。 */
+/* (图标共用原位置，悬停菜单和读屏状态仍由会话行管理)。 */
 .conversation .status {
   width: 16px;
   height: 16px;
@@ -599,6 +609,7 @@
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--theme-backdrop-text) var(--alpha-hover), transparent);
   color: var(--sidebar-text-secondary);
   font: inherit;
@@ -639,7 +650,7 @@
     min-width: 44px;
     min-height: 44px;
   }
-  /* 说明：
+  /* user:“红框位置的这个选择标签样式没有对齐，观感很参差”+
      (这一档里项目的 ⊕ 被放大成 44px 触摸靶，会话尾部图标槽要同步放大，
       两边的中心轴才继续重合。) */
   .conversation-actions {
@@ -687,6 +698,7 @@
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--sidebar-row-radius);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
   color: var(--sidebar-text-secondary);
   font-size: var(--sidebar-font);
@@ -728,6 +740,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: currentColor;
   opacity: 0.55;
 }
@@ -747,7 +760,7 @@
 /* =========================================================================
    Agent 纵向标签轴 + 选中会话与内容区的连接处
    ========================================================================= */
-/* 说明：
+/* user:“Agent 根入口在左上角，项目/会话在其下方纵向排列”+
    (轴顶端只放一枚根入口，和下面的项目/会话共用同一列左边距：靠对齐与留白拉开层级，不套背景块)。 */
 .session-sidebar-axis {
   display: flex;
@@ -757,7 +770,7 @@
   margin-bottom: var(--space-1);
 }
 
-/* 说明：
+/* user:“底部「最近 / 新会话 MyProject」那一行的高亮块没有顶到侧栏右缘，比上面那个窄一截”+
    (项目会话挂在 .project-block > .conversation-list 里，「最近」直接挂在 .conversation-items 里；
     两边容器各自带了不同的内边距，「同一栏里的选中行」于是右缘不一致。这里把两个容器的横向几何对齐)。 */
 .conversation-list,
@@ -766,7 +779,7 @@
   padding-right: 0;
   margin-inline: 0;
 }
-/* 说明：
+/* user:“红框位置的这个选择标签样式没有对齐，观感很参差”+
    (「最近」的行不在项目块里，缺了那 8px 缩进；补上之后两种列表的行盒子同宽，
     尾部图标槽与标题截断位置才对得齐。) */
 .sidebar-section[data-sidebar-section="recent"] > .conversation-items {

@@ -1,6 +1,6 @@
 import { createApp, h } from 'vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
-// 说明：(按 Ping 独立小窗口尺寸检查共享确认框)。
+// user:“确保视觉、功能和交互不退化”+(按 Ping 独立小窗口尺寸检查共享确认框)。
 const host = document.createElement('div')
 const result = document.createElement('div')
 result.id = 'ping-confirm-result'

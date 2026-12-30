@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-// 说明：(核对工作流状态、主题及减少动态效果)。
+// user:“确保视觉、功能和交互不退化”+(核对工作流状态、主题及减少动态效果)。
 describe('workflow runtime gallery browser', () => {
   it('shows real running and failed states in both themes and honors reduced motion', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } }); await server.listen()

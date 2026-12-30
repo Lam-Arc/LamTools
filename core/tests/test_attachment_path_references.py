@@ -171,3 +171,39 @@ def test_reference_http_registers_original_and_library_index(tmp_path):
         assert preview['text'] == 'existing file'
         assert preview['error_code'] == ''
         assert client.get(f"/api/core/attachments/{record['id']}/download").content == b'existing file'
+
+
+@pytest.mark.parametrize("replacement", [b"new version with a different size", b"changed"])
+def test_reference_http_rejects_file_changed_during_fingerprint(tmp_path, monkeypatch, replacement):
+    import hashlib
+    import os
+    from fastapi.testclient import TestClient
+    from lamtools_core.app.http_agent_app import create_core_agent_http_app
+
+    source = tmp_path / 'changing.txt'
+    source.write_bytes(b'initial')
+    original = hashlib.file_digest
+
+    def change_after_read(stream, algorithm):
+        result = original(stream, algorithm)
+        if Path(stream.name) == source:
+            prior = source.stat()
+            source.write_bytes(replacement)
+            os.utime(source, ns=(prior.st_atime_ns, prior.st_mtime_ns + 2_000_000_000))
+        return result
+
+    app = create_core_agent_http_app(core_db=tmp_path / 'core.db', data_dir=tmp_path / 'data', work_root=tmp_path / 'project')
+    with TestClient(app) as client:
+        monkeypatch.setattr(hashlib, 'file_digest', change_after_read)
+        response = client.post('/api/core/sessions/s/attachments/reference', json={'path': str(source)})
+        assert response.status_code == 400, response.text
+        assert 'changed' in response.json()['detail'].lower()
+        assert client.get('/api/core/sessions/s/attachments').json()['attachments'] == []
+        assert source.read_bytes() == replacement
+        monkeypatch.setattr(hashlib, 'file_digest', original)
+        retry = client.post('/api/core/sessions/s/attachments/reference', json={'path': str(source)})
+        assert retry.status_code == 200, retry.text
+        record = retry.json()
+        assert record['size'] == len(source.read_bytes())
+        assert record['metadata']['sha256'] == hashlib.sha256(source.read_bytes()).hexdigest()
+        assert client.get(f"/api/core/attachments/{record['id']}/preview").json()['changed'] is False

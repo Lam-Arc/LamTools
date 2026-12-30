@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { createServer } from 'vite'
 
-// 说明：(真实用户与助手气泡共用玻璃材质，角色色不同，关闭助手气泡时保留正文)。
+// user:“尤其是气泡和玻璃效果”+(真实用户与助手气泡共用玻璃材质，角色色不同，关闭助手气泡时保留正文)。
 it('compares the shared material on real chat bubbles in both themes', async () => {
   const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0 } })
   await server.listen()

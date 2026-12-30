@@ -124,7 +124,7 @@ describe('ArtifactPanel', () => {
 
     const listCalls = () => requestRpc.mock.calls.filter(([method]) => method === 'artifact.list').length
     const beforeRefresh = listCalls()
-    // 说明：(连续产出成果只合并成一次刷新，不再逐条重建面板)。
+    // user:“桌面端出字卡卡的”+(连续产出成果只合并成一次刷新，不再逐条重建面板)。
     for (const artifactId of ['a1', 'a2', 'a3']) {
       await wrapper.setProps({ artifactSignal: { method: 'core/runItem', payload: { artifacts: [{ artifact_id: artifactId }] } } })
     }

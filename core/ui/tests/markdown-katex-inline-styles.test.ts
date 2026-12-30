@@ -7,7 +7,7 @@ const source = readFileSync(resolve(root, 'src/components/MarkdownRenderer.vue')
 const katexCss = readFileSync(resolve(root, 'node_modules/katex/dist/katex.min.css'), 'utf8')
 
 /**
- * 说明：
+ * user:“装完了，依旧失败，直接排查可能原因：dev 显示正常，打包显示异常”+
  * (打包版窗口的 CSP 给 style-src 配了 nonce，按规范 nonce 存在时 'unsafe-inline' 失效，
  *  插入的 <style> 会被静默丢弃：元素在文档里、sheet 却是 null，公式因此散架。
  *  验收标准：KaTeX 样式以脚本构造的样式表挂到文档上，不依赖 <style>；字体指向随包发布的固定路径。)
@@ -43,7 +43,7 @@ describe('KaTeX 样式随模块挂载', () => {
     expect(source).toMatch(/style\.textContent\s*=\s*KATEX_STYLES/)
   })
 
-  // 说明：(打包窗口的 style-src 带 nonce 会让
+  // user:“彻底检查好了再修复，不要再返工了”+(打包窗口的 style-src 带 nonce 会让
   // 'unsafe-inline' 作废，元素上的 style 属性被整体拒绝；KaTeX 的高度与偏移全写在
   // style 属性里，缺了这条公式必然散架。用断言把这个前提钉住，防止以后被删掉。)
   test('打包窗口的安全策略放行元素内联样式', () => {
