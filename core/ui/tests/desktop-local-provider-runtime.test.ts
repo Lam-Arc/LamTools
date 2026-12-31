@@ -26,5 +26,5 @@ it('uses same provider-managed row to start and stop without changing enable swi
  expect(wrapper.find('[data-local-panel]').exists()).toBe(false)
  await status.get('button').trigger('click');await flushPromises()
  expect(status.text()).toContain('已停止')
- expect(wrapper.get('[data-model-enabled-toggle]').exists()).toBe(true)
+ expect(wrapper.find('[data-model-enabled-toggle]').exists()).toBe(true)
 })

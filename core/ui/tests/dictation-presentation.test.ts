@@ -27,7 +27,7 @@ beforeEach(() => {
   window.addEventListener(STT_PRESENTATION_EVENT, receive)
   vi.mocked(capturePcm).mockImplementation(async (onFrame) => {
     feature = onFrame
-    return { stop }
+    return { stop, setMuted: vi.fn() }
   })
   vi.mocked(splitNative).mockImplementation(async (_cmd, args) => {
     const { kind } = args.request as { kind: string }

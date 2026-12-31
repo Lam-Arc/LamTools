@@ -10,7 +10,7 @@ it('keeps the integrated microphone directly before the send button and only emi
     tools: () => h('button', { type: 'button', 'data-attachment-stub': true }, '附件'),
     'before-action': () => h(ComposerDictation, { preview: true, onCommit: (text: string) => { draft += text } }),
   } })
-  expect(view.get('.speech-tools:has([data-dictation-mic]) + .core-send-stop-button__anchor button[type="submit"]').exists()).toBe(true)
+  expect(view.find('.speech-tools:has([data-dictation-mic]) + .core-send-stop-button__anchor button[type="submit"]').exists()).toBe(true)
   expect(view.get('[data-dictation-mic]').attributes('aria-label')).toBe('语音输入')
   await view.get('[data-dictation-mic]').trigger('click')
   expect(view.get('[data-dictation-mic]').attributes('aria-label')).toBe('完成听写')

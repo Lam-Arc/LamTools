@@ -112,7 +112,7 @@ it('opens Voice from Windows first-run landing and after the preference step', a
     await flushPromises()
     await wizard.get('[data-onboarding-preferences]').trigger('submit')
     await flushPromises()
-    expect(wizard.get('[data-onboarding-voice]').exists()).toBe(true)
+    expect(wizard.find('[data-onboarding-voice]').exists()).toBe(true)
     expect(savePreferences).toHaveBeenCalledOnce()
     expect(wizard.emitted('finish')).toBeUndefined()
     await wizard.get('[data-onboarding-voice-finish]').trigger('click')
@@ -243,7 +243,7 @@ it('does not animate a preinstalled module, and sees known zero only with an act
     expect(recognition.classes()).not.toContain('voice-download--complete')
     const reading = voice.get('[data-voice-module="reading"]')
     expect(reading.get('progress').attributes('value')).toBe('0')
-    expect(reading.get('button').find('.voice-download__sweep').exists()).toBe(false)
+    expect(reading.find('button').find('.voice-download__sweep').exists()).toBe(false)
     expect(reading.get('button').get('.voice-download__fill').attributes('style')).toContain('--voice-download-progress: 0')
   } finally { voice.unmount() }
 })

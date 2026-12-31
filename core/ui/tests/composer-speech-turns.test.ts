@@ -26,27 +26,35 @@ beforeEach(() => {
   replies = []
   vi.mocked(capturePcm).mockImplementation(async (onFrame) => {
     frame = onFrame
-    return { stop }
+    return { stop, setMuted: vi.fn() }
   })
   vi.mocked(splitNative).mockImplementation(async (_cmd, args) => {
     const { kind } = args.request as { kind: string }
     if (kind === 'feed') return replies.shift()
     if (kind === 'finish') return { text: '' }
-    if (kind === 'install_turns') turnsReady = true
-    return { ready: ['mixed'], downloads: {}, busy: false, turns_ready: turnsReady, turns_download: 643_854 }
+    return { ready: ['mixed'], downloads: {}, busy: false, turns_ready: turnsReady, turns_download: turnsReady ? 0 : 643_854 }
   })
 })
 
-it('does not activate the microphone or download anything until the user selects continuous speech', async () => {
+// user:“不需要选择环境”+(Windows 使用内置检测组件，组件缺失时保持禁用，不自动下载或打开麦克风。)
+it('disables continuous speech when the Windows component is unavailable', async () => {
   turnsReady = false
   const view = await open()
+  const turns = view.get('[data-speech-turns]')
+  expect((turns.element as HTMLButtonElement).disabled).toBe(true)
+  await turns.trigger('click')
+  await flushPromises()
+  expect(vi.mocked(splitNative).mock.calls.map(([,args])=>args.request)).toEqual([{kind:'status'}])
+  expect(capturePcm).not.toHaveBeenCalled()
+})
+
+it('starts a ready continuous recognizer only on request, without a download', async () => {
+  const view = await open()
+  expect(vi.mocked(splitNative).mock.calls.map(([,args])=>args.request)).toEqual([{kind:'status'}])
   expect(capturePcm).not.toHaveBeenCalled()
   await view.get('[data-speech-turns]').trigger('click')
   await flushPromises()
-  expect(splitNative).toHaveBeenCalledWith('native_dictation', { request: { kind: 'install_turns' } })
-  expect(capturePcm).not.toHaveBeenCalled()
-  await view.get('[data-speech-turns]').trigger('click')
-  await flushPromises()
+  expect(splitNative).toHaveBeenCalledTimes(2)
   expect(capturePcm).toHaveBeenCalledTimes(1)
   expect(splitNative).toHaveBeenCalledWith('native_dictation', {
     request: expect.objectContaining({ kind: 'begin', pack: 'mixed', turns: true }),
