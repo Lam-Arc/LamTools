@@ -8,7 +8,7 @@ import desktopConfig from '../../desktop/src-tauri/tauri.conf.json'
 
 const backend = 'http://127.0.0.1:54491'
 
-function openLibrary(name: string, thumb: object = {}) {
+function openLibrary(name: string, thumb: Record<string, unknown> = {}) {
   const path = `C:/图片；示例/${name}`
   const item = { path, name, size: 1_220_036 }
   const requestRpc = vi.fn(async (method: string) => {
@@ -30,7 +30,10 @@ it('loads the original PNG through CORS in the side panel and fullscreen', async
     await wrapper.get('[data-path]').trigger('click')
     await flushPromises()
     const image = wrapper.get('.lf-image-stage img')
-    const url = new URL(image.attributes('src'))
+    // user:“优化现有的，但是不加新功能”+(没有图片地址应单独报错，不能把空地址解析成页面地址。)
+    const src = image.attributes('src')
+    if (!src) throw new Error('Missing original image URL')
+    const url = new URL(src)
     expect(url.origin).toBe(backend)
     expect(url.searchParams.get('path')).toBe(path)
     expect(image.attributes('crossorigin')).toBe('anonymous')

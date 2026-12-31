@@ -6,6 +6,7 @@ import MaterialsView from '@/components/MaterialsView.vue'
 import LibraryNotesView from '@/components/LibraryNotesView.vue'
 import LibraryHomeView from '@/components/LibraryHomeView.vue'
 import { setPluginAssetBase } from '@/plugins/assets'
+import type UiSelect from '@/components/UiSelect.vue'
 
 it('continues scrolling a smart collection through its own endpoint', async () => {
   const requestRpc = vi.fn(async (method: string, params?: Record<string, unknown>) => {
@@ -146,7 +147,8 @@ it('opens a Markdown search hit in the same Library and previews its attachment'
     await flushPromises()
     expect(wrapper.text()).toContain('Original brief')
     expect(requestRpc).toHaveBeenCalledWith('libraryfs.stat', { path: file })
-    await wrapper.get('[data-library-category="knowledge"]').trigger('click')
+    // user:“不要改别人要实现的功能”+(按现有笔记分区返回，仍须定位到原文。)
+    await wrapper.get('[data-library-section="notes"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-library-note="Plan.md"]').attributes('aria-current')).toBe('page')
   } finally {
@@ -163,7 +165,7 @@ it('combines the query with a folder, tag and rating in the same search', async 
     await wrapper.get('button[aria-label="筛选"]').trigger('click')
     await wrapper.get('[data-library-filter-scope]').setValue('E:/media')
     await wrapper.get('[data-library-filter-tags]').setValue('poster,design')
-    await wrapper.getComponent('[data-library-filter-rating]').vm.$emit('update:modelValue', '4')
+    await wrapper.getComponent<typeof UiSelect>('[data-library-filter-rating]').vm.$emit('update:modelValue', '4')
     await wrapper.get('[data-library-apply-filters]').trigger('submit')
     await flushPromises()
     expect(requestRpc).toHaveBeenLastCalledWith('libraryfs.search', expect.objectContaining({

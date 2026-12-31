@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
 import MaterialsView from '../src/components/MaterialsView.vue'
+import type UiSelect from '@/components/UiSelect.vue'
 
 /**
  * user:“库本身的全局与项目划分也仅是一个文件划分”+(资料库默认是全局库：
@@ -86,13 +87,14 @@ describe('资料库 · 全局库', () => {
       artifact('a2', '乙.md', 'p2'),
     ])
 
-    await wrapper.getComponent('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p2')
+    // user:“不要改别人要实现的功能”+(使用真实项目筛选器的事件类型。)
+    await wrapper.getComponent<typeof UiSelect>('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p2')
     await flushPromises()
     expect(calls.filter(call => call.method === 'artifact.list').pop()?.params).toMatchObject({ project_id: 'p2' })
     expect(wrapper.findAll('[data-material]')).toHaveLength(1)
     expect(wrapper.get('[data-materials-usage]').text()).toContain('乙项目')
 
-    await wrapper.getComponent('[data-materials-project-filter]').vm.$emit('update:modelValue', '')
+    await wrapper.getComponent<typeof UiSelect>('[data-materials-project-filter]').vm.$emit('update:modelValue', '')
     await flushPromises()
     expect(calls.filter(call => call.method === 'artifact.list').pop()?.params).toMatchObject({ all_projects: true })
     expect(wrapper.findAll('[data-material]')).toHaveLength(2)
@@ -121,7 +123,7 @@ describe('资料库 · 全局库', () => {
     const { wrapper } = await mountView([artifact('a1', '甲.md', 'p1', { folder: '素材' })])
 
     expect(wrapper.find('[data-materials-tab="folders"]').exists()).toBe(false)
-    await wrapper.getComponent('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p1')
+    await wrapper.getComponent<typeof UiSelect>('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p1')
     await flushPromises()
     expect(wrapper.find('[data-materials-tab="folders"]').exists()).toBe(true)
 
@@ -135,7 +137,7 @@ it('只有一个项目时仍可进入它的归档文件夹', async () => {
     [{ id: 'p1', name: '甲项目' }],
   )
 
-  await wrapper.getComponent('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p1')
+  await wrapper.getComponent<typeof UiSelect>('[data-materials-project-filter]').vm.$emit('update:modelValue', 'p1')
   await flushPromises()
   await wrapper.get('[data-materials-tab="folders"]').trigger('click')
   await wrapper.get('[data-materials-folder="素材"]').trigger('click')

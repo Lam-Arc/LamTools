@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
 import PlanLibraryView from '../src/components/PlanLibraryView.vue'
+import type UiSelect from '@/components/UiSelect.vue'
 import type { CorePlanLibraryEntry, CoreProjectClient } from '../src/projects/client'
 
 /**
@@ -43,6 +44,7 @@ function fakeClient(entries: CorePlanLibraryEntry[], content = ''): CoreProjectC
     })),
     createPlanLibraryFile: vi.fn(async (_projectId: string, name: string, folder = '', type = '', topic = '') => ({
       entry: entry({
+        revision: 'created-revision',
         name: `${name}.md`,
         path: folder ? `方案/${folder}/${name}.md` : `方案/${name}.md`,
         folder,
@@ -102,16 +104,16 @@ describe('方案体系界面', () => {
     expect(wrapper.get('[data-plan-type="SPEC"]').text()).toContain('技术规范')
     expect(wrapper.text()).toContain('Sunday Memory')
 
-    await wrapper.getComponent('[data-plan-filter-type]').vm.$emit('update:modelValue', 'EXP')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-filter-type]').vm.$emit('update:modelValue', 'EXP')
     await settled()
     expect(wrapper.findAll('[data-library-entry]').map(el => el.attributes('data-library-entry'))).toEqual(['记忆实验.md'])
 
-    await wrapper.getComponent('[data-plan-filter-type]').vm.$emit('update:modelValue', '')
-    await wrapper.getComponent('[data-plan-filter-topic]').vm.$emit('update:modelValue', 'Sunday Memory')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-filter-type]').vm.$emit('update:modelValue', '')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-filter-topic]').vm.$emit('update:modelValue', 'Sunday Memory')
     await settled()
     expect(wrapper.findAll('[data-library-entry]')).toHaveLength(2)
 
-    await wrapper.getComponent('[data-plan-filter-topic]').vm.$emit('update:modelValue', '')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-filter-topic]').vm.$emit('update:modelValue', '')
     await wrapper.get('[data-plan-phase="doing"]').trigger('click')
     await settled()
     expect(wrapper.findAll('[data-library-entry]').map(el => el.attributes('data-library-entry'))).toEqual(['记忆实验.md'])
@@ -174,9 +176,9 @@ describe('方案体系界面', () => {
 
     await wrapper.get('[data-plan-meta-toggle]').trigger('click')
     expect(wrapper.find('[data-plan-meta-panel]').exists()).toBe(true)
-    await wrapper.getComponent('[data-plan-meta-type]').vm.$emit('update:modelValue', 'PRD')
-    await wrapper.getComponent('[data-plan-meta-design]').vm.$emit('update:modelValue', 'archived')
-    await wrapper.getComponent('[data-plan-meta-impl]').vm.$emit('update:modelValue', 'review')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-meta-type]').vm.$emit('update:modelValue', 'PRD')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-meta-design]').vm.$emit('update:modelValue', 'archived')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-meta-impl]').vm.$emit('update:modelValue', 'review')
     await wrapper.get('[data-plan-meta-topic]').setValue('计费')
     await wrapper.get('[data-plan-meta-save]').trigger('click')
     await settled(); await settled()
@@ -217,12 +219,29 @@ describe('方案体系界面', () => {
     await wrapper.get('[data-library-create]').trigger('click')
     expect(wrapper.find('[data-library-dialog-type]').exists()).toBe(true)
     await wrapper.get('[data-library-dialog-input="create-plan"]').setValue('计费重构')
-    await wrapper.getComponent('[data-library-dialog-type]').vm.$emit('update:modelValue', 'PRD')
+    await wrapper.getComponent<typeof UiSelect>('[data-library-dialog-type]').vm.$emit('update:modelValue', 'PRD')
     await wrapper.get('[data-library-dialog-submit]').trigger('click')
     await settled(); await settled()
 
     expect(client.createPlanLibraryFile).toHaveBeenCalledWith('proj-1', '计费重构', '', 'PRD', '')
     wrapper.unmount()
+  })
+
+  it('does not overwrite an import target without its creation revision', async () => {
+    const client = fakeClient([])
+    vi.mocked(client.createPlanLibraryFile).mockResolvedValueOnce({
+      entry: entry({ name: '旧方案.md', path: '方案/旧方案.md' }),
+    })
+    const importPlanFile = async () => ({ name: '旧方案.md', text: '# 旧方案' })
+    const wrapper = mount(PlanLibraryView, { props: { client, projectId: 'proj-1', importPlanFile } })
+    try {
+      await settled()
+      await wrapper.get('[data-library-import]').trigger('click')
+      await settled()
+      expect(client.createPlanLibraryFile).toHaveBeenCalledTimes(1)
+      expect(client.writeFile).not.toHaveBeenCalled()
+      expect(wrapper.get('[role="alert"]').text()).toContain('无法确认刚建立的方案版本')
+    } finally { wrapper.unmount() }
   })
 
   it('imports an existing markdown file instead of asking for a form', async () => {
@@ -237,7 +256,8 @@ describe('方案体系界面', () => {
     await settled(); await settled(); await settled()
 
     expect(client.createPlanLibraryFile).toHaveBeenCalledWith('proj-1', '旧方案', '', '', '')
-    expect(client.writeFile).toHaveBeenCalledWith('proj-1', '方案/旧方案.md', imported)
+    // user:“不要改别人要实现的功能”+(导入正文时必须校验新建文件的版本。)
+    expect(client.writeFile).toHaveBeenCalledWith('proj-1', '方案/旧方案.md', imported, 'created-revision')
     wrapper.unmount()
   })
 
@@ -252,12 +272,12 @@ describe('方案体系界面', () => {
     expect(wrapper.findAll('[data-library-entry]').map(el => el.attributes('data-library-entry')))
       .toEqual(['A方案.md', 'B方案.md'])
 
-    await wrapper.getComponent('[data-plan-sort]').vm.$emit('update:modelValue', 'name')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-sort]').vm.$emit('update:modelValue', 'name')
     await settled()
     expect(wrapper.findAll('[data-library-entry]').map(el => el.attributes('data-library-entry')))
       .toEqual(['A方案.md', 'B方案.md'])
 
-    await wrapper.getComponent('[data-plan-sort]').vm.$emit('update:modelValue', 'type')
+    await wrapper.getComponent<typeof UiSelect>('[data-plan-sort]').vm.$emit('update:modelValue', 'type')
     await settled()
     // 同为 SPEC 时按修改时间新到旧。
     expect(wrapper.findAll('[data-library-entry]')).toHaveLength(2)

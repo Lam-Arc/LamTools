@@ -258,7 +258,8 @@ describe('WikiView chrome', () => {
 
 
 describe('WikiView recovery', () => {
-  function mountWith(rpc: ReturnType<typeof vi.fn>) {
+  // user:“优化现有的，但是不加新功能”+(按 Wiki 实际请求接口验证失败后可重试。)
+  function mountWith(rpc: InstanceType<typeof WikiView>['$props']['requestRpc']) {
     return mount(WikiView, {
       props: { requestRpc: rpc },
       global: { stubs: { MarkdownRenderer: InlineMarkdown } },
@@ -283,7 +284,7 @@ describe('WikiView recovery', () => {
     await settle()
 
     expect(wrapper.get('[data-wiki-error]').text()).toContain('文档列表读取失败')
-    expect(wrapper.get('[data-wiki-retry]').exists()).toBe(true)
+    expect(wrapper.find('[data-wiki-retry]').exists()).toBe(true)
 
     fail = false
     await wrapper.get('[data-wiki-retry]').trigger('click')
@@ -324,7 +325,7 @@ describe('WikiView recovery', () => {
     await settle()
 
     expect(wrapper.get('[data-wiki-empty]').text()).toContain('没有随包文档')
-    expect(wrapper.get('[data-wiki-retry]').exists()).toBe(true)
+    expect(wrapper.find('[data-wiki-retry]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

@@ -82,7 +82,7 @@ it('keeps chat Markdown compact before and after a reply finishes streaming', as
           ]) {
             const style = css ? await page.addStyleTag({ content: css }) : null
             await article.screenshot({ path: join(captures, `${name}.png`) })
-            await style?.evaluate(element => element.remove())
+            await style?.evaluate(element => element.parentNode?.removeChild(element))
           }
         }
       }

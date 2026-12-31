@@ -3,10 +3,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import LocalFilesView from '@/components/LocalFilesView.vue'
 
+// user:“优化现有的，但是不加新功能”+(请求参数可省略，分页断言仍核对每次传入的游标与偏移。)
 const item = (name: string) => ({ path: 'E:/fixture/' + name, name, kind: 'document' })
 
 it('keeps scanning the same result window, including empty chunks, without duplicating rows', async () => {
-  const rpc = vi.fn(async (method: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (method: string, args: Record<string, unknown> = {}) => {
     if (method !== 'libraryfs.search') return {}
     if (!args.cursor) return { items: [item('first.txt')], has_more: true, scan_pending: true, cursor: 's1' }
     if (args.cursor === 's1') return { items: [], has_more: true, scan_pending: true, cursor: 's2' }
@@ -17,7 +18,7 @@ it('keeps scanning the same result window, including empty chunks, without dupli
     await flushPromises()
     expect(wrapper.findAll('[data-path]').map(row => row.attributes('data-path')))
       .toEqual(['E:/fixture/first.txt', 'E:/fixture/last.txt'])
-    const requests = rpc.mock.calls.filter(([method]) => method === 'libraryfs.search').map(([, args]) => args)
+    const requests = rpc.mock.calls.filter(([method]) => method === 'libraryfs.search').map(([, args = {}]) => args)
     expect(requests.map(({ offset, limit, cursor }) => [offset, limit, cursor]))
       .toEqual([[0, 60, undefined], [1, 59, 's1'], [1, 59, 's2']])
     expect(requests.every(args => args.resumable === true)).toBe(true)
@@ -26,7 +27,7 @@ it('keeps scanning the same result window, including empty chunks, without dupli
 
 it('does not send another stale scan after switching from search into a smart collection', async () => {
   let release: ((value: Record<string, unknown>) => void) | undefined
-  const rpc = vi.fn(async (method: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (method: string, args: Record<string, unknown> = {}) => {
     if (method === 'libraryfs.search') {
       return new Promise<Record<string, unknown>>(resolve => { release = resolve })
     }
@@ -56,7 +57,7 @@ it('does not send another stale scan after switching from search into a smart co
 
 it('restarts at offset zero rather than append stale rows when a cursor expires', async () => {
   let initial = true
-  const rpc = vi.fn(async (method: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (method: string, args: Record<string, unknown> = {}) => {
     if (method !== 'libraryfs.search') return {}
     if (args.cursor) return { error: { code: 'invalid_search_cursor', message: 'expired' } }
     if (initial) {
@@ -71,7 +72,7 @@ it('restarts at offset zero rather than append stale rows when a cursor expires'
     expect(wrapper.findAll('[data-path]').map(row => row.attributes('data-path')))
       .toEqual(['E:/fixture/fresh.txt'])
     expect(rpc.mock.calls.filter(([method]) => method === 'libraryfs.search')
-      .map(([, args]) => args.offset)).toEqual([0, 1, 0])
+      .map(([, args]) => args?.offset)).toEqual([0, 1, 0])
   } finally { wrapper.unmount() }
 })
 
@@ -79,7 +80,7 @@ it('restarts at offset zero rather than append stale rows when a cursor expires'
 
 it('stops after one restart if even the new scan loses its cursor', async () => {
   let starts = 0
-  const rpc = vi.fn(async (method: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (method: string, args: Record<string, unknown> = {}) => {
     if (method !== 'libraryfs.search') return {}
     if (args.cursor) return { error: { code: 'invalid_search_cursor', message: 'expired' } }
     if (++starts > 2) return { items: [item('unexpected-third-search.txt')], total: 1 }
