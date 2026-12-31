@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { t } from '@/i18n/index.ts'
 import DevicePairingSheet from '@/components/DevicePairingSheet.vue'
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PairedDevice } from '@/app/remoteSession'
 import RemoteConnectionProgress from '../../../ui/src/components/RemoteConnectionProgress.vue'
 import { RemoteConnectionTimeout } from '../../../ui/src/remote-desktop/connection-progress'
@@ -200,6 +200,15 @@ function onBack(event: Event) {
   event.preventDefault()
   void dismiss()
 }
+// user:“优化现有的，但是不加新功能”+(切换设备后丢弃上一次准备、拨号和等待中的回执，旧地址不能变成新配对码。)
+watch([() => props.device?.id, () => props.device?.ticket], () => {
+  reset()
+  retireDial()
+  lastTicket = ''
+  code.value = ''
+  showCode.value = false
+  change('error', props.device ? '设备已更换，请重试。' : '这台电脑需要重新配对。')
+})
 onMounted(() => {
   window.addEventListener('sunday:back', onBack)
   document.addEventListener('visibilitychange', onVisibility)

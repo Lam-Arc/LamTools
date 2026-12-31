@@ -1,19 +1,30 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { invoke } from '@tauri-apps/api/core'
+import { readResumeTicket, readTicket } from '@/app/remoteSession'
 import AndroidRemoteConnect from '@/components/AndroidRemoteConnect.vue'
 import RemoteConnectionPanel from '@/components/RemoteConnectionPanel.vue'
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
-const native = vi.mocked(invoke)
+const native = vi.hoisted(() => vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>())
+vi.mock('@tauri-apps/api/core', () => ({ invoke: native }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }))
 const invited = 'sunday3:fixture-only-not-a-real-ticket'
 const resume = 'sunday1:fixture-only-not-a-real-address'
 const paired = { peer: 'fixture-pc', name: 'fixture-computer', resume }
 const waiting = '[pairing_pending] 等待电脑确认'
 type Attempt = { isSelectedInvite: boolean; hasPairIntent: boolean; explicitlyPaired: boolean; timeoutMs: unknown }
 
-// Both actual production Vue entry points see the same synthetic native
-// contract: Windows must approve the first valid invitation, and only a
+// user:“优化现有的，但是不加新功能”+(用现有的准备和打开回调观察连接结果，保留显式配对和电脑审批的要求)。
+function connectionCallbacks() {
+  type Props = InstanceType<typeof AndroidRemoteConnect>['$props']
+  return {
+    prepare: vi.fn<Props['prepare']>().mockResolvedValue('not-ready'),
+    complete: vi.fn<Props['complete']>().mockResolvedValue(true),
+  }
+}
+
+// Settings here exercises the shared panel in mobile mode, not the Android build override.
+// Both components see the same synthetic native contract:
+// Windows must approve the first valid invitation, and only a
 // matching explicit selection can persist the Android ordinary-file trust.
 // An accepted historical resume, by itself, does not create that trust.
 function fixture() {
@@ -62,17 +73,24 @@ afterEach(() => vi.useRealTimers())
 
 it.each(['settings', 'quick'] as const)('%s accepts a new scan after the same one ordinary confirmation and retains local consent', async (entry) => {
   const f = fixture()
-  native.mockImplementation(f.invokeContract as typeof invoke)
+  native.mockImplementation(f.invokeContract)
+  const callbacks = connectionCallbacks()
   const page = entry === 'settings'
     ? mount(RemoteConnectionPanel, { props: { platform: 'mobile', services: { invoke: f.invokeContract, copy: vi.fn() } } })
-    : mount(AndroidRemoteConnect)
+    : mount(AndroidRemoteConnect, { props: callbacks })
   try {
     await flushPromises()
-    await page.get(entry === 'settings' ? '[data-remote-scan]' : 'button.connect-primary').trigger('click')
+    await page.get('[data-remote-scan]').trigger('click')
     await flushPromises()
     expect(f.attempts).toHaveLength(1)
     expect(f.state()).toEqual({ approvedCount: 0, scans: 1, localTrust: false, lastResponsePeer: '' })
-    expect(page.emitted('ready')).toBeUndefined()
+    if (entry === 'quick') {
+      expect(callbacks.complete).not.toHaveBeenCalled()
+    } else {
+      expect(page.emitted('ready')).toBeUndefined()
+      expect(readTicket()).toBe('')
+      expect(readResumeTicket()).toBe('')
+    }
     f.approveExactlyOne()
     await vi.advanceTimersByTimeAsync(2500)
     await flushPromises()
@@ -83,8 +101,10 @@ it.each(['settings', 'quick'] as const)('%s accepts a new scan after the same on
     ])
     expect(f.state()).toEqual({ approvedCount: 1, scans: 1, localTrust: true, lastResponsePeer: paired.peer })
     if (entry === 'quick') {
-      expect(page.emitted('ready')).toHaveLength(1)
-      expect(page.emitted('ready')?.[0]?.[0]).toEqual(expect.objectContaining({ peer: paired.peer }))
+      expect(callbacks.complete).toHaveBeenCalledExactlyOnceWith({ ...paired, ticket: invited })
+    } else {
+      expect(readTicket()).toBe(resume)
+      expect(readResumeTicket()).toBe(resume)
     }
     await vi.advanceTimersByTimeAsync(6000)
     expect(f.attempts).toHaveLength(2)
@@ -93,15 +113,15 @@ it.each(['settings', 'quick'] as const)('%s accepts a new scan after the same on
 
 it('marks a newly entered code and a deliberate resubmit as the original explicit pair only', async () => {
   const observed: boolean[] = []
-  native.mockImplementation((async (command, args?: Record<string, unknown>) => {
+  native.mockImplementation(async (command, args) => {
     if (command !== 'p2p_connect') return null
     observed.push(args?.pairingIntent === true && args?.ticket === invited)
     throw '[dial_timeout] 连接断开了'
-  }) as typeof invoke)
-  const page = mount(AndroidRemoteConnect)
+  })
+  const callbacks = connectionCallbacks()
+  const page = mount(AndroidRemoteConnect, { props: callbacks })
   try {
-    await page.get('.connect-alternate').trigger('click')
-    await page.get('textarea').setValue(invited)
+    await page.get('[data-remote-ticket-input]').setValue(invited)
     await page.get('form').trigger('submit')
     await flushPromises()
     expect(observed).toEqual([true])
@@ -109,24 +129,24 @@ it('marks a newly entered code and a deliberate resubmit as the original explici
     await page.get('form').trigger('submit')
     await flushPromises()
     expect(observed).toEqual([true, true])
-    expect(page.emitted('ready')).toBeUndefined()
+    expect(callbacks.complete).not.toHaveBeenCalled()
   } finally { page.unmount() }
 })
 
 it('reuses explicit scan intent on the existing retry-this-code button without scanning again', async () => {
   const intent: boolean[] = []
   let scans = 0
-  native.mockImplementation((async (command, args?: Record<string, unknown>) => {
+  native.mockImplementation(async (command, args) => {
     if (command === 'p2p_scan') { scans++; return { ticket: invited } }
     if (command !== 'p2p_connect') return null
     intent.push(args?.pairingIntent === true && args?.ticket === invited)
     throw '[dial_timeout] 连接断开了'
-  }) as typeof invoke)
-  const page = mount(AndroidRemoteConnect)
+  })
+  const page = mount(AndroidRemoteConnect, { props: connectionCallbacks() })
   try {
-    await page.get('button.connect-primary').trigger('click')
+    await page.get('[data-remote-scan]').trigger('click')
     await flushPromises()
-    const reuse = page.findAll('button').find(item => item.text() === '用当前配对码重试')
+    const reuse = page.findAll('button').find(item => item.text() === '用刚才的配对码重试')
     expect(reuse).toBeDefined()
     await reuse!.trigger('click')
     await flushPromises()
@@ -138,16 +158,18 @@ it('reuses explicit scan intent on the existing retry-this-code button without s
 it.each(['resume-address', 'historical-invite-shaped-entry'] as const)('keeps an already-trusted %s automatic without a new pairing intent', async (kind) => {
   const oldTicket = kind === 'resume-address' ? resume : invited
   const calls: boolean[] = []
-  native.mockImplementation((async (command, args?: Record<string, unknown>) => {
+  native.mockImplementation(async (command, args) => {
     if (command !== 'p2p_connect') return null
     calls.push(args?.ticket === oldTicket && !!args && !Object.hasOwn(args, 'pairingIntent'))
     return paired // fixture Windows already trusts this exact client identity
-  }) as typeof invoke)
-  const page = mount(AndroidRemoteConnect, { props: { device: { id: paired.peer, name: paired.name, ticket: oldTicket } } })
+  })
+  const callbacks = connectionCallbacks()
+  const page = mount(AndroidRemoteConnect, { props: { ...callbacks, device: { id: paired.peer, name: paired.name, ticket: oldTicket } } })
   try {
     await flushPromises()
+    expect(callbacks.prepare).toHaveBeenCalledExactlyOnceWith(paired.peer)
     expect(calls).toEqual([true])
-    expect(page.emitted('ready')).toHaveLength(1)
+    expect(callbacks.complete).toHaveBeenCalledExactlyOnceWith({ ...paired, ticket: oldTicket })
     expect(page.find('textarea').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(6000)
     expect(calls).toEqual([true])
@@ -157,19 +179,53 @@ it.each(['resume-address', 'historical-invite-shaped-entry'] as const)('keeps an
 it('does not turn an in-flight saved invitation-shaped address into consent when the component props change', async () => {
   let rejectDial: (error: unknown) => void = () => { throw new Error('no pending fixture') }
   const intentFlags: boolean[] = []
-  native.mockImplementation((async (command, args?: Record<string, unknown>) => {
+  native.mockImplementation(async (command, args) => {
     if (command !== 'p2p_connect') return null
     intentFlags.push(args?.pairingIntent === true)
     return new Promise((_, reject) => { rejectDial = reject })
-  }) as typeof invoke)
-  const page = mount(AndroidRemoteConnect, { props: { device: { id: paired.peer, name: paired.name, ticket: invited } } })
+  })
+  const callbacks = connectionCallbacks()
+  const page = mount(AndroidRemoteConnect, { props: { ...callbacks, device: { id: paired.peer, name: paired.name, ticket: invited } } })
   try {
+    await flushPromises()
+    expect(intentFlags).toEqual([false])
     await page.setProps({ device: undefined })
     rejectDial(waiting)
     await flushPromises()
     await vi.advanceTimersByTimeAsync(6000)
     expect(intentFlags).toEqual([false])
-    expect(page.emitted('ready')).toBeUndefined()
+    expect(callbacks.complete).not.toHaveBeenCalled()
     expect(page.get('[role=alert]').text()).toContain('需要重新配对')
+    expect(page.text()).not.toContain('用刚才的配对码重试')
+  } finally { page.unmount() }
+})
+
+it.each(['prepare', 'dial'] as const)('ignores a paired %s result when the selected device disappears', async stage => {
+  const callbacks = connectionCallbacks()
+  let release!: () => void
+  const later = new Promise<void>(resolve => { release = resolve })
+  if (stage === 'prepare') callbacks.prepare.mockImplementation(async () => {
+    await later
+    return 'not-ready'
+  })
+  const attempts: string[] = []
+  native.mockImplementation(async (command, args) => {
+    if (command !== 'p2p_connect') return null
+    attempts.push(String(args?.ticket))
+    await later
+    return paired
+  })
+  const page = mount(AndroidRemoteConnect, { props: {
+    ...callbacks, device: { id: paired.peer, name: paired.name, ticket: resume },
+  } })
+  try {
+    await flushPromises()
+    await page.setProps({ device: undefined })
+    release()
+    await flushPromises()
+    expect(attempts).toEqual(stage === 'prepare' ? [] : [resume])
+    expect(callbacks.complete).not.toHaveBeenCalled()
+    expect(page.text()).not.toContain('用刚才的配对码重试')
+    expect(page.get('[data-remote-scan]').attributes('disabled')).toBeUndefined()
   } finally { page.unmount() }
 })
