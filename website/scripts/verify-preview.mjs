@@ -53,6 +53,17 @@ function rectInside(rect, viewport, tolerance = 1) {
 
 async function inspect(page, label) {
   const frame = await getPreviewFrame(page)
+  // Trigger offscreen lazy images for this check without scrolling the host.
+  // CodeMirror inserts an empty aria-hidden image as a cursor position.
+  const checkImages = async () => {
+    const images = Array.from(document.images).filter(image => !image.matches('img.cm-widgetBuffer[aria-hidden="true"]:not([src]):not([srcset])'))
+    await Promise.all(images.map(async image => {
+      if (image.loading === 'lazy') image.loading = 'eager'
+      await image.decode()
+    }))
+    return images.every(image => image.complete && image.naturalWidth > 0)
+  }
+  const [iconReady, previewImagesReady] = await Promise.all([page.evaluate(checkImages), frame.evaluate(checkImages)])
   const host = await page.evaluate(() => ({
     theme: document.documentElement.dataset.siteTheme,
     pageScrollY: Math.round(window.scrollY),
@@ -67,7 +78,6 @@ async function inspect(page, label) {
       return [`${element.tagName.toLowerCase()}${classes} [${Math.round(rect.left)}, ${Math.round(rect.right)}]`]
     }).slice(0, 12),
     downloadPath: document.querySelector('#download a[download]')?.getAttribute('href'),
-    iconReady: Array.from(document.querySelectorAll('img')).every((image) => image.complete && image.naturalWidth > 0),
   }))
   const embedded = await frame.evaluate(() => {
     const toRect = (element) => {
@@ -85,7 +95,8 @@ async function inspect(page, label) {
     const shell = document.querySelector('.workspace-shell')
     const main = document.querySelector('.workspace-main')
     const composer = document.querySelector('.floating-composer')
-    const titlebar = document.querySelector('.titlebar')
+    const titlebar = document.querySelector('.window-controls')
+    const threadHeader = document.querySelector('.thread-header')
     const thread = document.querySelector('.thread')
     const style = shell ? getComputedStyle(shell) : null
     const titlebarStyle = titlebar ? getComputedStyle(titlebar) : null
@@ -95,9 +106,12 @@ async function inspect(page, label) {
       main: toRect(main),
       composer: toRect(composer),
       titlebar: toRect(titlebar),
+      threadHeader: toRect(threadHeader),
       titlebarVisible: Boolean(
         titlebar
         && titlebarStyle
+        && threadHeader?.getClientRects().length
+        && titlebar.querySelectorAll('button').length >= 3
         && titlebar.getClientRects().length > 0
         && titlebarStyle.display !== 'none'
         && titlebarStyle.visibility !== 'hidden'
@@ -114,7 +128,6 @@ async function inspect(page, label) {
       } : null,
       documentOverflow: document.documentElement.scrollWidth > window.innerWidth + 1
         || document.documentElement.scrollHeight > window.innerHeight + 1,
-      iconReady: Array.from(document.querySelectorAll('img')).every((image) => image.complete && image.naturalWidth > 0),
       coreTheme: style ? {
         main: style.getPropertyValue('--theme-main-background').trim(),
         text: style.getPropertyValue('--theme-main-text').trim(),
@@ -133,6 +146,7 @@ async function inspect(page, label) {
 
   const snapshot = {
     ...host,
+    iconReady,
     productAppMounted: Boolean(embedded.shell),
     previewContained: Boolean(
       embedded.shell
@@ -147,8 +161,9 @@ async function inspect(page, label) {
       embedded.titlebarVisible
       && embedded.titlebar
       && rectInside(embedded.titlebar, embedded.viewport)
+      && rectInside(embedded.threadHeader, embedded.viewport)
     ),
-    embedded,
+    embedded: { ...embedded, iconReady: previewImagesReady },
   }
   return snapshot
 }
@@ -159,7 +174,9 @@ async function inspectSettingsContainment(page, label) {
   await stage.scrollIntoViewIfNeeded()
   const frame = await getPreviewFrame(page)
   const hostScrollBefore = await page.evaluate(() => Math.round(window.scrollY))
-  await frame.getByRole('button', { name: '打开设置', exact: true }).click()
+  // user:“优化现有的，但是不加新功能”+(从当前工作区菜单进入设置，仍验证弹层边界和外页滚动。)
+  await frame.getByRole('button', { name: /与工作区菜单$/ }).click()
+  await frame.getByRole('menuitem', { name: '设置', exact: true }).click()
   await frame.locator('.settings-page').waitFor({ state: 'visible', timeout: 10_000 })
   const result = await frame.evaluate(() => {
     const page = document.querySelector('.settings-page')

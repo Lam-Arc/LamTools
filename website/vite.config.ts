@@ -1,7 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import desktop from '../core/desktop/package.json'
+import desktop from '../core/desktop/package.json' with { type: 'json' }
 
 // 官网展示区直接复用 core/ui 的真实组件与样式（保证像素级一致）。
 // 关键：vue 必须 alias 到本项目的单例，否则 core/ui 组件会加载第二份 vue 实例导致白屏。
