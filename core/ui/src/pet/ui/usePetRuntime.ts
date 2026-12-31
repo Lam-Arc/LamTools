@@ -27,6 +27,7 @@ import type { MonitorInfo, OverlayBounds } from '../bridge.ts'
 import { analyzeImport, type ImportAnalysis, type ImportScanResult } from '../assets/importer.ts'
 import { packNameFrom, readSundayPetZip } from '../assets/zip.ts'
 import { createDefaultSkinCanvas } from '../render/blockySkin.ts'
+import { occlusionHoles, subtractRect } from '../render/occlusion.ts'
 import type { AnimationMap } from '../engine/sprite.ts'
 import { createThreePetLayer, type ThreePetLayer } from '../render/threeLayer.ts'
 import type { RenderablePet } from '../render/types.ts'
@@ -90,6 +91,13 @@ export function usePetRuntime() {
   const monitors = ref<MonitorInfo[]>([])
   /** 真实桌面窗口（物理像素）：局部遮挡裁剪与 L2 地形共用一次枚举结果。 */
   const windowsRef = ref<{ x: number; y: number; width: number; height: number }[]>([])
+  // user:“不要改别人要实现的功能”+(仅裁掉局部遮挡模式下看不见的角色命中区，卡片和气泡保持独立。)
+  const blocked = computed(() => {
+    if (config.zMode !== 'clip' || !windowsRef.value.length) return []
+    const { holes, coversAll } = occlusionHoles(overlay, windowsRef.value, overlay)
+    if (coversAll) return [overlay]
+    return holes.map(hole => ({ ...hole, x: hole.x + overlay.x, y: hole.y + overlay.y }))
+  })
   const cursor = reactive({ x: 0, y: 0, inside: false })
   const errors = ref<RuntimeError[]>([])
   const ready = ref(false)
@@ -1230,7 +1238,9 @@ export function usePetRuntime() {
     // (穿透矩形 = 交互 Hitbox（画出来的粉色框），不再上报整个精灵框：
     //  透明边距不该吃掉鼠标，画出来的框也必须就是能点到的框。)
     for (const rect of instance.interactionRects()) {
-      rects.push([rect.x, rect.y, rect.width, rect.height])
+      for (const piece of subtractRect(rect, blocked.value)) {
+        rects.push([piece.x, piece.y, piece.width, piece.height])
+      }
     }
     // 轮盘的命中矩形在 Ping 自己的覆盖层窗口里上报（与桌宠窗口互不影响）。
     pushDomInteractiveRects(rects)
@@ -1626,6 +1636,7 @@ export function usePetRuntime() {
   // -------------------------------------------------------------------------
 
   function hitPet(x: number, y: number) {
+    if (blocked.value.some(r => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)) return null
     return world.value?.hitTest({ x, y }) || null
   }
 
