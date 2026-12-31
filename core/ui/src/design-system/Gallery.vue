@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import SundaySwitch from '@/components/SundaySwitch.vue'
 import SpeedChart from '../../../src/lamtools_core/plugins/bundled/network-exploration/ui/src/SpeedChart.vue'
 import AttachmentTray from '@/components/AttachmentTray.vue'
 import attachmentSource from '@/components/AttachmentTray.vue?raw'
-import type { CoreAttachment } from '@/types.ts'
+import type { CoreAttachment, CoreSessionListItem } from '@/types.ts'
 import SundayRange from '@/components/SundayRange.vue'
 import SundayProgress from '@/components/SundayProgress.vue'
 import SundaySegmented from '@/components/SundaySegmented.vue'
@@ -539,7 +539,7 @@ const galleryProjectRulesSaved = ref(false)
 async function saveGalleryProjectRules(content: string): Promise<boolean> { galleryProjectRules.value = content; galleryProjectRulesSaved.value = true; return true }
 function updateGalleryProjectVisual(iconKey: CoreProjectIconKey, colorKey: CoreProjectColorKey) { galleryProject.value = { ...galleryProject.value, iconKey, colorKey } }
 const gallerySearchResult = ref('')
-const gallerySearchSessions = [{ id: 'sample-session', title: '示例任务', status: 'idle', updatedAt: '' }]
+const gallerySearchSessions: CoreSessionListItem[] = [{ id: 'sample-session', title: '示例任务', status: 'idle', createdAt: '2026-01-01T00:00:00Z', updatedAt: '' }]
 async function sampleSearchRpc(method: string): Promise<Record<string, unknown>> {
   if (method === 'plugin.system.list') return { plugins: [{ name: 'sample-plugin', description: '示例插件', enabled: true }] }
   if (method === 'skill.list') return { skills: [] }
@@ -961,10 +961,13 @@ watch(safeMax, max => { if (range.value > max) range.value = max })
 // user:“确保视觉、功能和交互不退化”+(预览浅暗主题时连同传送到 body 的菜单一起切换，并在退出后恢复原值)
 const rootStyle = document.documentElement.style
 const initial = Object.fromEntries(Object.keys(themeToCSSVars(SUNDAY_DARK_THEME)).map(key => [key, { value: rootStyle.getPropertyValue(key), priority: rootStyle.getPropertyPriority(key) }]))
-watch(theme, value => {
-  for (const [key, color] of Object.entries(themeToCSSVars(value === 'light' ? SUNDAY_LIGHT_THEME : SUNDAY_DARK_THEME))) rootStyle.setProperty(key, color)
-}, { immediate: true })
-onBeforeUnmount(() => {
+// user:“优化现有的，但是不加新功能”+(工作区卸载会清理根主题，先还原展厅当前主题，离开展厅再恢复宿主。)
+const galleryTheme = computed(() => theme.value === 'light' ? SUNDAY_LIGHT_THEME : SUNDAY_DARK_THEME)
+function applyGalleryTheme() {
+  for (const [key, color] of Object.entries(themeToCSSVars(galleryTheme.value))) rootStyle.setProperty(key, color)
+}
+watch(galleryTheme, applyGalleryTheme, { immediate: true })
+onUnmounted(() => {
   for (const [key, previous] of Object.entries(initial)) {
     if (previous.value) rootStyle.setProperty(key, previous.value, previous.priority)
     else rootStyle.removeProperty(key)
@@ -1013,7 +1016,7 @@ onBeforeUnmount(() => {
           <span data-gallery-canvas-position>节点位置：{{ galleryCanvas.nodes.find(node => node.id === 'sample-finish')?.position }}</span><span>本地更新次数：<span data-gallery-canvas-updates>{{ galleryCanvasUpdates }}</span> · 连线：<span data-gallery-canvas-edges>{{ galleryCanvas.edges.length }}</span></span>
         </template>
         <WindowControls v-else-if="item.name === 'WindowControls'" show-in-preview inline />
-        <SplitWorkspacePreview v-else-if="item.name === 'CoreWorkspace'" />
+        <SplitWorkspacePreview v-else-if="item.name === 'CoreWorkspace'" :theme="galleryTheme" @vue:unmounted="applyGalleryTheme" />
         <SplitFilePreview v-else-if="item.name === 'CoreSplitPreview'" />
         <LightboxPreview v-else-if="item.name === 'PreviewLightbox'" />
         <template v-else-if="item.name === 'CoreStartPage'">
@@ -1092,7 +1095,7 @@ onBeforeUnmount(() => {
         </template>
         <template v-else-if="item.name === 'PluginMarket'">
           <label><input v-model="galleryMarketFail" class="sunday-checkbox" type="checkbox" data-market-fail />模拟安装失败</label>
-          <div class="loadtools-preview" :style="settingsThemeVars(theme === 'light' ? SUNDAY_LIGHT_THEME : SUNDAY_DARK_THEME)"><PluginMarket :key="galleryMarketVersion" :request-rpc="sampleMarketRpc" :open-repository="url => galleryMarketLink = url" /></div>
+          <div class="loadtools-preview" :style="settingsThemeVars(theme === 'light' ? SUNDAY_LIGHT_THEME : SUNDAY_DARK_THEME)"><PluginMarket :key="galleryMarketVersion" :request-rpc="sampleMarketRpc" :open-repository="url => { galleryMarketLink = url }" /></div>
           <button type="button" class="btn btn--secondary" data-market-reset @click="resetGalleryMarket">重置示例</button>
           <span v-if="galleryMarketLink">本地链接示例：{{ galleryMarketLink }}</span>
         </template>
@@ -1125,7 +1128,8 @@ onBeforeUnmount(() => {
           <span v-if="galleryWorkflowGuardResult">本地选择：{{ galleryWorkflowGuardResult }}</span>
         </template>
         <template v-else-if="item.name === 'WorkflowQueuePanel'">
-          <WorkflowQueuePanel :items="galleryQueue" :history="galleryHistory" :selected-item="galleryQueueSelected" :on-inspect="entry => galleryQueueSelected = entry" :on-clear="clearGalleryQueue" :on-cancel="entry => galleryQueue = galleryQueue.filter(item => item.queue_id !== entry.queue_id)" :on-enqueue="() => galleryQueue.push(sampleQueueItem('新示例', 'queued'))" />
+          <!-- user:“优化现有的，但是不加新功能”+(队列预览的操作只更新本地示例)。 -->
+          <WorkflowQueuePanel :items="galleryQueue" :history="galleryHistory" :selected-item="galleryQueueSelected" :on-inspect="entry => { galleryQueueSelected = entry }" :on-clear="clearGalleryQueue" :on-cancel="entry => { galleryQueue = galleryQueue.filter(item => item.queue_id !== entry.queue_id) }" :on-enqueue="() => { galleryQueue.push(sampleQueueItem('新示例', 'queued')) }" />
           <button type="button" class="btn btn--secondary" data-workflow-queue-reset @click="resetGalleryQueue">重置示例</button>
         </template>
         <template v-else-if="item.name === 'WorkflowNodeRuntimeDock'">

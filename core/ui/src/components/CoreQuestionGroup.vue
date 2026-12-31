@@ -559,6 +559,8 @@ nextTick(growAll)
 /* 卡片外形：2px 边；「等你处理」时边框本身是流光，不叠加实色边。 */
 .question-group {
   --text: var(--theme-main-text, currentColor);
+  /* user:“优化现有的，但是不加新功能”+(说明与输入提示在深浅底色上都可读，保留题目和已选项的主色。) */
+  --question-secondary: color-mix(in srgb, var(--text) 72%, transparent);
   --hairline: color-mix(in srgb, var(--text) 10%, transparent);
   position: relative;
   margin: var(--space-2, 8px) 0;
@@ -640,7 +642,7 @@ nextTick(growAll)
   border-radius: 999px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
-  color: color-mix(in srgb, var(--text) 65%, transparent);
+  color: var(--question-secondary);
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
@@ -663,7 +665,7 @@ nextTick(growAll)
 }
 
 .question-group__pill-chev {
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: var(--question-secondary);
   font-size: 10px;
 }
 
@@ -675,7 +677,7 @@ nextTick(growAll)
 .question-group__empty {
   margin: 0;
   font-size: 12px;
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: var(--question-secondary);
 }
 
 /* 分组：必答在前、可选在后 */
@@ -742,15 +744,15 @@ nextTick(growAll)
 
 .question-group__ghead b {
   font-weight: 620;
-  color: color-mix(in srgb, var(--text) 65%, transparent);
+  color: var(--question-secondary);
 }
 
 .question-group__ghead b.is-required {
-  color: color-mix(in srgb, var(--decision-attention, #b49a60) 88%, var(--text));
+  color: color-mix(in srgb, var(--decision-attention, #b49a60) 55%, var(--text));
 }
 
 .question-group__ghead span {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
 }
 
 .question-group__item {
@@ -777,13 +779,13 @@ nextTick(growAll)
   border-radius: 4px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: var(--question-secondary);
   font-size: 10px;
   line-height: 15px;
 }
 
 .question-group__desc {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
   font-size: 11px;
 }
 
@@ -807,7 +809,7 @@ nextTick(growAll)
   border-radius: var(--radius-sm, 6px);
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
-  color: color-mix(in srgb, var(--text) 65%, transparent);
+  color: var(--question-secondary);
   font: inherit;
   font-size: 12.5px;
   text-align: left;
@@ -912,7 +914,7 @@ nextTick(growAll)
 }
 
 .question-group__od {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -949,7 +951,7 @@ nextTick(growAll)
 }
 
 .question-group__entry::placeholder {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
 }
 
 .question-group__entry:focus,
@@ -1029,7 +1031,7 @@ nextTick(growAll)
   padding: 0;
   border: 0;
   background: none;
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: var(--question-secondary);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -1042,13 +1044,13 @@ nextTick(growAll)
 }
 
 .question-group__hint {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
   font-size: 11px;
 }
 
 .question-group__keys {
   margin-left: auto;
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
   font-size: 11px;
 }
 
@@ -1085,7 +1087,6 @@ nextTick(growAll)
 .question-group--personal .question-group__qrow { padding-right:24px; }
 .question-group--personal .question-group__choice { border:1px solid color-mix(in srgb,var(--text) 8%,transparent); color:var(--text); background:color-mix(in srgb,var(--text) 2%,transparent); }
 .question-group--personal .question-group__choice[aria-pressed=true] { border-color:color-mix(in srgb,var(--text) 45%,transparent); background:color-mix(in srgb,var(--text) 8%,transparent); }
-.question-group--personal .question-group__od { color:color-mix(in srgb,var(--text) 65%,transparent); }
 .question-group--personal .question-group__foot { border:0; padding-top:0; }
 .question-group__submit-error { color:var(--red); font-size:12px; overflow-wrap:anywhere; margin:8px 0 0; }
 .question-group--personal .question-group__title { font-size:15px; line-height:1.5; overflow-wrap:anywhere; }
