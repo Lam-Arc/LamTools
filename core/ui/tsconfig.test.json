@@ -1,11 +1,12 @@
 {
-  "extends": "./tsconfig.json",
+  "extends": "./tsconfig.workflow-plugin.json",
   "compilerOptions": {
-    "rootDir": ".",
+    "rootDir": "../..",
+    "allowJs": true,
     "noEmit": true,
     "emitDeclarationOnly": false,
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client", "vitest/globals"]
   },
-  "include": ["tests/**/*.ts", "src/vite-env.d.ts"],
+  "include": ["tests/**/*.ts", "src/vite-env.d.ts", "vite-env.d.ts"],
   "exclude": ["node_modules", "dist"]
 }
