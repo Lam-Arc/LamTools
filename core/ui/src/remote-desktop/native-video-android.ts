@@ -1,4 +1,4 @@
-import type { MediaHandle, NativeMediaPort } from './native-video'
+import type { MediaHandle, MediaScope, NativeMediaPort } from './native-video'
 import type { NativeFrameDrain } from './frame-stage'
 import { crossDeskOpenDiagnostics, type CrossDeskOpenDiagnostic, type CrossDeskNativePort, type CrossDeskNativeState, type CrossDeskViewport } from '../../../ui/src/remote-desktop/crossdesk-original'
 import { NativeDiagnosticCollector } from '../../../ui/src/remote-desktop/crossdesk-diagnostics'
@@ -7,20 +7,28 @@ import { listen } from '@tauri-apps/api/event'
 
 type Invoke = typeof import('@tauri-apps/api/core').invoke
 
+// user:“优化现有的，但是不加新功能”+(保留 Android 现有 Surface 方法，并明确原生返回的后端和回调类型)。
+type AndroidMediaHandle = MediaHandle & Readonly<{ backend?: 'minirtc' }>
+interface AndroidNativeMediaPort extends NativeMediaPort {
+  open(scope: MediaScope, signal: AbortSignal, traceEnabled?: boolean): Promise<AndroidMediaHandle>
+  surface(link: AndroidMediaHandle, element: HTMLElement, signal: AbortSignal,
+    submitted: (width: number, height: number) => void, nativeInputReady?: (inputGeneration: string) => void): Promise<void>
+}
+
 function live(signal: AbortSignal) {
   if (signal.aborted) throw new DOMException('Video attempt ended', 'AbortError')
 }
 
 /** The existing Android workbench peer is mandatory; a copied pairing code
  * cannot be passed to this adapter as a separate entry route. */
-export function androidNativeMediaPort(peer: string, invoke: Invoke): NativeMediaPort & { crossDesk?: CrossDeskNativePort } {
+export function androidNativeMediaPort(peer: string, invoke: Invoke): AndroidNativeMediaPort {
   return {
     ...(import.meta.env.VITE_SUNDAY_REMOTE_BACKEND === 'crossdesk-original'
       ? { crossDesk: crossDeskNativePort(peer, invoke) } : {}),
     async open(scope, signal, traceEnabled) {
       live(signal)
       if (scope.peer !== peer) throw new Error('Video peer changed')
-      const selected = await invoke<MediaHandle>('p2p_video_open', {
+      const selected = await invoke<AndroidMediaHandle>('p2p_video_open', {
         expectedPeer: peer,
         session: scope.session,
         ...(traceEnabled === true ? { traceEnabled: true } : {}),

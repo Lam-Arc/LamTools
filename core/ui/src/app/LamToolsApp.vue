@@ -763,7 +763,7 @@
       >
         <template v-if="appRuntime.platform !== 'mobile'" #leading>
           <AttachmentSourceMenu
-            :categorized="appRuntime.platform === 'mobile'"
+            :categorized="false"
             :disabled="!appRuntime.capabilities.files"
             @pointerdown.capture="rememberAttachmentSelection"
             @select="chooseAttachments"
@@ -3121,9 +3121,10 @@ function openMobileChatMenu(event: Event): void {
   const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   const rect = trigger?.getBoundingClientRect()
   if (isProtagonistSession(sessionId)) {
+    // user:“优化现有的，但是不加新功能”+(菜单保留按钮上下边界，空间不足时可向上定位)。
     openContextMenu({
       event: event as MouseEvent,
-      anchor: rect ? { type: 'rect', left: rect.left, right: rect.right, top: rect.bottom } : undefined,
+      anchor: rect ? { type: 'rect', left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom } : undefined,
       ariaLabel: 'Sunday',
       items: [{ label: t(mobileComposerOptionsOpen.value ? '收起输入设置' : '输入设置'), action: () => { mobileComposerOptionsOpen.value = !mobileComposerOptionsOpen.value } }, { label: t('导出会话（Markdown）'), action: () => { void exportSession(sessionId, 'markdown') } }],
     })
@@ -3815,7 +3816,7 @@ async function withRetry<T>(run: () => Promise<T>, attempts = 4): Promise<T> {
  * 后台补齐计划：间隔越来越长，读到就不再碰；回到前台再给一次机会)。
  */
 const STARTUP_RECONCILE_DELAYS = [1500, 3000, 5000, 8000, 13_000, 21_000]
-let startupReconcileTimer: ReturnType<typeof setTimeout> | null = null
+let startupReconcileTimer: number | null = null
 let startupReconcileAttempt = 0
 let startupReconcileRunning = false
 

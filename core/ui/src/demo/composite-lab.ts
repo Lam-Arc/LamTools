@@ -6,8 +6,10 @@
  *
  * 地址带 ?only=composer|ping|session|confirm，画廊用独立框分别嵌。
  */
-import { createApp, h, reactive, ref } from 'vue'
+import { createApp, h, ref, type VNode } from 'vue'
 import PingRing from '@/pet/ui/PingRing.vue'
+import { defaultConfig, type PingSectorConfig } from '@/pet/config'
+import { createPingRuntime, type PingRuntime } from '@/pet/ping/usePingRuntime'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
 import '@/styles/variables.css'
 import '@/styles/base.css'
@@ -64,25 +66,32 @@ function sessionRow() {
   ])
 }
 
-function pingStub() {
-  const sectors = [
-    { id: 'question', label: '询问', icon: '?', kind: 'question', enabled: true },
-    { id: 'note', label: '记录', icon: '记', kind: 'note', enabled: true },
-    { id: 'select', label: '框选', icon: '框', kind: 'select', enabled: true },
-    { id: 'chat', label: '对话', icon: '聊', kind: 'chat', enabled: true },
-    { id: 'switch', label: '切换', icon: '换', kind: 'switch', enabled: true },
+function pingStub(): PingRuntime {
+  // user:“优化现有的，但是不加新功能”+(展厅使用真实轮盘运行时，所有宿主操作留在本地示例内)。
+  const sectors: PingSectorConfig[] = [
+    { id: 'question', label: '询问', icon: '?', kind: 'question', color: '#6AA8FF', enabled: true },
+    { id: 'note', label: '记录', icon: '记', kind: 'note', color: '#7ED6A5', enabled: true },
+    { id: 'select', label: '框选', icon: '框', kind: 'select', color: '#C7A6FF', enabled: true },
+    { id: 'chat', label: '对话', icon: '聊', kind: 'chat', color: '#8FD6FF', enabled: true },
+    { id: 'switch', label: '切换', icon: '换', kind: 'switch', color: '#BFC7D5', enabled: true },
   ]
-  const size = { width: 620, height: 460 }
-  return {
-    ring: reactive({ visible: true, x: size.width / 2, y: size.height / 2, sectors, hovered: '', depth: 0, parentId: '' }),
-    overlay: reactive({ x: 0, y: 0, ...size }),
-    config: { enabled: true, ping: { radius: 132, ringWidth: 74, hubRadius: 54, background: '', sectors } },
-    tiers: reactive({
-      expanded: '',
-      l2: { visible: false, radius: 0, width: 0, sectors: [], slots: [], hovered: '', projectId: '' },
-      l3: { visible: false, radius: 0, width: 0, sectors: [], slots: [], hovered: '', projectId: '' },
-    }),
-  }
+  const config = defaultConfig()
+  Object.assign(config.ping, { radius: 132, ringWidth: 74, hubRadius: 54, background: '', sectors, autoPlaceSwitch: false })
+  const ping = createPingRuntime({
+    config,
+    overlay: { x: 0, y: 0, width: 620, height: 460, scale: 1 },
+    cursor: { x: 310, y: 230 },
+    monitors: () => [],
+    getHost: () => null,
+    getClient: () => null,
+    save: () => {},
+    report: () => {},
+    notify: () => {},
+    openSessionPicker: () => {},
+    customActions: {},
+  })
+  ping.openRing(310, 230)
+  return ping
 }
 
 createApp({
@@ -90,7 +99,7 @@ createApp({
     const ping = pingStub()
     const confirmOpen = ref(true)
 
-    const blocks: Record<string, () => unknown> = {
+    const blocks: Record<string, () => VNode> = {
       composer: () => h('section', { class: 'block' }, [
         h('header', { class: 'block-head' }, [
           h('h2', {}, '输入栏'),
