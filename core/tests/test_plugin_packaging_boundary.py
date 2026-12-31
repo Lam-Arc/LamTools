@@ -87,7 +87,7 @@ def test_release_workflow_boundary_checks_excluded_and_required_plugins() -> Non
     assert required == _required_plugins(PACKAGE_SCRIPT)
 
 
-def test_release_skill_documents_the_same_plugin_boundary() -> None:
+def test_release_skill_documents_the_same_plugin_boundary(_agent_skills_available: None) -> None:
     release_skill = _release_skill()
     assert "`resources/plugins/bundled/workflow`" in release_skill
     required_line = re.search(r"(?m)^- Still contains (.+)$", release_skill)

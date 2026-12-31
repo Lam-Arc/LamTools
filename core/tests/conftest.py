@@ -227,7 +227,8 @@ def _ensure_agent_skills(root: Path) -> str:
     return "missing"
 
 
-@pytest.fixture(scope="session", autouse=True)
+# user:“优化现有的，但是不加新功能”+(仅发布说明检查需要本地技能，独立检出也能跑其余测试。)
+@pytest.fixture(scope="session")
 def _agent_skills_available() -> None:
     """user:“修复 .agents/skills 在独立工作树中的测试夹具问题，保证测试环境可自动准备，
     不依赖手动复制”+(.agents/ 被 gitignore，工作树里本来没有；这里从任意已有检出复制，
