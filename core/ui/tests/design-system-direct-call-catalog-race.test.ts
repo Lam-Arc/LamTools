@@ -4,9 +4,10 @@ import DirectCallView from '../src/components/DirectCallView.vue'
 
 // user:“确保视觉、功能和交互不退化”+(切换项目后旧项目的模型列表不能覆盖当前项目)。
 it('keeps the latest project catalog when responses arrive out of order', async () => {
-  const pending: Array<{ project: unknown; finish: (value: unknown) => void }> = []
+  // user:“优化现有的，但是不加新功能”+(延迟的模拟请求与实际接口一样返回对象。)
+  const pending: Array<{ project: unknown; finish: (value: Record<string, unknown>) => void }> = []
   const rpc = vi.fn((method: string, params?: Record<string, unknown>) => {
-    if (method === 'direct.catalog') return new Promise(resolve => pending.push({ project: params?.project_id, finish: resolve }))
+    if (method === 'direct.catalog') return new Promise<Record<string, unknown>>(resolve => pending.push({ project: params?.project_id, finish: resolve }))
     if (method === 'direct.list') return Promise.resolve({ calls: [] })
     return Promise.resolve({})
   })

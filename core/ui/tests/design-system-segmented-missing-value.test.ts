@@ -5,7 +5,8 @@ import SundaySegmented from '../src/components/SundaySegmented.vue'
 describe('segmented control with changing options', () => {
   it('keeps one keyboard entry point when the selected option is absent', async () => {
     const wrapper = mount(SundaySegmented, { attachTo: document.body, props: { modelValue: 'missing', label: '选项', options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }] } })
-    const radios = wrapper.findAll('[role="radio"]')
+    // user:“优化现有的，但是不加新功能”+(分段选项为带单选角色的按钮，验证真实键盘焦点。)
+    const radios = wrapper.findAll<HTMLButtonElement>('[role="radio"]')
     expect(radios.map(radio => radio.attributes('tabindex'))).toEqual(['0', '-1'])
     expect(radios.every(radio => radio.attributes('aria-checked') === 'false')).toBe(true)
     expect(wrapper.get('.sunday-segmented__indicator').element).toHaveProperty('style.display', 'none')

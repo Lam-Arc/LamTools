@@ -52,7 +52,8 @@ describe('message process browser', () => {
             ]) {
               const style = declarations ? await page.addStyleTag({ content: declarations }) : null
               await sample.screenshot({ path: join(captures, `${name}.png`), animations: 'disabled' })
-              await style?.evaluate(element => element.remove())
+              // user:“优化现有的，但是不加新功能”+(通过父节点移除临时样式，兼容浏览器返回的普通节点。)
+              await style?.evaluate(element => { element.parentNode?.removeChild(element) })
             }
           }
         }
