@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CalendarClock, LibraryBig, Plug, Settings } from 'lucide-vue-next'
 import CoreSplitBrowser from '../src/components/CoreSplitBrowser.vue'
 import type { BrowserNativeEvent } from '../src/split/native'
-import type { WorkspaceController } from '../src/workspace/context'
+import type { WorkspaceController } from '../src/workspace/types'
 import { t } from '../src/i18n'
 import {
   browserHomeVisible,
@@ -90,6 +90,15 @@ describe('首页显隐条件', () => {
       await flushPromises()
       expect(share.calls.some(call => call.action === 'create')).toBe(true)
       expect(created(wrapper)).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('恢复越界缩放时只向新网页下发允许的上限', async () => {
+    const tab = { ...browserTab('https://example.com/a'), zoom: 99 }
+    const { wrapper, share } = mountBrowser(tab)
+    try {
+      await flushPromises()
+      expect(share.calls.filter(call => call.action === 'zoom').map(call => call.options)).toEqual([{ action: 'set', value: 5 }])
     } finally { wrapper.unmount() }
   })
 
@@ -228,7 +237,8 @@ describe('可选组件', () => {
     try {
       await flushPromises()
       expect(first.wrapper.find('[data-browser-home-greeting]').exists()).toBe(true)
-      await first.wrapper.get('[aria-label="隐藏问候语"]').trigger('click')
+      await first.wrapper.get('[aria-label="首页设置"]').trigger('click')
+      await first.wrapper.get('[data-browser-home-toggle="greeting"]').trigger('click')
       expect(first.wrapper.find('[data-browser-home-greeting]').exists()).toBe(false)
       expect(localStorage.getItem('lamtools:browser-home-greeting')).toBe('off')
     } finally { first.wrapper.unmount() }
@@ -278,8 +288,9 @@ describe('可选组件', () => {
     const first = mountBrowser(browserTab(), { props: { controller, pane: 'split-1' } })
     try {
       await flushPromises()
-      expect(first.wrapper.findAll('[data-browser-home-action]')).toHaveLength(3)
-      await first.wrapper.get('[aria-label="隐藏快捷入口"]').trigger('click')
+      expect(first.wrapper.findAll('[data-browser-home-action]').map(node => node.attributes('data-browser-home-action'))).toEqual(['web', 'media'])
+      await first.wrapper.get('[aria-label="首页设置"]').trigger('click')
+      await first.wrapper.get('[data-browser-home-toggle="actions"]').trigger('click')
       expect(first.wrapper.findAll('[data-browser-home-action]')).toHaveLength(0)
       expect(localStorage.getItem('lamtools:browser-home-actions')).toBe('off')
     } finally { first.wrapper.unmount() }
@@ -292,7 +303,7 @@ describe('可选组件', () => {
       // 关掉不是单向的：首页设置里同一行还能打开回来。
       await second.wrapper.get('[aria-label="首页设置"]').trigger('click')
       await second.wrapper.get('[data-browser-home-toggle="actions"]').trigger('click')
-      expect(second.wrapper.findAll('[data-browser-home-action]')).toHaveLength(3)
+      expect(second.wrapper.findAll('[data-browser-home-action]').map(node => node.attributes('data-browser-home-action'))).toEqual(['web', 'media'])
       expect(localStorage.getItem('lamtools:browser-home-actions')).toBe('on')
     } finally { second.wrapper.unmount() }
   })
@@ -301,7 +312,9 @@ describe('可选组件', () => {
     const { wrapper } = mountBrowser()
     try {
       await flushPromises()
-      await wrapper.get('[aria-label="隐藏问候语"]').trigger('click')
+      await wrapper.get('[aria-label="首页设置"]').trigger('click')
+      await wrapper.get('[data-browser-home-toggle="greeting"]').trigger('click')
+      await wrapper.get('button[aria-label="首页设置"]').trigger('click')
       expect(wrapper.find('[data-browser-home-greeting]').exists()).toBe(false)
       await wrapper.get('[aria-label="首页设置"]').trigger('click')
       await wrapper.get('[data-browser-home-toggle="greeting"]').trigger('click')

@@ -2,9 +2,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { mount } from '@vue/test-utils'
-import { createPluginPageInstance, findPluginFilePage, parsePluginPageKey, pluginPageKey } from '../src/plugins/pages'
-import { useSplitWorkspace } from '../src/workspace/context'
-import { restoreSplitState } from '../src/workspace/types'
+import { type PluginPageContext, createPluginPageInstance, findPluginFilePage, parsePluginPageKey, pluginPageKey } from '../src/plugins/pages'
+import { useWorkspace } from '../src/workspace/useWorkspace'
+import { parseWorkspace, serializeWorkspace } from '../src/workspace/persist'
 afterEach(() => {localStorage.clear();vi.restoreAllMocks()})
 const page={plugin:'excalidraw',id:'canvas',title:'Excalidraw',entry_url:'/api/core/plugin-system/excalidraw/assets/ui/page.mjs',file_extensions:['.excalidraw.md','.excalidraw']}
 it('selects the longest declared extension and avoids ambiguous associations', () => {
@@ -14,14 +14,19 @@ it('selects the longest declared extension and avoids ambiguous associations', (
   expect(findPluginFilePage([page],'E:/work/readme.md')).toBeNull()
 })
 it('persists distinct file-bound plugin tabs and gives the original path to the page', async () => {
-  let controller: ReturnType<typeof useSplitWorkspace>
-  const wrapper=mount(defineComponent({setup(){controller=useSplitWorkspace(ref('file-association'),ref('E:/work'),ref('project'));return ()=>h('div')}}))
+  let controller: ReturnType<typeof useWorkspace>
+  const wrapper=mount(defineComponent({setup(){controller=useWorkspace(ref('file-association'),ref('E:/work'),ref('project'));return ()=>h('div')}}))
   try {
     controller!.openPluginPage(page,undefined,{workRoot:'E:/work',projectId:'project',filePath:'E:/work/a.excalidraw.md'})
     controller!.openPluginPage(page,undefined,{workRoot:'E:/work',projectId:'project',filePath:'E:/work/b.excalidraw.md'})
-    const restored=restoreSplitState(JSON.stringify(controller!.state));const tabs=Object.values(restored.panes).flatMap(p=>p.tabs)
+    // user:“优化现有的，但是不加新功能”+(用实际 v4 存档往返验证插件实例与原路径。)
+    const current = controller!.model.value
+    const restored = parseWorkspace(serializeWorkspace(current), current)
+    expect(restored.model).not.toBe(current)
+    expect(restored.dropped).toBe(0)
+    const tabs = Object.values(restored.model.surfaces).filter(tab => tab.kind === 'plugin')
     expect(tabs).toHaveLength(2)
-    expect(parsePluginPageKey(tabs[0].resource)).toEqual(['excalidraw','canvas','E:/work/a.excalidraw.md'])
+    expect(parsePluginPageKey(tabs[0].resource!)).toEqual(['excalidraw','canvas','E:/work/a.excalidraw.md'])
     expect(pluginPageKey('excalidraw','canvas')).toBe(JSON.stringify(['excalidraw','canvas']))
     let path=''
     const instance=createPluginPageInstance(document.createElement('div'),page,{instanceId:'a',workRoot:'E:/work',filePath:'E:/work/a.excalidraw.md'},vi.fn(),{loadModule:async()=>({mount(_root,context){path=context.filePath || ''}})})
@@ -34,9 +39,9 @@ it('routes the file tree selection to its declared plugin with the correct proje
   const { default: CoreSplitContent } = await import('../src/components/CoreSplitContent.vue')
   const { flushPromises } = await import('@vue/test-utils')
   setPluginPageEntries([page])
-  let controller: ReturnType<typeof useSplitWorkspace>
+  let controller: ReturnType<typeof useWorkspace>
   const wrapper=mount(defineComponent({setup(){
-    controller=useSplitWorkspace(ref('open-association'),ref('E:/work'),ref('project'))
+    controller=useWorkspace(ref('open-association'),ref('E:/work'),ref('project'))
     controller.add('files','E:/work','Files',undefined,undefined,'E:/work','project')
     return ()=>{const entry=controller.tabs.value.find(x=>x.tab.kind==='files')!;return h(CoreSplitContent,{tab:entry.tab,pane:entry.pane,visible:true,controller,workRoot:'E:/work',documents:{} as never,bindings:{},transport:{} as never,messages:[],activeSessionId:'',memberStatuses:{},memberStatusRecords:{},durableRecords:{},memberWaitKnown:false,runningMemberNames:[],mainRunning:false})}
   }}),{global:{stubs:{CoreSplitFileTree:defineComponent({name:'CoreSplitFileTree',emits:['open'],setup(_,{emit}){return ()=>h('button',{onClick:()=>emit('open','E:/work/画图.excalidraw.md')},'open')}})}}})
@@ -54,9 +59,9 @@ it('loads plugin declarations before routing a file selected at startup', async 
   const { flushPromises } = await import('@vue/test-utils')
   setPluginPageEntries([])
   const rpc=vi.fn(async (method:string)=>method==='plugin.system.ui'?{pages:[page],styles:[],scripts:[],regions:[]}:{plugins:[{name:'excalidraw',enabled:true}]})
-  let controller:ReturnType<typeof useSplitWorkspace>
+  let controller:ReturnType<typeof useWorkspace>
   const wrapper=mount(defineComponent({setup(){
-    controller=useSplitWorkspace(ref('load-association'),ref('E:/work'),ref('project'))
+    controller=useWorkspace(ref('load-association'),ref('E:/work'),ref('project'))
     controller.add('files','E:/work','Files',undefined,undefined,'E:/work','project')
     return ()=>{const entry=controller.tabs.value.find(x=>x.tab.kind==='files')!;return h(CoreSplitContent,{tab:entry.tab,pane:entry.pane,visible:true,controller,workRoot:'E:/work',documents:{} as never,bindings:{plugins:{requestRpc:rpc}},transport:{} as never,messages:[],activeSessionId:'',memberStatuses:{},memberStatusRecords:{},durableRecords:{},memberWaitKnown:false,runningMemberNames:[],mainRunning:false})}
   }}),{global:{stubs:{CoreSplitFileTree:defineComponent({name:'CoreSplitFileTree',emits:['open'],setup(_,{emit}){return ()=>h('button',{onClick:()=>emit('open','E:/work/a.excalidraw')},'open')}})}}})
@@ -81,7 +86,7 @@ it('file navigation retains the project captured by the mounted page', async () 
   const {setPluginPageEntries}=await import('../src/plugins/contributions')
   const {default:CoreSplitPluginPage}=await import('../src/components/CoreSplitPluginPage.vue')
   const {flushPromises}=await import('@vue/test-utils')
-  let context: any
+  let context!: PluginPageContext
   vi.spyOn(pageModules,'loadPluginPageModule').mockResolvedValue({mount(_root,ctx){context=ctx}})
   setPluginPageEntries([page])
   const rpc=vi.fn(async(method:string)=>method==='plugin.system.ui'?{pages:[page]}:{plugins:[{name:'excalidraw',enabled:true}]})
@@ -93,4 +98,35 @@ it('file navigation retains the project captured by the mounted page', async () 
     context.openFile('E:/first/note.md')
     expect(wrapper.emitted('open-file')?.[0]).toEqual(['E:/first/note.md',{workRoot:'E:/first',projectId:'first',sessionId:undefined}])
   }finally{wrapper.unmount();setPluginPageEntries([])}
+})
+
+it('keeps document RPC and file navigation in the mounted project until the tab changes', async () => {
+  const { setPluginPageEntries } = await import('../src/plugins/contributions')
+  const { default: CoreSplitPluginPage } = await import('../src/components/CoreSplitPluginPage.vue')
+  const { flushPromises } = await import('@vue/test-utils')
+  const html = { ...page, entry_url: page.entry_url.replace('.mjs', '.html') }
+  const rpc = vi.fn(async (method: string) => method === 'plugin.system.ui'
+    ? { pages: [html] } : { plugins: [{ name: page.plugin, enabled: true }] })
+  const first = { workRoot: 'E:/first', projectId: 'first', sessionId: 'session-a' }
+  const second = { workRoot: 'E:/second', projectId: 'second', sessionId: 'session-b' }
+  const tab = { id: 'one', kind: 'plugin' as const, resource: pluginPageKey(page.plugin, page.id), title: page.title,
+    projectId: first.projectId, sessionId: first.sessionId }
+  setPluginPageEntries([html])
+  const wrapper = mount(CoreSplitPluginPage, {
+    props: { tab, visible: true, workRoot: first.workRoot, requestRpc: rpc },
+    global: { stubs: { PluginDocumentFrame: true } },
+  })
+  try {
+    await flushPromises()
+    const frame = () => wrapper.getComponent({ name: 'PluginDocumentFrame' })
+    const next = { ...tab, projectId: second.projectId, sessionId: second.sessionId }
+    await wrapper.setProps({ tab: next, workRoot: second.workRoot })
+    expect(frame().props('scope')).toMatchObject(first)
+    frame().vm.$emit('open-file', 'note.md')
+    expect(wrapper.emitted('open-file')?.[0]).toEqual(['note.md', first])
+    await wrapper.setProps({ tab: { ...next, id: 'two' } })
+    expect(frame().props('scope')).toMatchObject(second)
+    frame().vm.$emit('open-file', 'other.md')
+    expect(wrapper.emitted('open-file')?.[1]).toEqual(['other.md', second])
+  } finally { wrapper.unmount(); setPluginPageEntries([]) }
 })

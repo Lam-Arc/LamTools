@@ -13,6 +13,7 @@ import { computed, getCurrentScope, hasInjectionContext, onScopeDispose, provide
 import type { AuxiliaryContext } from '@/auxiliary/workspace'
 import type { SplitContent, SplitTab } from './types'
 import { pluginPageKey, type PluginPageEntry } from '@/plugins/pages'
+import { browserProfileKey, DEFAULT_BROWSER_PROFILE } from '@/split/browserSession'
 import type { SurfaceMode } from '@/workspace/surface'
 import { WorkspaceKey } from './context'
 import {
@@ -95,6 +96,12 @@ export interface WorkspaceControllerOptions {
   singleColumn?: () => boolean
   onInsufficient?: () => void
   limits?: { main: { width: number; height: number }; aux: { width: number; height: number } }
+}
+
+// user:“临时标签与普通标签互不影响”+(普通入口只能按地址复用默认会话，空白页也要检查标签当前的会话。)
+function matchesDefaultResource(tab: SplitTab, kind: SplitContent, resource: string): boolean {
+  return tab.kind === kind && tab.resource === resource
+    && (kind !== 'browser' || browserProfileKey(tab) === DEFAULT_BROWSER_PROFILE)
 }
 
 function surfaceRefOf(tab: SplitTab): SurfaceRef {
@@ -198,7 +205,8 @@ export function useWorkspace(
     if (saveTimer === undefined) return
     clearTimeout(saveTimer)
     saveTimer = undefined
-    const payload = serializeWorkspace(model.value)
+    // user:“临时标签不恢复”+(刚接管的弹窗会先在标签实例标注会话，首次导航前存档也必须排除它。)
+    const payload = serializeWorkspace(model.value, id => content.get(id)?.profile)
     const previous = readStored(storageKey.value)
     if (previous === payload) return
     if (previous) writeStored(backupKey(), previous)
@@ -746,7 +754,7 @@ export function useWorkspace(
     }
     show(pane)
     const tabs = panesView.value[pane]?.tabs ?? []
-    const matches = (tab: SplitTab) => tab.kind === kind && tab.resource === resource
+    const matches = (tab: SplitTab) => matchesDefaultResource(tab, kind, resource)
       && (kind === 'browser' || (tab.root === scope.root && tab.projectId === scope.projectId && tab.sessionId === scope.sessionId))
     const existing = reuse ? tabs.find(matches) ?? tabsView.value.find(entry => matches(entry.tab))?.tab : undefined
     if (existing) {
@@ -797,7 +805,7 @@ export function useWorkspace(
 
   /** user:“菜单分两部分：内容类型 / 打开方式（设为主区 / 打开为浮层 / 固定到工作区）”+(设为主区) */
   function openInMain(kind: SplitContent, resource = '', title?: string): void {
-    const existing = tabsView.value.find(entry => entry.tab.kind === kind && entry.tab.resource === resource)
+    const existing = tabsView.value.find(entry => matchesDefaultResource(entry.tab, kind, resource))
     if (existing) { setMain(existing.tab.id); return }
     const tab = add(kind, resource, title, mainAreaId())
     if (tab) setMain(tab.id)
@@ -805,7 +813,7 @@ export function useWorkspace(
 
   /** 打开为浮层：先登记内容，再切到 float 形态。 */
   function openFloat(kind: SplitContent, resource = '', title?: string): void {
-    const existing = tabsView.value.find(entry => entry.tab.kind === kind && entry.tab.resource === resource)
+    const existing = tabsView.value.find(entry => matchesDefaultResource(entry.tab, kind, resource))
     const tab = existing ? existing.tab : add(kind, resource, title, activePane.value)
     if (tab) setSurfaceMode(tab.id, 'float')
   }
