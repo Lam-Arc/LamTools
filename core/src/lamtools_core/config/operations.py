@@ -36,7 +36,7 @@ from lamtools_core.local_models.binding import (
 from .automation import ASK_AUTO_CONTINUE_NAMESPACE, merge_ask_auto_continue
 from .imagegen_store import IMAGEGEN_NAMESPACE, load_imagegen_config, save_imagegen_config
 from .model_store import ModelConfig, ModelStore, make_model_record_id, normalize_pricing, retain_managed_catalog_preference
-from .model_group_store import ModelGroupRevisionConflict, ModelGroupStore
+from .model_group_store import ModelGroupRefreshError, ModelGroupRevisionConflict, ModelGroupStore
 from .network import NETWORK_NAMESPACE, merge_network
 from .provider_store import (
     MASKED_API_KEY,
@@ -44,8 +44,8 @@ from .provider_store import (
     ProviderConfig,
     ProviderStore,
     mask_api_key,
+    provider_id_from_name,
     resolve_provider_identity,
-    slugify,
     validate_api_key_text,
 )
 from .settings_store import get_setting, set_setting
@@ -343,7 +343,7 @@ def build_config_operation_catalog(
             api_key = validate_api_key_text(str(params.get("api_key") or ""))
         except ApiKeyValidationError as exc:
             return _error(request, str(exc))
-        provider_id = str(params.get("id") or params.get("preset_id") or "").strip() or slugify(name)
+        provider_id = str(params.get("id") or params.get("preset_id") or "").strip() or provider_id_from_name(name)
         # user:“该修就修”+(首屏保存先检查连接，同一次请求重试复用已写入的供应商和模型。)
         onboarding_id = params.get("onboarding_request_id")
         base_url = str(params.get("base_url") or "").strip()
@@ -369,12 +369,13 @@ def build_config_operation_catalog(
             (p for p in managed_providers if not _is_project_source(p.source_path, root)), None,
         )
         if identity and managed_saved is None:
-            provider_id = slugify(f"sunday-local-{identity[0]}-{identity[1]}")
-        taken = {p.id for p in existing}
-        candidate, suffix = provider_id, 2
-        while (identity is not None or onboarding_id is None) and candidate in taken:
-            candidate = f"{provider_id}-{suffix}"
-            suffix += 1
+            provider_id = provider_id_from_name(f"sunday-local-{identity[0]}-{identity[1]}")
+        try:
+            # user:“优化现有的，但是不加新功能”+(两个新增入口均避开大小写变体及损坏文件。)
+            candidate = (store.available_id(provider_id, work_root=root)
+                         if identity is not None or onboarding_id is None else provider_id)
+        except (ValueError, OSError) as exc:
+            return _error(request, str(exc))
         provider_extra = params.get("extra") if isinstance(params.get("extra"), dict) else {}
         provider = ProviderConfig(
             id=candidate,
@@ -414,13 +415,13 @@ def build_config_operation_catalog(
         if onboarding_id is not None and identity is None:
             from .provider_probe import probe_provider
 
-            saved_provider = store.get_sync(provider.id, work_root=root)
+            saved_provider = store.get_by_id(provider.id, work_root=root)
             if saved_provider is None:
                 result = await probe_provider(provider)
                 if result.get("state") not in {"ok", "no_model_list"}:
                     return _error(request, _onboarding_probe_error(result))
                 # A retry may have committed while this request was probing.
-                saved_provider = store.get_sync(provider.id, work_root=root)
+                saved_provider = store.get_by_id(provider.id, work_root=root)
             if saved_provider is not None:
                 if (saved_provider.name, saved_provider.base_url, saved_provider.api_key, saved_provider.api_type) != (
                     provider.name, provider.base_url, provider.api_key, provider.api_type,
@@ -428,13 +429,22 @@ def build_config_operation_catalog(
                     return _error(request, "该配置请求已保存，请重新打开配置后再添加。")
                 provider = saved_provider
             else:
-                store.write(provider, scope="global", work_root=root)
+                try:
+                    store.write(provider, scope="global", work_root=root, create_only=True)
+                except (ValueError, OSError) as exc:
+                    return _error(request, str(exc))
         elif managed_saved is not None:
             provider = replace(managed_saved, base_url=base_url)
             if managed_saved.base_url != base_url:
-                store.write(provider, scope="global", work_root=root)
+                try:
+                    store.write(provider, scope="global", work_root=root)
+                except (ValueError, OSError) as exc:
+                    return _error(request, str(exc))
         else:
-            store.write(provider, scope="global", work_root=root)
+            try:
+                store.write(provider, scope="global", work_root=root, create_only=True)
+            except (ValueError, OSError) as exc:
+                return _error(request, str(exc))
         # Nested models[] (UI preset creations) become per-model jsonc files.
         #
         # Adding a provider must NOT change which model is currently in use:
@@ -473,15 +483,18 @@ def build_config_operation_catalog(
                     scope = "project" if _is_project_source(original.source_path, root) else "global"
                     saved_model = replace(original, capability=model.resolved_capability)
                     model_store.write(saved_model, scope=scope, work_root=root, original=original)
-                model.id = saved_model.id if saved_model else _unique_model_record_id(model, model_store, root)
-                # user:“优选一些模型启用，其他默认不启用”+(只给空场景播种，重试时以用户已保存的启停为准。)
-                if model.is_default and (saved_model or model).enabled and not seed_candidate:
-                    seed_candidate = model.id
-                model.is_default = False  # never a global default anymore
-                if saved_model is None:
-                    model_store.write(model, scope="global", work_root=root)
-                    if identity is not None or onboarding_id is not None:
-                        reusable[model.model_id] = model
+                try:
+                    model.id = saved_model.id if saved_model else _unique_model_record_id(model, model_store, root)
+                    # user:“优选一些模型启用，其他默认不启用”+(只给空场景播种，重试时以用户已保存的启停为准。)
+                    if model.is_default and (saved_model or model).enabled and not seed_candidate:
+                        seed_candidate = model.id
+                    model.is_default = False  # never a global default anymore
+                    if saved_model is None:
+                        model_store.write(model, scope="global", work_root=root, create_only=True)
+                        if identity is not None or onboarding_id is not None:
+                            reusable[model.model_id] = model
+                except (OSError, ValueError) as exc:
+                    return _error(request, str(exc))
                 created_models.append(saved_model or model)
         if seed_candidate:
             # First-run seed for scenes that have nothing remembered yet (the
@@ -522,7 +535,10 @@ def build_config_operation_catalog(
             # Writing a global copy would be shadowed by the project file —
             # the update would "succeed" without effect (audit 09 S3).
             scope = "project"
-        store.write(update, scope=scope, work_root=root)
+        try:
+            store.write(update, scope=scope, work_root=root)
+        except (ValueError, OSError) as exc:
+            return _error(request, str(exc))
         return OperationResult(name=request.name, payload={"provider": _provider_response(store.get_sync(update.id, work_root=root) or update)})
 
     async def provider_delete(request: OperationRequest) -> OperationResult:
@@ -606,10 +622,11 @@ def build_config_operation_catalog(
             return _error(request, f"provider not found: {params.get('provider_id')}")
         model = _model_config_from_payload(params, fallback_provider=provider)
         model_store = _models()
-        model.id = _unique_model_record_id(model, model_store, root)
+        scope = str(params.get("scope") or "global")
         try:
+            model.id = _unique_model_record_id(model, model_store, root, scope=scope)
             model_store.write_managed(
-                model, scope=str(params.get("scope") or "global"), work_root=root,
+                model, scope=scope, work_root=root,
                 default_selection=True if model.is_default else None,
             )
         except (OSError, ValueError) as exc:
@@ -626,11 +643,14 @@ def build_config_operation_catalog(
             model, scope = model_store.record_for_edit(
                 model_record_id, scope=str(params.get("scope") or "").strip(), work_root=root,
             )
-            payload = {k: v for k, v in params.items() if k not in ("model_record_id", "id", "scope", "extra_json")}
-            payload.setdefault("provider", model.provider)
-            payload.setdefault("provider_id", model.provider_id)
-            updated = _model_config_from_payload(payload, fallback_provider=_fallback_provider(model))
-            updated.id = model.id
+            updated = sparse_model_toggle(params, model)
+            if updated is None:
+                payload = {k: v for k, v in params.items() if k not in ("model_record_id", "id", "scope", "extra_json")}
+                payload.setdefault("provider", model.provider)
+                payload.setdefault("provider_id", model.provider_id)
+                payload = model_save_defaults(payload, model)
+                updated = _model_config_from_payload(payload, fallback_provider=_fallback_provider(model))
+                updated.id = model.id
             retain_managed_catalog_preference(updated, model, params.get("enabled"), root)
             selected = params.get("is_default")
             model_store.write_managed(
@@ -732,6 +752,9 @@ def build_config_operation_catalog(
         provider_raw = params.get("provider")
         if not isinstance(model_raw, dict) or not isinstance(provider_raw, dict):
             return _error(request, "model and provider objects are required")
+        model_id = str(model_raw.get("model_id") or "").strip()
+        if not model_id:
+            return _error(request, "model.model_id is required")
         group_id = str(params.get("group_id") or "").strip()
         group_snapshot = _groups().snapshot()
         group = next((item for item in group_snapshot["groups"] if item["id"] == group_id), None)
@@ -757,62 +780,46 @@ def build_config_operation_catalog(
                 name = str(provider_raw.get("name") or "").strip()
                 if not name:
                     raise ValueError("provider.name is required for mode=new")
-                base_id = str(provider_raw.get("id") or "").strip() or slugify(name)
-                candidate, suffix = base_id, 2
-                taken = {item.id for item in provider_store.list_sync(work_root=root)}
-                while candidate in taken:
-                    candidate = f"{base_id}-{suffix}"
-                    suffix += 1
+                base_id = str(provider_raw.get("id") or "").strip() or provider_id_from_name(name)
+                candidate = provider_store.available_id(base_id, work_root=root)
                 provider = _provider_config_from_nested(candidate, name, base_url, provider_raw)
-                provider_store.write(provider, scope="global", work_root=root)
+                provider_store.write(provider, scope="global", work_root=root, create_only=True)
                 created_provider = True
             else:
                 raise ValueError("provider.mode must be existing or new")
 
-            model_id = str(model_raw.get("model_id") or "").strip()
-            if not model_id:
-                raise ValueError("model.model_id is required")
             model_store = _models()
-            model_payload = dict(model_raw)
-            model_payload["provider_id"] = provider.id
-            model_payload["provider"] = provider.name
-            model = _model_config_from_payload(model_payload, fallback_provider=provider)
-            model.id = _unique_model_record_id(model, model_store, root)
+            model_path = None
             try:
-                model_store.write(model, scope="global", work_root=root)
-            except Exception:
-                if created_provider:
-                    provider_path = Path(provider.source_path) if provider.source_path else provider_store.write_path(
-                        provider.id, scope="global", work_root=root
-                    )
-                    if provider_path.is_file():
-                        provider_path.unlink()
-                raise
-            model_ids = [*group["model_ids"], *group["dangling_model_ids"]]
-            if model.id not in model_ids:
-                model_ids.append(model.id)
-            try:
+                # user:“优化现有的，但是不加新功能”+(模型参数或分组保存失败时回滚本次新建的配置。)
+                model_payload = dict(model_raw)
+                model_payload["provider_id"] = provider.id
+                model_payload["provider"] = provider.name
+                model = _model_config_from_payload(model_payload, fallback_provider=provider)
+                model.id = _unique_model_record_id(model, model_store, root)
+                model_path = model_store.write(model, scope="global", work_root=root, create_only=True)
+                model_ids = [*group["model_ids"], *group["dangling_model_ids"]]
+                if model.id not in model_ids:
+                    model_ids.append(model.id)
                 groups_payload = _groups().set_members(
                     group_id,
                     model_ids,
                     expected_revision=expected_revision,
                 )
-            except (ModelGroupRevisionConflict, OSError):
-                model_path = Path(model.source_path) if model.source_path else model_store.write_path(
-                    model.id, scope="global", work_root=root
-                )
-                if model_path.is_file():
+            except ModelGroupRefreshError:
+                raise
+            except Exception:
+                # user:“优化现有的，但是不加新功能”+(保留被其他写入者改动的模型及其供应商。)
+                if model_path is not None and model_path.is_file():
+                    if model_path.is_symlink() or model_path.read_bytes() != model_store._serialize(model).encode("utf-8"):
+                        raise ValueError("模型配置已经变化，未回滚该文件")
                     model_path.unlink()
-                model_store._cached_signature = None
-                model_store._cached_models = None
-                if created_provider:
-                    provider_path = Path(provider.source_path) if provider.source_path else provider_store.write_path(
-                        provider.id, scope="global", work_root=root
-                    )
-                    if provider_path.is_file():
-                        provider_path.unlink()
-                    provider_store._cached_signature = None
-                    provider_store._cached_providers = None
+                    model_store._cached_signature = None
+                    model_store._cached_models = None
+                if created_provider and not any(
+                    item.provider_id == provider.id for item in model_store.list_sync(work_root=root)
+                ):
+                    provider_store.rollback_created(provider, scope="global", work_root=root)
                 raise
             return OperationResult(
                 name=request.name,
@@ -993,17 +1000,34 @@ def build_config_operation_catalog(
             return _error(request, "LAMTOOLS_LLM_MODEL_ID is not configured")
         name = os.environ.get("LAMTOOLS_LLM_PROVIDER_NAME", "Default from environment").strip()
         provider = ProviderConfig(
-            id=slugify(name),
+            id=provider_id_from_name(name),
             name=name,
             api_type=os.environ.get("LAMTOOLS_LLM_API_TYPE", "openai").strip(),
             base_url=base_url,
             api_key=api_key,
         )
         store = _providers()
-        existing = store.get_sync(provider.id, work_root=root)
-        if existing is not None:
-            provider = replace(existing, api_key=api_key)
-        store.write(provider, scope="global", work_root=root)
+        try:
+            # user:“不要改别人要实现的功能”+(重复导入只更新同一全局服务的密钥，不能把项目覆盖写回全局。)
+            matches = [
+                item for item in store.list_sync(work_root=root)
+                if item.id.casefold() == provider.id.casefold() or item.name.casefold() == name.casefold()
+            ]
+            if len(matches) > 1:
+                return _error(request, "存在多个同名供应商，请检查配置后再导入")
+            if matches:
+                existing = matches[0]
+                if (
+                    existing.base_url.rstrip("/") != base_url.rstrip("/")
+                    or existing.api_type.casefold() != provider.api_type.casefold()
+                ):
+                    return _error(request, "同名供应商的服务地址或接口类型不同，未导入密钥")
+                provider = replace(existing, api_key=api_key)
+                store.write(provider, scope="global", work_root=root, original=existing)
+            else:
+                store.write(provider, scope="global", work_root=root, create_only=True)
+        except (ValueError, OSError) as exc:
+            return _error(request, str(exc))
         model = ModelConfig(
             model_id=model_id,
             display_name=model_id,
@@ -1013,13 +1037,16 @@ def build_config_operation_catalog(
         # A manual environment import names one model. Never replace edited records
         # (or another ID that happens to slugify to the same filename).
         model_store = _models()
-        previous = next((m for m in model_store.list_sync(work_root=root)
-                         if m.provider_id == provider.id and m.model_id == model_id), None)
-        if previous is not None:
-            model = previous
-        else:
-            model.id = _unique_model_record_id(model, model_store, root)
-            model_store.write(model, scope="global", work_root=root)
+        try:
+            previous = next((m for m in model_store.list_sync(work_root=root)
+                             if m.provider_id == provider.id and m.model_id == model_id), None)
+            if previous is not None:
+                model = previous
+            else:
+                model.id = _unique_model_record_id(model, model_store, root)
+                model_store.write(model, scope="global", work_root=root, create_only=True)
+        except (OSError, ValueError) as exc:
+            return _error(request, str(exc))
         return OperationResult(
             name=request.name,
             payload={"provider": _provider_response(provider), "model": _model_response(model)},
@@ -1246,14 +1273,36 @@ def _provider_config_from_nested(
     )
 
 
-def _unique_model_record_id(model: ModelConfig, store: ModelStore, work_root: str | None) -> str:
+def _unique_model_record_id(
+    model: ModelConfig, store: ModelStore, work_root: str | None, *, scope: str = "global",
+) -> str:
     requested = str(model.id or "").strip()
     base = requested or make_model_record_id(model.provider_id or model.provider, model.model_id)
-    candidate, suffix = base, 2
-    while store.get_sync(candidate, work_root=work_root) is not None:
-        candidate = f"{base[:124]}-{suffix}"
-        suffix += 1
-    return candidate
+    return store.available_id(base, scope=scope, work_root=work_root, include_aliases=True)
+
+
+def sparse_model_toggle(payload: dict[str, Any], original: ModelConfig) -> ModelConfig | None:
+    # user:“不要改别人要实现的功能”+(仅切换启停时保留现有配置，完整表单仍使用原保存规则。)
+    if not isinstance(payload.get("enabled"), bool) or payload.keys() - {
+        "model_record_id", "id", "model_id", "provider_id", "scope", "work_root", "workRoot", "enabled",
+    }:
+        return None
+    if payload.get("model_id", original.model_id) != original.model_id:
+        return None
+    if payload.get("provider_id", original.provider_id) != original.provider_id:
+        return None
+    return replace(original, enabled=payload["enabled"])
+
+
+def model_save_defaults(payload: dict[str, Any], original: ModelConfig) -> dict[str, Any]:
+    """Retain settings omitted by partial saves while honoring explicit resets."""
+    # user:“不要改别人要实现的功能”+(启停时保留原输出类型及推理档位，显式空值仍按原接口重置。)
+    extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+    return {
+        "output_type": extra.get("output_type", original.output_type),
+        "reasoning_effort": original.reasoning_effort,
+        **payload,
+    }
 
 
 def _model_config_from_payload(params: dict[str, Any], *, fallback_provider: ProviderConfig | None) -> ModelConfig:
@@ -1314,7 +1363,8 @@ def _model_config_from_payload(params: dict[str, Any], *, fallback_provider: Pro
             if isinstance(extra.get("reasoning"), dict)
             else _dict_value(params, "reasoning")
         ),
-        capability=str(extra.get("capability") or params.get("capability") or "").strip().lower(), output_type=str(params.get("output_type") or extra.get("output_type") or "text").strip().lower(),
+        capability=str(extra.get("capability") or params.get("capability") or "").strip().lower(),
+        output_type=str(params.get("output_type", extra.get("output_type")) or "text").strip().lower(),
         notes=str(params.get("notes") or "").strip(),
         is_default=bool(params.get("is_default") or False),
         enabled=bool(params.get("enabled", True)),

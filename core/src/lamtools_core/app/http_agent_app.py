@@ -3031,12 +3031,16 @@ def _register_model_operations(
             else:
                 provider_ref = str(payload.get("provider_id") or payload.get("provider") or payload.get("provider_name") or "")
                 base_id = make_model_record_id(provider_ref, upstream_model_id)
-                record_id = base_id
-                suffix = 2
-                while store.get_by_id(record_id, work_root=root) is not None:
-                    record_id = f"{base_id[:124]}-{suffix}"
-                    suffix += 1
-            model = _payload_model_config(record_id, payload)
+                record_id = store.available_id(base_id, scope=scope, work_root=root)
+            model = None
+            if original is not None:
+                from lamtools_core.config.operations import model_save_defaults, sparse_model_toggle
+
+                model = sparse_model_toggle(payload, original)
+                if model is None:
+                    payload = model_save_defaults(payload, original)
+            if model is None:
+                model = _payload_model_config(record_id, payload)
             retain_managed_catalog_preference(model, original, payload.get("enabled"), root)
             selected = payload.get("is_default")
             path = store.write_managed(
