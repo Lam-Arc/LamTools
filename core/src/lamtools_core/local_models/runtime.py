@@ -375,7 +375,7 @@ class DesktopModels(TideDeployment):
         self.dictation = None
         self.cache = root / "packages"
         self.download_call = None
-        self.pinned_transfer_manager = None
+        self._pinned_transfer_manager = None
         self.transfer = None
         self.storage = root / "storage.json"
         self.weights = root / "models"
@@ -725,15 +725,33 @@ class DesktopModels(TideDeployment):
         # cleanup even if the startup worker is cancelled by a concurrent stop.
         await finish_on_cancel(release_resources(), name="local-model-release")
 
+    @property
+    def pinned_transfer_manager(self):
+        return self._pinned_transfer_manager
+
+    @pinned_transfer_manager.setter
+    def pinned_transfer_manager(self, manager):
+        self._pinned_transfer_manager = manager
+        if manager is not None:
+            # user:“优化现有的，但是不加新功能”+(下载与推荐页共用现有来源冷却。)
+            manager.sources = self.sources
+
     async def _stop(self, reason: str = "user_stop"):
         async def stop():
             self._stop_intent = reason
+            cancel_error = None
+            worker = self.worker
             try:
-                if self.worker and not self.worker.done():
-                    if reason == "user_stop" and self.pinned_transfer_manager is not None:
-                        await self.pinned_transfer_manager.cancel_waiter(self.worker)
-                    self.worker.cancel()
-                    await asyncio.gather(self.worker, return_exceptions=True)
+                if worker and not worker.done():
+                    try:
+                        if reason == "user_stop" and self.pinned_transfer_manager is not None:
+                            await self.pinned_transfer_manager.cancel_waiter(worker)
+                    except Exception as exc:
+                        cancel_error = exc
+                    finally:
+                        # user:“优化现有的，但是不加新功能”+(下载控制失败时仍停止本次启动并释放资源。)
+                        worker.cancel()
+                        await asyncio.gather(worker, return_exceptions=True)
                 self._record_transfer(None)
                 await self._stop_job(reason)
             finally:
@@ -747,6 +765,8 @@ class DesktopModels(TideDeployment):
             self.progress = 0
             self.plan = self.loading = None
             self.spec = {}
+            if cancel_error is not None:
+                raise cancel_error
 
         # Keep the caller's manager lock until cancellation-safe cleanup ends.
         await finish_on_cancel(stop(), name="local-model-stop")

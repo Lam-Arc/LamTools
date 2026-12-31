@@ -4,6 +4,68 @@ import VoiceWorkshop from '../src/components/VoiceWorkshop.vue'
 const readyWorkshop = { busy: false, setup: { state: 'ready', knownBytes: 0, additional: false } }
 const { native } = vi.hoisted(() => ({ native: vi.fn() }))
 vi.mock('@/split/native', () => ({ splitNative: native }))
+
+it('keeps an imported voice when an older initial status arrives late', async () => {
+  native.mockClear()
+  let oldStatus!: (value: unknown) => void
+  let statusCalls = 0
+  const id = 'user_' + 'a'.repeat(32)
+  native.mockImplementation(async (command, { request } = {}) => {
+    if (command === 'pick_files') return ['C:/fixture/manifest.json']
+    if (request.kind === 'workshop_status') {
+      if (++statusCalls === 1) return new Promise(resolve => { oldStatus = resolve })
+      return { ...readyWorkshop, voices: [{ id, label: 'Imported' }] }
+    }
+    if (request.kind === 'workshop_import_voice') return { importedVoice: id, voices: [{ id, label: 'Imported' }] }
+    throw new Error('Unexpected RPC')
+  })
+  const w = mount(VoiceWorkshop)
+  try {
+    await w.get('[data-workshop-import-lora]').trigger('click')
+    await flushPromises()
+    expect(w.get('.saved-voice').text()).toContain('Imported')
+    oldStatus({ ...readyWorkshop, voices: [] })
+    await flushPromises()
+    expect(w.get('.saved-voice').text()).toContain('Imported')
+  } finally { w.unmount() }
+})
+
+it('finishes loading status after cancelling a picker during the initial check', async () => {
+  let oldStatus!: (value: unknown) => void
+  let statusCalls = 0
+  native.mockImplementation(async (command, { request } = {}) => {
+    if (command === 'pick_files') return null
+    if (request.kind === 'workshop_status') {
+      if (++statusCalls === 1) return new Promise(resolve => { oldStatus = resolve })
+      return { ...readyWorkshop, voices: [{ id: 'user_' + 'b'.repeat(32), label: 'Existing' }] }
+    }
+    throw new Error('Unexpected RPC')
+  })
+  const w = mount(VoiceWorkshop)
+  try {
+    await w.get('[data-workshop-import-lora]').trigger('click')
+    await flushPromises()
+    oldStatus({ ...readyWorkshop, voices: [] })
+    await flushPromises()
+    expect(w.get('.saved-voice').text()).toContain('Existing')
+  } finally { w.unmount() }
+})
+
+it('clears the connection warning after a successful status retry', async () => {
+  let statusCalls = 0
+  native.mockImplementation(async () => {
+    if (++statusCalls === 1) throw new Error('bridge unavailable')
+    return { ...readyWorkshop, voices: [] }
+  })
+  const w = mount(VoiceWorkshop)
+  try {
+    await flushPromises()
+    expect(w.get('.issue').text()).toContain('正在重试')
+    await vi.waitFor(() => expect(w.find('.issue').exists()).toBe(false), { timeout: 3500 })
+    expect(statusCalls).toBe(2)
+    expect(w.get('.workshop-setup').text()).toContain('训练组件已就绪')
+  } finally { w.unmount() }
+})
 it('keeps imported and manually edited transcripts and submits checked text', async () => {
   const enough = Array.from({ length: 7 }, (_, i) => ({
     path: `extra-${i}.wav`, name: `extra-${i}.wav`, text: 'Checked transcript.',
