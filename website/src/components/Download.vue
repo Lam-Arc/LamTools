@@ -16,7 +16,8 @@ const mobileVersion = import.meta.env.VITE_SUNDAY_MOBILE_VERSION || '0.1.48'
 const androidDownloadUrl = import.meta.env.VITE_ANDROID_DOWNLOAD_URL
   || 'https://github.com/Lam-Arc/LamTools/releases/download/android-latest/Sunday-mobile-arm64.apk'
 const androidQrUrl = import.meta.env.VITE_ANDROID_QR_URL || '/downloads/android-qr.svg'
-const linuxReleaseDownloadBase = 'https://github.com/Lam-Arc/LamTools/releases/latest/download'
+// user:“优化现有的，但是不加新功能”+(Linux 独立发包，不能假定最新 Windows 发布也带有这些文件。)
+const linuxReleaseDownloadBase = `https://github.com/Lam-Arc/LamTools/releases/download/v${linuxVersion}`
 const linuxAppImageUrl = import.meta.env.VITE_LINUX_APPIMAGE_URL || `${linuxReleaseDownloadBase}/Sunday_${linuxVersion}_amd64.AppImage`
 const linuxDebUrl = import.meta.env.VITE_LINUX_DEB_URL || `${linuxReleaseDownloadBase}/Sunday_${linuxVersion}_amd64.deb`
 </script>

@@ -116,10 +116,13 @@ function handleMessage(event: MessageEvent<unknown>) {
 window.addEventListener('message', handleMessage)
 mountPreview(initialTheme())
 
-window.addEventListener('pagehide', () => {
+// user:“优化现有的，但是不加新功能”+(浏览器历史缓存会原样恢复页面，保留预览和主题监听。)
+window.addEventListener('pagehide', function closePreview(event) {
+  if (event.persisted) return
+  window.removeEventListener('pagehide', closePreview)
   window.removeEventListener('message', handleMessage)
   activeApp?.unmount()
   activeRuntime?.close()
   activeApp = null
   activeRuntime = null
-}, { once: true })
+})

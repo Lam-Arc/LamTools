@@ -195,6 +195,15 @@ try {
   await desktop.goto(baseUrl, { waitUntil: 'networkidle' })
   const graphite = await inspect(desktop, 'website-graphite-desktop')
 
+  // user:“优化现有的，但是不加新功能”+(浏览器保留页面时不应卸载预览或丢失主题监听。)
+  const preview = await getPreviewFrame(desktop)
+  await preview.evaluate(() => {
+    const shell = document.querySelector('.workspace-shell')
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    if (!shell?.isConnected) throw new Error('Cached navigation discarded the product preview')
+  })
+
   await desktop.getByRole('button', { name: '切换到象牙白主题' }).evaluate((element) => element.click())
   await desktop.waitForFunction(() => document.documentElement.dataset.siteTheme === 'ivory')
   await desktop.locator('.product-preview-frame').waitFor({ state: 'attached', timeout: 10_000 })

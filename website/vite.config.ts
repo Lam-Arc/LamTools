@@ -1,10 +1,17 @@
 import { fileURLToPath, URL } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import desktop from '../core/desktop/package.json'
 
 // 官网展示区直接复用 core/ui 的真实组件与样式（保证像素级一致）。
 // 关键：vue 必须 alias 到本项目的单例，否则 core/ui 组件会加载第二份 vue 实例导致白屏。
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // user:“优化现有的，但是不加新功能”+(预览沿用部署指定的版本，未指定时使用本次构建引用的桌面源码版本。)
+  define: {
+    'import.meta.env.VITE_SUNDAY_PREVIEW_VERSION': JSON.stringify(
+      loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_SUNDAY_VERSION').VITE_SUNDAY_VERSION || desktop.version,
+    ),
+  },
   plugins: [vue()],
   resolve: {
     alias: {
@@ -41,4 +48,4 @@ export default defineConfig({
     // 官网直接挂载完整产品，主入口包含真实工作台；Mermaid 等重模块仍保持按需分包。
     chunkSizeWarningLimit: 1200,
   },
-})
+}))
