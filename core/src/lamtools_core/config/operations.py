@@ -643,14 +643,13 @@ def build_config_operation_catalog(
             model, scope = model_store.record_for_edit(
                 model_record_id, scope=str(params.get("scope") or "").strip(), work_root=root,
             )
-            updated = sparse_model_toggle(params, model)
-            if updated is None:
-                payload = {k: v for k, v in params.items() if k not in ("model_record_id", "id", "scope", "extra_json")}
-                payload.setdefault("provider", model.provider)
-                payload.setdefault("provider_id", model.provider_id)
-                payload = model_save_defaults(payload, model)
-                updated = _model_config_from_payload(payload, fallback_provider=_fallback_provider(model))
-                updated.id = model.id
+            provider_id = str(params.get("provider_id") or "").strip()
+            if provider_id and provider_id != model.provider_id:
+                fallback = _providers().get_by_id(provider_id, work_root=root if scope == "project" else None)
+            else:
+                fallback = _fallback_provider(model)
+            parsed = _model_config_from_payload(params, fallback_provider=fallback)
+            updated = merge_model_update(model, parsed, params)
             retain_managed_catalog_preference(updated, model, params.get("enabled"), root)
             selected = params.get("is_default")
             model_store.write_managed(
@@ -1281,28 +1280,28 @@ def _unique_model_record_id(
     return store.available_id(base, scope=scope, work_root=work_root, include_aliases=True)
 
 
-def sparse_model_toggle(payload: dict[str, Any], original: ModelConfig) -> ModelConfig | None:
-    # user:“不要改别人要实现的功能”+(仅切换启停时保留现有配置，完整表单仍使用原保存规则。)
-    if not isinstance(payload.get("enabled"), bool) or payload.keys() - {
-        "model_record_id", "id", "model_id", "provider_id", "scope", "work_root", "workRoot", "enabled",
-    }:
-        return None
-    if payload.get("model_id", original.model_id) != original.model_id:
-        return None
-    if payload.get("provider_id", original.provider_id) != original.provider_id:
-        return None
-    return replace(original, enabled=payload["enabled"])
-
-
-def model_save_defaults(payload: dict[str, Any], original: ModelConfig) -> dict[str, Any]:
-    """Retain settings omitted by partial saves while honoring explicit resets."""
-    # user:“不要改别人要实现的功能”+(启停时保留原输出类型及推理档位，显式空值仍按原接口重置。)
-    extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
-    return {
-        "output_type": extra.get("output_type", original.output_type),
-        "reasoning_effort": original.reasoning_effort,
-        **payload,
+def merge_model_update(original: ModelConfig, parsed: ModelConfig, payload: dict[str, Any]) -> ModelConfig:
+    """Apply only submitted fields, keeping the parser's handling of explicit resets."""
+    # user:“不要改别人要实现的功能”+(只保存明确提交的设置，避免编辑备注或启停时用新建默认值覆盖其他字段。)
+    fields = payload.keys() & {
+        "model_id", "display_name", "provider", "provider_id", "context_window", "max_output_tokens",
+        "temperature", "thinking_supported", "thinking_budget", "reasoning_effort", "reasoning",
+        "adapter_profile_id", "adapter_profile_override", "request_body", "capability", "output_type",
+        "notes", "is_default", "enabled", "pricing",
     }
+    if "provider_name" in payload or ("provider_id" in fields and parsed.provider_id != original.provider_id):
+        fields.add("provider")
+    thinking = payload.get("thinking")
+    if isinstance(thinking, dict):
+        fields.update(f"thinking_{key}" for key in ("supported", "budget") if key in thinking)
+    extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+    fields |= extra.keys() & {
+        "adapter_profile_id", "adapter_profile_override", "request_body", "reasoning", "capability", "pricing",
+    }
+    updates = {key: getattr(parsed, key) for key in fields}
+    if "output_type" not in payload and "output_type" in extra:
+        updates["output_type"] = str(extra["output_type"] or "text").strip().lower()
+    return replace(original, **updates)
 
 
 def _model_config_from_payload(params: dict[str, Any], *, fallback_provider: ProviderConfig | None) -> ModelConfig:

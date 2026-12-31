@@ -4,8 +4,8 @@ from uuid import uuid4
 
 import pytest
 
-from lamtools_core.config.model_store import ModelConfig, ModelStore
 from lamtools_core.config.model_group_store import ModelGroupStore
+from lamtools_core.config.model_store import ModelConfig, ModelStore
 from lamtools_core.config.operations import build_config_operation_catalog
 from lamtools_core.config.provider_store import ProviderConfig, ProviderStore
 

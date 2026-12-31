@@ -147,14 +147,41 @@ def test_group_snapshot_failure_after_commit_keeps_members(config, monkeypatch):
 
 
 @pytest.mark.parametrize("entry", ["config", "http"])
-def test_sparse_toggle_only_changes_enabled(config, entry):
+@pytest.mark.parametrize(("patch", "expected", "removed"), [
+    ({"enabled": False}, {"enabled": False}, ()),
+    ({"notes": "Updated"}, {"notes": "Updated"}, ()),
+    ({"enabled": True, "is_default": False}, {"enabled": True, "is_default": False}, ()),
+    ({"thinking": {"supported": False}}, {"thinking": {"supported": False, "budget": 0}}, ()),
+    ({"thinking_budget": 123}, {"thinking": {"supported": True, "budget": 123}}, ()),
+    ({"extra": {"request_body": {"style": "new"}}}, {"request_body": {"style": "new"}}, ()),
+    ({"extra": {"output_type": "image", "pricing": {"input_per_1m": 2}}},
+     {"output_type": "image", "pricing": {"input_per_1m": 2}}, ()),
+    ({"notes": "", "display_name": "", "pricing": {}, "reasoning_effort": "",
+      "extra": {"adapter_profile_id": "", "adapter_profile_override": {}, "request_body": {}, "reasoning": {}}},
+     {"notes": "", "display_name": "", "adapter_profile_id": ""},
+     ("reasoning_effort", "pricing", "adapter_profile_override", "request_body", "reasoning")),
+    ({"model_id": "org/other", "provider_id": "other", "provider_name": "Other"},
+     {"model_id": "org/other", "provider_id": "other", "provider": "Other"}, ()),
+    ({"provider_id": "registered"}, {"provider_id": "registered", "provider": "Registered"}, ()),
+    ({"provider_id": "mycloud", "notes": "keep name"}, {"notes": "keep name"}, ()),
+    ({"provider_id": "", "provider": "", "temperature": None, "output_type": ""},
+     {"provider": "", "temperature": 0.2, "output_type": "text"}, ("provider_id",)),
+])
+def test_partial_edit_changes_only_submitted_settings(config, entry, patch, expected, removed):
+    # user:“不要改别人要实现的功能”+(按字段检查真实落盘内容，区分省略和明确清空。)
     model = ModelConfig(id="existing", provider="Cloud", provider_id="mycloud", model_id="fixture",
-                        display_name="测试", notes="保留", temperature=0, thinking_budget=0,
-                        request_body={"style": "exact"}, reasoning={"effort": "high"}, output_type="audio")
+                        display_name="测试", notes="保留", temperature=0, thinking_supported=True, thinking_budget=0,
+                        context_window=2048, max_output_tokens=1024, capability="multimodal",
+                        enabled=patch.get("enabled") is False,
+                        request_body={"style": "exact"}, reasoning={"effort": "high"}, output_type="audio",
+                        pricing={"input_per_1m": 1, "currency": "USD"}, reasoning_effort="low",
+                        adapter_profile_id="custom", adapter_profile_override={"request": {"headers": {"x": "y"}}},
+                        managed_catalog_enabled=False)
     path = ModelStore().write(model, scope="global", work_root=None)
+    ProviderStore().write(ProviderConfig(id="registered", name="Registered"), scope="global", work_root=None)
     before = json.loads(path.read_text(encoding="utf-8"))
     catalog = build_config_operation_catalog()
-    payload = {"model_record_id": model.id, "enabled": False}
+    payload = {"model_record_id": model.id, **patch}
     operation = "config.model.update"
     if entry == "http":
         from lamtools_core.app.http_agent_app import _register_model_operations
@@ -163,10 +190,13 @@ def test_sparse_toggle_only_changes_enabled(config, entry):
         catalog = OperationCatalog()
         _register_model_operations(catalog, work_root=None)
         operation = "config.models.upsert"
-        payload["model_id"] = model.model_id
+        payload.setdefault("model_id", model.model_id)
     result = asyncio.run(catalog.execute(operation, payload))
     assert result.status == "ok", result.payload
-    assert json.loads(path.read_text(encoding="utf-8")) == {**before, "enabled": False}
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        **{k: v for k, v in before.items() if k not in removed}, **expected,
+    }
+    assert list(path.parent.iterdir()) == [path]
 
 
 @pytest.mark.parametrize("operation", ["config.provider.create", "config.import_env"])
