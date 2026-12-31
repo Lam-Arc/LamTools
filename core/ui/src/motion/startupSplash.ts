@@ -198,19 +198,24 @@ export function showStartupFailure(error: unknown): void {
   stopMotion()
   root.setAttribute('data-startup-failed', 'true')
   root.setAttribute('aria-label', text)
+  // user:“优化现有的，但是不加新功能”+(在同一主题底色上显示失败原因，不能让减弱动效下的全屏背景盖住文字。)
+  const reveal = root.querySelector<HTMLElement>('[data-startup-reveal]')
+  if (reveal) reveal.style.clipPath = 'none'
   let line = root.querySelector<HTMLElement>('[data-startup-error]')
   if (!line) {
     line = document.createElement('p')
     line.setAttribute('data-startup-error', '')
     line.setAttribute('role', 'alert')
     line.style.cssText = [
-      'position:absolute', 'left:50%', 'bottom:12%', 'transform:translateX(-50%)',
-      'max-width:78%', 'margin:0', 'text-align:center',
-      'font:13px/1.6 system-ui,sans-serif', 'color:var(--theme-main-text,#ddd)', 'opacity:.92',
+      'position:absolute', 'z-index:4', 'left:50%', 'bottom:12%', 'transform:translateX(-50%)',
+      'width:min(78%,48rem)', 'max-height:calc(38vh - 72px)', 'margin:0', 'text-align:center',
+      'overflow:auto', 'overflow-wrap:anywhere', 'pointer-events:auto', 'user-select:text',
+      'font:13px/1.6 system-ui,sans-serif', 'color:inherit',
     ].join(';')
     root.appendChild(line)
   }
   line.textContent = text
+  line.scrollTop = 0
 }
 export function completeStartupSplash(): void {
   const root = getSplash()
