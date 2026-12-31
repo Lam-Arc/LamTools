@@ -447,7 +447,7 @@ import {
   Star,
   Upload
 } from 'lucide-vue-next'
-import type { CorePlanLibraryEntry, CorePlanLibraryFolder, CorePlanMetaPatch, CorePlanType, CoreProjectClient } from '@/projects/client.ts'
+import { CoreProjectHttpError, type CorePlanLibraryEntry, type CorePlanLibraryFolder, type CorePlanMetaPatch, type CorePlanType, type CoreProjectClient } from '@/projects/client.ts'
 import FullAreaActions from '@/components/FullAreaActions.vue'
 import DocumentEditor from '@/components/DocumentEditor.vue'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
@@ -1195,17 +1195,41 @@ async function toggleFavorite(entry: PlanLibraryEntry): Promise<void> {
 }
 
 /* ---- 从现有文件导入：复制一份进「方案/」，源文件不动（PRD §6.2） ---- */
+// user:“不要改别人要实现的功能”+(只在发起导入的项目、目录和列表中续写或打开，离开后再回来也不接收旧回执。)
+let pendingImport: symbol | undefined
+watch([activeProjectId, () => props.client, openFolder, mode], () => {
+  pendingImport = undefined
+}, { flush: 'sync' })
+
+function isPlanNameCollision(cause: unknown): boolean {
+  const duplicate = '同名方案已存在'
+  if (!(cause instanceof CoreProjectHttpError)) return cause instanceof Error && cause.message === duplicate
+  if (cause.status !== 400) return false
+  try {
+    return JSON.parse(cause.message)?.detail === duplicate
+  } catch {
+    return cause.message === duplicate
+  }
+}
+
 async function importPlanFromFile(): Promise<void> {
   const picker = props.importPlanFile
-  if (!activeProjectId.value || !picker) return
+  const projectId = activeProjectId.value
+  const client = props.client
+  const folder = openFolder.value
+  if (!projectId || !picker || pendingImport) return
+  const request = Symbol()
+  pendingImport = request
+  const isCurrent = () => pendingImport === request
   error.value = ''
   try {
     const picked = await picker()
-    if (!picked) return
+    if (!picked || !isCurrent()) return
     if (picked.path) {
-      const { entry } = await props.client.importPlanLibraryFile(activeProjectId.value, picked.path, openFolder.value)
+      const { entry } = await client.importPlanLibraryFile(projectId, picked.path, folder)
+      if (!isCurrent()) return
       await reload()
-      openEntry(entry)
+      if (isCurrent()) openEntry(entry)
       return
     }
     if (!picked.text) return
@@ -1215,19 +1239,24 @@ async function importPlanFromFile(): Promise<void> {
     for (let index = 0; index < 50 && !created; index += 1) {
       const candidate = index === 0 ? stem : `${stem} (${index + 1})`
       try {
-        created = (await props.client.createPlanLibraryFile(activeProjectId.value, candidate, openFolder.value, '', '')).entry
+        created = (await client.createPlanLibraryFile(projectId, candidate, folder, '', '')).entry
       } catch (cause) {
-        if (index === 49) throw cause
+        if (!isCurrent()) return
+        if (index === 49 || !isPlanNameCollision(cause)) throw cause
       }
     }
-    if (!created) return
+    if (!created || !isCurrent()) return
     if (!created.revision) throw new Error("无法确认刚建立的方案版本，原文本没有覆盖保存")
-    await props.client.writeFile(activeProjectId.value, created.path, picked.text, created.revision)
+    await client.writeFile(projectId, created.path, picked.text, created.revision)
+    if (!isCurrent()) return
     await reload()
+    if (!isCurrent()) return
     const fresh = entries.value.find(item => item.path === created?.path) ?? created
     openEntry(fresh)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    if (isCurrent()) error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    if (isCurrent()) pendingImport = undefined
   }
 }
 
@@ -1512,6 +1541,7 @@ onMounted(() => {
 onUnmounted(() => {
   listRequest++
   documentRequest++
+  pendingImport = undefined
   document.removeEventListener('keydown', onKeydown)
 })
 

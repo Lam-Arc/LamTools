@@ -40,7 +40,7 @@ const folder = (overrides: Partial<CorePlanLibraryFolder> = {}): CorePlanLibrary
 function fakeClient(overrides: Partial<CoreProjectClient> = {}): CoreProjectClient {
   const client = {
     listPlanLibrary: vi.fn(async () => ({ dir: '方案', entries: [entry()], folders: [folder()] })),
-    readFile: vi.fn(async () => ({ path: '方案/导出显示进度.md', content: '# 导出显示进度\n\n## 步骤\n1. 做点什么\n' })),
+    readFile: vi.fn(async () => ({ path: '方案/导出显示进度.md', content: '# 导出显示进度\n\n## 步骤\n1. 做点什么\n', revision: 'before-edit' })),
     writeFile: vi.fn(async (_projectId: string, path: string, content: string) => ({ path, content })),
     deletePlanLibraryFile: vi.fn(async (projectId: string, path: string) => ({ deleted: path })),
     favoritePlanLibraryFile: vi.fn(async (_projectId: string, path: string, favorite: boolean) => ({
@@ -118,13 +118,32 @@ describe('PlanLibraryView', () => {
     expect(wrapper.get('.plan-card .library-status').attributes('data-plan-status')).toBe('draft')
     expect(wrapper.get('.plan-card .card-menu-btn').attributes('aria-label')).toContain('导出显示进度')
 
-    // 配方里每一条都挂在 .library-surface 下，不会漏到应用其它地方。
-    const unrooted = read('src/styles/library-surface.css')
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.endsWith('{') && !line.startsWith('@') && !line.startsWith('/*'))
-      .filter(line => !line.startsWith('.library-surface'))
-    expect(unrooted).toEqual([])
+    // user:“优化现有的，但是不加新功能”+(检查实际选择器，包含单行、跨行及容器规则。)
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(read('src/styles/library-surface.css'))
+    const selectors: string[] = []
+    function collect(rules: CSSRuleList) {
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule) {
+          let depth = 0
+          let start = 0
+          const text = rule.selectorText + ','
+          for (let i = 0; i < text.length; i++) {
+            if (text[i] === '(') depth++
+            if (text[i] === ')') depth--
+            if (depth === 0 && text[i] === ',') {
+              selectors.push(text.slice(start, i).trim())
+              start = i + 1
+            }
+          }
+        }
+        if ('cssRules' in rule) collect(rule.cssRules as CSSRuleList)
+      }
+    }
+    collect(sheet.cssRules)
+    expect(selectors).toContain('.library-surface')
+    const scope = /^(?:\.library-(?:surface|home(?:--mobile)?|workspace-header|workspace-page)|\.plan-library-view\.library-workspace-page|body\.library-drag-selecting|:is\(\.library-surface, \.library-local-files(?:, \.fb-dialog)?\))(?=$|[\s.:>])/
+    expect(selectors.filter(selector => !scope.test(selector))).toEqual([])
 
     await wrapper.findAll('[data-library-view-toggle] button')[1].trigger('click')
     expect(root.find('.library-row').exists()).toBe(true)
@@ -226,10 +245,29 @@ describe('PlanLibraryView', () => {
 
     await wrapper.get('[data-library-editor-confirm]').trigger('click')
     await settled(); await settled(); await settled()
-    expect(client.writeFile).toHaveBeenCalledWith('proj-1', '方案/导出显示进度.md', '# 导出显示进度\n\n## 步骤\n1. 改完了\n')
+    expect(client.writeFile).toHaveBeenCalledWith('proj-1', '方案/导出显示进度.md', '# 导出显示进度\n\n## 步骤\n1. 改完了\n', 'before-edit')
     // 保存后回到阅读页看排版结果。
     expect(wrapper.find('[data-library-editor]').exists()).toBe(false)
     expect(wrapper.find('[data-library-reader]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps edits and refuses a blind overwrite if the server omitted the revision', async () => {
+    const client = fakeClient({
+      readFile: vi.fn(async () => ({ path: '方案/导出显示进度.md', content: '# 草稿' })),
+    })
+    const wrapper = mount(PlanLibraryView, { props: { client, projectId: 'proj-1' } })
+    await settled()
+    await wrapper.get('[data-library-entry]').trigger('click')
+    await settled()
+    await wrapper.findAll('.full-area-actions button').find(button => button.text() === '编辑')!.trigger('click')
+    await settled()
+    await wrapper.get('[data-library-editor-input]').setValue('保留草稿')
+    await wrapper.get('[data-library-editor-confirm]').trigger('click')
+    await settled()
+    expect(client.writeFile).not.toHaveBeenCalled()
+    expect(wrapper.get<HTMLTextAreaElement>('[data-library-editor-input]').element.value).toBe('保留草稿')
+    expect(wrapper.text()).toContain('文件版本')
     wrapper.unmount()
   })
 
