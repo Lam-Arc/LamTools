@@ -9,7 +9,8 @@ from lamtools_core.local_models import hf_download, runtime
 from lamtools_core.local_models.pinned_transfers import PinnedTransfers
 
 
-def test_stop_cleans_worker_even_if_download_cancel_fails():
+@pytest.mark.parametrize("failure", [RuntimeError, asyncio.CancelledError])
+def test_stop_cleans_worker_even_if_download_cancel_fails(failure):
     async def scenario():
         started = asyncio.Event()
         cleaned = []
@@ -20,7 +21,7 @@ def test_stop_cleans_worker_even_if_download_cancel_fails():
             finally:
                 cleaned.append("worker")
         async def fail_cancel(task):
-            raise RuntimeError("offline controller")
+            raise failure("offline controller")
         async def stop_job(reason):
             cleaned.append(reason)
         task = asyncio.create_task(work())
@@ -28,7 +29,7 @@ def test_stop_cleans_worker_even_if_download_cancel_fails():
         core = SimpleNamespace(worker=task, pinned_transfer_manager=SimpleNamespace(cancel_waiter=fail_cancel),
                                _record_transfer=lambda row: cleaned.append("transfer"),
                                _stop_job=stop_job, checker=None)
-        with pytest.raises(RuntimeError, match="offline controller"):
+        with pytest.raises(failure, match="offline controller" if failure is RuntimeError else None):
             await runtime.DesktopModels._stop(core)
         assert task.cancelled()
         assert cleaned == ["worker", "transfer", "user_stop"]

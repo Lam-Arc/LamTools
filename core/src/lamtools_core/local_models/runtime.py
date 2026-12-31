@@ -739,34 +739,31 @@ class DesktopModels(TideDeployment):
     async def _stop(self, reason: str = "user_stop"):
         async def stop():
             self._stop_intent = reason
-            cancel_error = None
             worker = self.worker
+            if worker is not None and worker.done():
+                worker = None
             try:
-                if worker and not worker.done():
-                    try:
-                        if reason == "user_stop" and self.pinned_transfer_manager is not None:
-                            await self.pinned_transfer_manager.cancel_waiter(worker)
-                    except Exception as exc:
-                        cancel_error = exc
-                    finally:
-                        # user:“优化现有的，但是不加新功能”+(下载控制失败时仍停止本次启动并释放资源。)
+                if worker is not None and reason == "user_stop" and self.pinned_transfer_manager is not None:
+                    await self.pinned_transfer_manager.cancel_waiter(worker)
+            finally:
+                # user:“优化现有的，但是不加新功能”+(下载控制失败或被取消时也要释放本次启动占用的资源。)
+                try:
+                    if worker is not None:
                         worker.cancel()
                         await asyncio.gather(worker, return_exceptions=True)
-                self._record_transfer(None)
-                await self._stop_job(reason)
-            finally:
-                self._stop_intent = None
-            if self.checker:
-                await asyncio.gather(self.checker, return_exceptions=True)
-                self.checker = None
-            self.phase = self.error = ""
-            self.error_diagnostic = ""
-            self.retry_work = None
-            self.progress = 0
-            self.plan = self.loading = None
-            self.spec = {}
-            if cancel_error is not None:
-                raise cancel_error
+                    self._record_transfer(None)
+                    await self._stop_job(reason)
+                finally:
+                    self._stop_intent = None
+                if self.checker:
+                    await asyncio.gather(self.checker, return_exceptions=True)
+                    self.checker = None
+                self.phase = self.error = ""
+                self.error_diagnostic = ""
+                self.retry_work = None
+                self.progress = 0
+                self.plan = self.loading = None
+                self.spec = {}
 
         # Keep the caller's manager lock until cancellation-safe cleanup ends.
         await finish_on_cancel(stop(), name="local-model-stop")
