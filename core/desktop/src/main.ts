@@ -134,9 +134,23 @@ async function init() {
 
   if (!apiBase) throw new Error('Sunday backend API unavailable')
   // user:“全部处理并继续寻找”+(Core 换端口时，重新绑定所有使用旧地址的本机界面服务)。
-  await listen('backend-address-changed', () => window.location.reload())
-  if (await invoke<string>('get_api_base') !== apiBase) {
+  const reload = () => {
+    if (startupAbort.signal.aborted) return
+    startupAbort.abort()
     window.location.reload()
+  }
+  const unlisten = await listen('backend-address-changed', reload)
+  if (startupAbort.signal.aborted) {
+    unlisten()
+    return
+  }
+  startupAbort.signal.addEventListener('abort', unlisten, { once: true })
+  // user:“优化现有的，但是不加新功能”+(注册监听时可能恰逢重启，同端口恢复也要继续启动。)
+  const currentBase = await resolveBackendApiBase()
+  if (startupAbort.signal.aborted) return
+  if (!currentBase) throw new Error('Sunday backend API unavailable')
+  if (currentBase !== apiBase) {
+    reload()
     return
   }
   const transport = createDirectTransport({ apiBase: `${apiBase}/api/core` })
@@ -178,5 +192,7 @@ async function init() {
 // user:“dev 界面一直卡在加载中”+(启动流程任何一步抛错都要给出可见原因，
 // 不能因为一个未捕获异常就让启动画面无限转圈)。
 void init().catch((error) => {
+  if (startupAbort.signal.aborted) return
+  startupAbort.abort()
   showStartupFailure(error)
 });
