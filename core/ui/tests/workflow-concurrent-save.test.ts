@@ -7,6 +7,7 @@ import {
 } from '../../src/lamtools_core/plugins/bundled/workflow/ui/document'
 
 const api = vi.hoisted(() => ({
+  getQueue: vi.fn(), getHumanTask: vi.fn(), cancel: vi.fn(),
   listGrouped: vi.fn(), getDocumentById: vi.fn(), saveDocument: vi.fn(), rename: vi.fn(), setExposed: vi.fn(),
   listTools: vi.fn(), objectInfo: vi.fn(), listQueue: vi.fn(), historyQueue: vi.fn(), listHumanTasks: vi.fn(),
   listActivations: vi.fn(), run: vi.fn(), enqueue: vi.fn(), exportComfyUi: vi.fn(), activate: vi.fn(),
@@ -45,6 +46,19 @@ function deferred<T>() {
   return {promise,resolve,reject}
 }
 type Editor = {
+  selectedQueueItem: unknown
+  selectedHumanTask: unknown
+  inspectQueuedRun: (item: { queue_id: string, run_id: string }) => Promise<void>
+  selectHumanTask: (taskId: string) => Promise<void>
+  cancelWorkflowRun: () => Promise<void>
+  workflows: WorkflowDef[]
+  openWorkflowIds: string[]
+  queueItems: { queue_id: string }[]
+  humanTasks: { task_id: string }[]
+  activations: { id: string }[]
+  refreshQueue: () => Promise<void>
+  refreshWorkflowActivations: () => Promise<void>
+  refreshHumanTasks: () => Promise<void>
   workflowSwitchGuard: unknown
   workflowRun: unknown
   closeWorkflowTab: (id:string)=>Promise<void>
@@ -133,15 +147,66 @@ it('keeps only surviving V2 records and their extensions even with positional id
   })
 })
 
+function acknowledge(draft: WorkflowDef) {
+  const saved = workflowDefinitionToDocument(draft)
+  saved.resource.revision += 1
+  return workflowDocumentToDefinition(saved)
+}
+
+const parentKeys = ['parent_id', 'parentId', 'group_id', 'groupId', 'parent']
+
+// user:“优化现有的，但是不加新功能”+(删除分组并保留便签后，重新打开时不能再从旧字段读回父级。)
+it.each(parentKeys)('clears V2 %s when deleting a group, including after undo and redo', async key => {
+  const original = annotatedDocument()
+  original.canvas.groups = [{ id: 'P', vendor_group: true }]
+  original.canvas.annotations = [{ id: 'C', kind: 'note', [key]: 'P', vendor: { parent: 'opaque' } }]
+  const loaded = workflowDocumentToDefinition(original)
+  expect(loaded.canvas_elements?.find(item => item.id === 'C')?.parent_id).toBe('P')
+  expect(workflowDefinitionToDocument(loaded).canvas.annotations[0]).toMatchObject({ parent_id: 'P' })
+  api.getDocumentById.mockResolvedValueOnce(loaded)
+  api.saveDocument.mockImplementation(async (draft: WorkflowDef) => acknowledge(draft))
+  await editor.selectWorkflow('B')
+  editor.onWorkflowUpdate({
+    ...editor.workflowDefinition,
+    canvas_elements: editor.workflowDefinition.canvas_elements?.filter(item => item.id !== 'P')
+      .map(item => ({ ...item, parent_id: undefined })),
+  })
+  await vi.advanceTimersByTimeAsync(800)
+  const saved = workflowDefinitionToDocument(api.saveDocument.mock.calls[0][0])
+  expect(saved.canvas.groups).toEqual([])
+  expect(saved.canvas.annotations).toMatchObject([{ id: 'C', vendor: { parent: 'opaque' } }])
+  for (const alias of parentKeys) expect(saved.canvas.annotations[0]).not.toHaveProperty(alias)
+  expect(editor.workflowDefinition.canvas_elements?.[0].parent_id).toBeUndefined()
+  editor.undoWorkflow()
+  expect(workflowDefinitionToDocument(editor.workflowDefinition).canvas).toMatchObject({
+    groups: [{ id: 'P', vendor_group: true }], annotations: [{ id: 'C', parent_id: 'P' }],
+  })
+  editor.redoWorkflow()
+  expect(editor.workflowDocumentState.dirty).toBe(false)
+  expect(workflowDefinitionToDocument(editor.workflowDefinition).canvas).toEqual(saved.canvas)
+})
+
+it('clears V2 visual overrides without losing zero, false or nested vendor data', () => {
+  const original = annotatedDocument()
+  original.canvas.annotations = [
+    { id: 'a', color: 'red', zIndex: 3, collapsed: true, data: { zIndex: 9 } },
+    { id: 'b', color: 'blue', z_index: 2, collapsed: true },
+  ]
+  const draft = workflowDocumentToDefinition(original)
+  draft.canvas_elements = draft.canvas_elements?.map(item => item.id === 'a'
+    ? { ...item, color: '', z_index: undefined, collapsed: undefined }
+    : { ...item, z_index: 0, collapsed: false })
+  const saved = workflowDefinitionToDocument(draft)
+  const [a, b] = saved.canvas.annotations
+  for (const field of ['color', 'zIndex', 'z_index', 'collapsed']) expect(a).not.toHaveProperty(field)
+  expect(a.data).toEqual({ zIndex: 9 })
+  expect(b).toMatchObject({ color: 'blue', z_index: 0, collapsed: false })
+})
+
 it('persists deletion during a pending V2 save and supports undo and redo across acknowledgements', async () => {
   api.getDocumentById.mockResolvedValueOnce(workflowDocumentToDefinition(annotatedDocument()))
   await editor.selectWorkflow('B')
   const first = deferred<WorkflowDef>()
-  const acknowledge = (draft: WorkflowDef) => {
-    const saved = workflowDefinitionToDocument(draft)
-    saved.resource.revision += 1
-    return workflowDocumentToDefinition(saved)
-  }
   api.saveDocument.mockReturnValueOnce(first.promise).mockImplementation(async (draft: WorkflowDef) => acknowledge(draft))
   edit('v1')
   await vi.advanceTimersByTimeAsync(800)
@@ -353,4 +418,117 @@ it('keeps native export local and stops run when a conflict must be resolved',as
   await flushPromises()
   expect(api.saveDocument.mock.calls[1][0]).toMatchObject({description:'v1',revision:2})
   expect(editor.workflowDocumentState.dirty).toBe(false)
+})
+
+it.each(['B', 'C'])('keeps the most recent selection when %s finishes loading first', async first => {
+  editor.workflows.push(definition('C'))
+  const b = deferred<WorkflowDef>()
+  const c = deferred<WorkflowDef>()
+  api.getDocumentById.mockReturnValueOnce(b.promise).mockReturnValueOnce(c.promise)
+  const older = editor.selectWorkflow('B')
+  await flushPromises()
+  const latest = editor.selectWorkflow('C')
+  await flushPromises()
+  if (first === 'B') {
+    b.resolve(definition('B'))
+    await older
+    expect(editor.workflowDefinition.id).toBe('A')
+  }
+  c.resolve(definition('C'))
+  await latest
+  b.resolve(definition('B'))
+  await older
+  expect(editor.workflowDefinition.id).toBe('C')
+})
+
+it('cancels a pending switch by selecting the current workflow again', async () => {
+  const load = deferred<WorkflowDef>()
+  api.getDocumentById.mockReturnValueOnce(load.promise)
+  const pending = editor.selectWorkflow('B')
+  await flushPromises()
+  await editor.selectWorkflow('A')
+  load.resolve(definition('B'))
+  await pending
+  expect(editor.workflowDefinition.id).toBe('A')
+})
+
+it.each(['switch', 'close', 'discard'])('keeps a draft edited while waiting for a %s', async action => {
+  const load = deferred<WorkflowDef>()
+  api.getDocumentById.mockReturnValueOnce(load.promise)
+  if (action === 'discard') edit('may discard')
+  editor.openWorkflowIds = ['A','B']
+  const pending = action === 'close' ? editor.closeWorkflowTab('A') : editor.selectWorkflow('B')
+  if (action === 'discard') editor.resolveWorkflowSwitch('discard')
+  await flushPromises()
+  edit('must keep')
+  load.resolve(definition('B'))
+  await pending
+  expect(editor.workflowDocumentState).toMatchObject({ dirty: true, definition: { id:'A', description:'must keep' } })
+  expect(editor.openWorkflowIds).toContain('A')
+  api.saveDocument.mockResolvedValueOnce(definition('A','must keep',2))
+  await vi.advanceTimersByTimeAsync(800)
+  expect(api.saveDocument.mock.calls.at(-1)?.[0]).toMatchObject({id:'A', description:'must keep'})
+})
+
+it('ignores delayed queue, activation and human task lists from the previous workflow', async () => {
+  const load = deferred<unknown[]>()
+  api.listQueue.mockReturnValueOnce(load.promise)
+  api.listHumanTasks.mockReturnValueOnce(load.promise)
+  api.listActivations.mockReturnValueOnce(load.promise)
+  const stale = Promise.all([editor.refreshQueue(), editor.refreshHumanTasks(), editor.refreshWorkflowActivations()])
+  await editor.selectWorkflow('B')
+  load.resolve([{ queue_id:'old-job', task_id:'old-task', id:'old-trigger' }])
+  await stale
+  expect(editor.queueItems).toEqual([])
+  expect(editor.activations).toEqual([])
+  expect(editor.humanTasks).toEqual([])
+})
+
+it('does not cancel activation and task loading on a repeated click of an open tab', async () => {
+  const queue = deferred<unknown[]>()
+  api.listQueue.mockReturnValueOnce(queue.promise)
+  api.listActivations.mockResolvedValueOnce([{id: 'B-trigger'}])
+  api.listHumanTasks.mockResolvedValueOnce([{task_id: 'B-task'}])
+  const opening = editor.selectWorkflow('B')
+  await flushPromises()
+  expect(editor.workflowDefinition.id).toBe('B')
+  await editor.selectWorkflow('B')
+  queue.resolve([])
+  await opening
+  expect(editor.activations).toEqual([{id: 'B-trigger'}])
+  expect(editor.humanTasks).toEqual([{task_id: 'B-task'}])
+})
+
+it('ignores task and queue details after switching workflows', async () => {
+  const details = deferred<object>()
+  api.getQueue.mockReturnValueOnce(details.promise)
+  api.getHumanTask.mockReturnValueOnce(details.promise)
+  const selections = Promise.all([
+    editor.inspectQueuedRun({queue_id:'q1', run_id:'r1'}),
+    editor.selectHumanTask('t1'),
+  ])
+  await editor.selectWorkflow('B')
+  details.resolve({queue_id:'q1', task_id:'t1'})
+  await selections
+  expect(editor.selectedQueueItem).toBeNull()
+  expect(editor.selectedHumanTask).toBeNull()
+})
+
+it('keeps a delayed cancellation out of a different workflow', async () => {
+  const run = deferred<object>()
+  const stop = deferred<void>()
+  api.run.mockReturnValueOnce(run.promise)
+  api.cancel.mockReturnValueOnce(stop.promise)
+  const running = editor.runWorkflow()
+  await flushPromises()
+  const stopping = editor.cancelWorkflowRun()
+  await flushPromises()
+  expect(api.cancel).toHaveBeenCalledTimes(1)
+  await editor.selectWorkflow('B')
+  stop.resolve()
+  await stopping
+  run.resolve({run:{status:'cancelled',node_states:{}}})
+  await running
+  expect(editor.workflowDefinition.id).toBe('B')
+  expect(editor.workflowRun).toBeNull()
 })

@@ -293,6 +293,11 @@ const documentWrites = new WeakMap<WorkflowDocumentController, Promise<void>>()
 let workflowDocumentKey = ''
 const workflowSwitchGuard = ref<{ targetId: string } | null>(null)
 let workflowSwitchResolver: ((choice: 'save' | 'discard' | 'cancel') => void) | null = null
+let switchRequest = 0
+let panelVersion = 0
+let queueRequest = 0
+let tasksRequest = 0
+let activationsRequest = 0
 let autosaveTimer: ReturnType<typeof setTimeout> | null = null
 let graphReloadTimer: ReturnType<typeof setTimeout> | null = null
 let queueRefreshTimer: ReturnType<typeof setInterval> | null = null
@@ -570,8 +575,10 @@ async function closeWorkflowTab(workflowId: string): Promise<void> {
   if (workflowId === activeWorkflowId.value) {
     // Let the same switch guard handle save, discard and cancellation exactly once.
     const nextId = openWorkflowIds.value.filter(id => id !== workflowId).at(-1) || ''
-    await selectWorkflow(nextId)
-    if (workflowId === activeWorkflowId.value) return
+    const pending = selectWorkflow(nextId)
+    const request = switchRequest
+    await pending
+    if (request !== switchRequest || workflowId === activeWorkflowId.value) return
   }
   openWorkflowIds.value = openWorkflowIds.value.filter((id) => id !== workflowId)
 }
@@ -740,9 +747,27 @@ async function loadNodeSchemas(): Promise<void> {
   }
 }
 
+// user:“优化现有的，但是不加新功能”+(旧工作流的刷新回执不能写入新标签，加载期间也不显示上一份任务。)
+function clearWorkflowPanels(): void {
+  panelVersion++
+  queueRequest++
+  tasksRequest++
+  activationsRequest++
+  queueLoading.value = humanTaskLoading.value = activationsLoading.value = false
+  queueItems.value = []
+  historyItems.value = []
+  selectedQueueItem.value = null
+  humanTasks.value = []
+  selectedHumanTask.value = null
+  humanTaskError.value = ''
+  activations.value = []
+}
+
 async function refreshQueue(): Promise<void> {
+  const request = ++queueRequest
   const definition = workflowDefinition.value
   if (!definition) {
+    queueLoading.value = false
     queueItems.value = []
     historyItems.value = []
     selectedQueueItem.value = null
@@ -756,6 +781,7 @@ async function refreshQueue(): Promise<void> {
       workflowApi.listQueue({ ...scope, includeHistory: false }),
       workflowApi.historyQueue({ ...scope, includeActive: false }),
     ])
+    if (request !== queueRequest) return
     queueItems.value = active
     historyItems.value = history
     if (selectedQueueItem.value) {
@@ -763,16 +789,19 @@ async function refreshQueue(): Promise<void> {
       if (current) selectedQueueItem.value = current
     }
   } catch (error) {
+    if (request !== queueRequest) return
     console.error('[workflow] queue refresh failed', error)
     workflowStatusText.value = t("队列刷新失败：{0}", { 0: messageFromError(error) })
   } finally {
-    queueLoading.value = false
+    if (request === queueRequest) queueLoading.value = false
   }
 }
 
 async function refreshHumanTasks(): Promise<void> {
+  const request = ++tasksRequest
   const definition = workflowDefinition.value
   if (!definition) {
+    humanTaskLoading.value = false
     humanTasks.value = []
     selectedHumanTask.value = null
     humanTaskError.value = ''
@@ -787,31 +816,35 @@ async function refreshHumanTasks(): Promise<void> {
       status: 'pending',
       limit: 50,
     })
+    if (request !== tasksRequest) return
     humanTasks.value = tasks
     if (selectedHumanTask.value) {
       const current = tasks.find((task) => task.task_id === selectedHumanTask.value?.task_id)
       selectedHumanTask.value = current || tasks[0] || null
     } else selectedHumanTask.value = tasks[0] || null
   } catch (error) {
-    humanTaskError.value = messageFromError(error)
+    if (request === tasksRequest) humanTaskError.value = messageFromError(error)
   } finally {
-    humanTaskLoading.value = false
+    if (request === tasksRequest) humanTaskLoading.value = false
   }
 }
 
 async function selectHumanTask(taskId: string): Promise<void> {
+  const panel = panelVersion
   if (!taskId) {
     selectedHumanTask.value = null
     return
   }
   const definition = workflowDefinition.value
   try {
-    selectedHumanTask.value = await workflowApi.getHumanTask(taskId, {
+    const task = await workflowApi.getHumanTask(taskId, {
       workRoot: definition ? workflowRoot(definition) || activeProject.value?.workRoot || undefined : undefined,
     })
+    if (panel !== panelVersion) return
+    selectedHumanTask.value = task
     humanTaskError.value = ''
   } catch (error) {
-    humanTaskError.value = messageFromError(error)
+    if (panel === panelVersion) humanTaskError.value = messageFromError(error)
   }
 }
 
@@ -821,6 +854,7 @@ async function completeHumanTask(
   payload: Record<string, unknown>,
 ): Promise<void> {
   if (humanTaskBusy.value) return
+  const panel = panelVersion
   const definition = workflowDefinition.value
   humanTaskBusy.value = true
   humanTaskError.value = ''
@@ -828,6 +862,7 @@ async function completeHumanTask(
     const completed = await workflowApi.completeHumanTask(task.task_id, decision, payload, {
       workRoot: definition ? workflowRoot(definition) || activeProject.value?.workRoot || undefined : undefined,
     })
+    if (panel !== panelVersion) return
     if (completed.run) {
       // A signal may finish the waiting run synchronously.  Treat the returned
       // snapshot as the active run so node states, continuation, output, and
@@ -840,32 +875,37 @@ async function completeHumanTask(
       }
     }
     await refreshHumanTasks()
+    if (panel !== panelVersion) return
     selectedHumanTask.value = completed.task
     setRuntimeStatus(completed.idempotent ? t("任务已处理") : t("人工任务已提交"), 2500)
   } catch (error) {
-    humanTaskError.value = messageFromError(error)
+    if (panel === panelVersion) humanTaskError.value = messageFromError(error)
   } finally {
     humanTaskBusy.value = false
   }
 }
 
 async function refreshWorkflowActivations(): Promise<void> {
+  const request = ++activationsRequest
   const definition = workflowDefinition.value
   if (!definition || !definition.name) {
+    activationsLoading.value = false
     activations.value = []
     return
   }
   activationsLoading.value = true
   try {
-    activations.value = await workflowApi.listActivations(definition.name, workflowRoot(definition))
+    const result = await workflowApi.listActivations(definition.name, workflowRoot(definition))
+    if (request === activationsRequest) activations.value = result
   } catch (error) {
+    if (request !== activationsRequest) return
     // Activation inspection is best effort: a host without Arrange support
     // must not make the workflow editor unusable. Keep the last known list so
     // an intermittent read failure does not hide a still-running activation.
     console.error('[workflow] activation refresh failed', error)
     workflowStatusText.value = t("激活状态刷新失败：{0}", { 0: messageFromError(error) })
   } finally {
-    activationsLoading.value = false
+    if (request === activationsRequest) activationsLoading.value = false
   }
 }
 
@@ -958,26 +998,32 @@ async function enqueueWorkflow(): Promise<void> {
 }
 
 async function cancelQueuedRun(item: WorkflowQueueItem): Promise<void> {
+  const panel = panelVersion
   try {
     const cancelled = await workflowApi.cancelQueue(item.queue_id, item.run_id)
+    if (panel !== panelVersion) return
     selectedQueueItem.value = cancelled
     setRuntimeStatus(t("已取消队列运行"), 2500)
     await refreshQueue()
   } catch (error) {
-    setRuntimeStatus(t("取消失败：{0}", { 0: messageFromError(error) }), 4000)
+    if (panel === panelVersion) setRuntimeStatus(t("取消失败：{0}", { 0: messageFromError(error) }), 4000)
   }
 }
 
 async function inspectQueuedRun(item: WorkflowQueueItem): Promise<void> {
+  const panel = panelVersion
   try {
-    selectedQueueItem.value = await workflowApi.getQueue(item.queue_id, item.run_id)
+    const details = await workflowApi.getQueue(item.queue_id, item.run_id)
+    if (panel === panelVersion) selectedQueueItem.value = details
   } catch (error) {
+    if (panel !== panelVersion) return
     selectedQueueItem.value = item
     setRuntimeStatus(t("读取运行详情失败：{0}", { 0: messageFromError(error) }), 3500)
   }
 }
 
 async function clearWorkflowQueue(all: boolean): Promise<void> {
+  const panel = panelVersion
   const definition = workflowDefinition.value
   if (!definition) return
   try {
@@ -988,11 +1034,12 @@ async function clearWorkflowQueue(all: boolean): Promise<void> {
       workflowId: definition.id,
       name: definition.name,
     })
+    if (panel !== panelVersion) return
     selectedQueueItem.value = null
     setRuntimeStatus(t("已清理 {0} 个队列/历史项", { 0: count }), 2500)
     await refreshQueue()
   } catch (error) {
-    setRuntimeStatus(t("清理失败：{0}", { 0: messageFromError(error) }), 4000)
+    if (panel === panelVersion) setRuntimeStatus(t("清理失败：{0}", { 0: messageFromError(error) }), 4000)
   }
 }
 
@@ -1050,14 +1097,21 @@ async function useWorkflowTemplate(template: WorkflowTemplate): Promise<void> {
 }
 
 async function selectWorkflow(workflowId: string): Promise<void> {
+  // user:“优化现有的，但是不加新功能”+(以最后一次点击为准，等待读取期间产生的新草稿需要再次确认。)
+  const request = ++switchRequest
+  if (workflowSwitchResolver) resolveWorkflowSwitch('cancel')
   if (workflowId === activeWorkflowId.value) return
   const source = workflowDocument
+  const initial = workflowDefinition.value
   const switchChoice = await requestWorkflowSwitch(workflowId)
-  if (switchChoice === 'cancel' || source !== workflowDocument) return
+  if (switchChoice === 'cancel' || request !== switchRequest || source !== workflowDocument) return
+  if (workflowDirty.value && initial !== workflowDefinition.value) return
   cancelAutosave()
   if (switchChoice === 'save' && source && (workflowDirty.value || documentWrites.has(source))) {
     if (!await savedWorkflow()) return
+    if (request !== switchRequest || source !== workflowDocument) return
   }
+  const leaving = workflowDefinition.value
   if (!workflowId) {
     if (switchChoice === 'discard') discardActiveWorkflowDraft()
     activeWorkflowId.value = ''
@@ -1071,11 +1125,7 @@ async function selectWorkflow(workflowId: string): Promise<void> {
     workflowRun.value = null
     workflowContinuation.value = undefined
     workflowTimeline.value = []
-    queueItems.value = []
-    historyItems.value = []
-    selectedQueueItem.value = null
-    humanTasks.value = []
-    selectedHumanTask.value = null
+    clearWorkflowPanels()
     return
   }
   const draft = workflowDocuments.get(workflowId)
@@ -1084,43 +1134,54 @@ async function selectWorkflow(workflowId: string): Promise<void> {
   try {
     const definition = draft?.snapshot().definition
       || (listed ? await workflowApi.getDocumentById(workflowId, workRoot) : null)
-    if (source !== workflowDocument) return
+    if (request !== switchRequest || source !== workflowDocument) return
+    if (leaving !== workflowDefinition.value && workflowDirty.value) return
     if (!definition) throw new Error(t("工作流不存在"))
     const hydrated = hydrateWorkflowDefinition(definition)
     if (switchChoice === 'discard') discardActiveWorkflowDraft()
     activeWorkflowId.value = hydrated.id
     rememberOpenWorkflow(hydrated.id)
     attachWorkflowDocument(hydrated)
+    clearWorkflowPanels()
     workflowNodeStates.value = {}
     workflowRun.value = null
     workflowContinuation.value = undefined
     workflowTimeline.value = []
     selectedNodeId.value = null
     const sessionId = workflowSessionId(hydrated)
-    await selectWorkflowSession(hydrated, sessionId)
+    const panel = panelVersion
+    await selectWorkflowSession(hydrated, sessionId, panel)
+    if (panel !== panelVersion) return
     await refreshQueue()
+    if (panel !== panelVersion) return
     await refreshWorkflowActivations()
+    if (panel !== panelVersion) return
     await refreshHumanTasks()
   } catch (error) {
+    if (request !== switchRequest) return
     console.error('[workflow] get failed', error)
     workflowStatusText.value = t("加载失败：{0}", { 0: messageFromError(error) })
   }
 }
 
-async function selectWorkflowSession(definition: WorkflowDef, sessionId: string): Promise<void> {
+async function selectWorkflowSession(definition: WorkflowDef, sessionId: string, panel: number): Promise<void> {
   try {
     await selectSession(sessionId)
     return
   } catch (error) {
+    if (panel !== panelVersion) return
     if (!isMissingWorkflowThread(error)) throw error
   }
   // document.get repairs the plugin-owned session on current hosts. Retry
   // once after refreshing the host index; old hosts remain a valid empty chat.
   try {
     await workflowApi.getDocumentById(definition.id, workflowRoot(definition))
+    if (panel !== panelVersion) return
     await refreshSessions()
+    if (panel !== panelVersion) return
     await selectSession(sessionId)
   } catch (error) {
+    if (panel !== panelVersion) return
     if (!isMissingWorkflowThread(error)) throw error
     workflowStatusText.value = ''
     setRuntimeStatus('', 0)
@@ -1321,12 +1382,14 @@ async function stepWorkflow(): Promise<void> {
 }
 
 async function cancelWorkflowRun(): Promise<void> {
+  const panel = panelVersion
   const definition = workflowDefinition.value
   if (!definition || !workflowRunning.value) return
   const threadId = workflowSessionId(definition)
   workflowStatusText.value = t("正在停止…")
   try {
     await workflowApi.cancel(threadId, activeRunId.value || undefined)
+    if (panel !== panelVersion) return
     const previousStates = workflowRun.value?.node_states || {}
     const states = Object.fromEntries(definition.nodes.map((node) => {
       const previous = previousStates[node.id] || {
@@ -1358,7 +1421,7 @@ async function cancelWorkflowRun(): Promise<void> {
     workflowRunning.value = false
     workflowStatusText.value = t("已取消")
   } catch (error) {
-    workflowStatusText.value = t("停止失败：{0}", { 0: messageFromError(error) })
+    if (panel === panelVersion) workflowStatusText.value = t("停止失败：{0}", { 0: messageFromError(error) })
   }
 }
 
@@ -1634,6 +1697,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  switchRequest++
+  resolveWorkflowSwitch('cancel')
+  clearWorkflowPanels()
   unregisterSurface()
   unsubscribeWorkflowDocument?.()
   unsubscribeWorkflowDocument = null

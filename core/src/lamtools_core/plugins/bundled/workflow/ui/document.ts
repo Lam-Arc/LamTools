@@ -288,6 +288,11 @@ function resolveOutputPort(definition: WorkflowDef, portIds: Map<string, string>
 
 type CanvasBucket = 'groups' | 'reroutes' | 'annotations'
 
+// user:“优化现有的，但是不加新功能”+(可选字段以编辑结果为准，清空后不能从旧记录或其别名恢复。)
+const OPTIONAL_CANVAS_FIELDS = [
+  'parent_id', 'parentId', 'parent', 'group_id', 'groupId', 'color', 'collapsed', 'z_index', 'zIndex',
+]
+
 function projectCanvasRecord(bucket: CanvasBucket, item: Record<string, unknown>, index: number) {
   const kind = bucket === 'reroutes' ? 'reroute' : item.kind || (bucket === 'groups' ? 'group' : 'note')
   return normalizeCanvasElement({ ...item, kind }, `${bucket.slice(0, -1)}-${index + 1}`)
@@ -327,7 +332,11 @@ function canvasFromElements(elements: WorkflowCanvasElement[] | undefined, base:
       const update = updates.get(projected.id)
       if (!update) return []
       updates.delete(projected.id)
-      return [{ ...item, ...update }]
+      const merged = { ...item, ...update }
+      for (const field of OPTIONAL_CANVAS_FIELDS) {
+        if (!Object.prototype.hasOwnProperty.call(update, field)) delete merged[field]
+      }
+      return [merged]
     })
     return [...retained, ...updates.values()]
   }
