@@ -1,100 +1,126 @@
-"""Backend-owned question expiry.
-
-The renderer used to own this timer, so CLI, mobile, background sessions,
-switched-away threads and restarts never auto-continued.  These tests pin the
-backend rules: only questions expire, never approvals, never paused turns, and
-only after the durable ``asked_at_ms`` window.
+"""Question groups replaced the five-minute timer. Old settings and pending
+rows must never turn elapsed time into a user response or an approval.
 """
 
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
+import time
+from unittest.mock import AsyncMock
 
 import pytest
+from lamtools_core.app import OperationCatalog, live_operations, open_core_app_db
+from lamtools_core.app import memory_resume_supervisor as supervisor
+from lamtools_core.app.live.question_groups import close_pending_question_groups
+from lamtools_core.app.live_hub import CoreAppEventHub
+from lamtools_core.app.live_operations import CoreLiveContext
+from lamtools_core.config import automation
+from lamtools_core.runtime import RuntimeState
 
-from lamtools_core.app import memory_resume_supervisor as supervisor_module
-from lamtools_core.app.memory_resume_supervisor import MemoryResumeSupervisor
-from lamtools_core.app.memory_resume_supervisor import _due_question_request_id
 
-
-def _state(*, status="waiting", loop_state="wait", kind="question", pending_status="waiting", asked_at=1_000):
-    return SimpleNamespace(
-        session_id="thread",
+def _legacy_state(
+    thread,
+    *,
+    kind="question",
+    status="waiting",
+    loop="wait",
+    pending="waiting",
+    asked_at=1_000,
+):
+    return RuntimeState(
+        session_id=thread,
+        run_id="turn-" + thread,
         status=status,
-        loop_state=loop_state,
+        loop_state=loop,
         metadata={
             "pending_approval": {
-                "request_id": "request-1",
-                "status": pending_status,
+                "request_id": "request-" + thread,
+                "status": pending,
                 "asked_at_ms": asked_at,
-                "tool_call": {"id": "call-1", "name": kind},
+                "tool_call": {"id": "call-" + thread, "name": kind},
             },
-            "pending_waiting_request": {"request_kind": "question" if kind == "question" else "permission"},
+            "pending_waiting_request": {
+                "request_kind": "question" if kind == "question" else "permission"
+            },
         },
     )
 
 
-def test_due_question_is_recognised_after_the_window():
-    assert _due_question_request_id(_state(), now_ms=1_000 + 300_001, timeout_ms=300_000) == "request-1"
-
-
-def test_fresh_question_is_not_due():
-    assert _due_question_request_id(_state(), now_ms=1_000 + 10_000, timeout_ms=300_000) == ""
-
-
-def test_approval_never_expires():
-    assert _due_question_request_id(_state(kind="run_command"), now_ms=9_000_000, timeout_ms=300_000) == ""
-
-
-def test_paused_and_non_waiting_states_are_skipped():
-    assert _due_question_request_id(_state(status="paused"), now_ms=9_000_000, timeout_ms=300_000) == ""
-    assert _due_question_request_id(_state(loop_state="continue"), now_ms=9_000_000, timeout_ms=300_000) == ""
-    assert _due_question_request_id(_state(pending_status="executing"), now_ms=9_000_000, timeout_ms=300_000) == ""
-
-
-def test_missing_timestamp_never_expires():
-    assert _due_question_request_id(_state(asked_at=0), now_ms=9_000_000, timeout_ms=300_000) == ""
-
-
+# user:“优化现有的，但是不加新功能”+(提问组重构已撤销超时跳过，旧设置不能替用户作答)。
 @pytest.mark.asyncio
-async def test_scheduler_calls_the_live_responder_once(monkeypatch):
-    calls: list[dict] = []
-    answered = asyncio.Event()
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_watchdog_preserves_unanswered_questions_and_approvals(
+    tmp_path, monkeypatch, enabled
+):
+    monkeypatch.setattr(
+        automation, "get_setting", lambda namespace: {"enabled": enabled}
+    )
+    assert automation.ask_auto_continue_enabled() is enabled
+    monkeypatch.setattr(supervisor, "memory_resume_enabled", lambda: True)
+    respond, start = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(live_operations, "handle_approval_respond_operation", respond)
+    monkeypatch.setattr(supervisor, "handle_turn_start_operation", start)
 
-    async def fake_respond(**kwargs):
-        calls.append(kwargs)
-        answered.set()
-        return SimpleNamespace(response={"status": "accepted"})
+    legacy = [
+        _legacy_state("overdue"),
+        _legacy_state("fresh", asked_at=int(time.time() * 1000)),
+        _legacy_state("undated", asked_at=0),
+        _legacy_state("approval", kind="run_command"),
+        _legacy_state("paused", status="paused"),
+        _legacy_state("continuing", loop="continue"),
+        _legacy_state("executing", pending="executing"),
+    ]
+    group = {
+        "group_id": "g1",
+        "status": "pending",
+        "created_at_ms": 1_000,
+        "questions": [
+            {"id": "q1", "required": True, "status": "pending", "title": "继续吗？"}
+        ],
+    }
+    current = RuntimeState(
+        session_id="current",
+        run_id="turn",
+        status="paused",
+        metadata={"question_groups": [group], "question_group": group},
+    )
+    db = await open_core_app_db(tmp_path / "core.db")
+    try:
+        store = db.runtime_state_store
+        for state in [*legacy, current]:
+            await store.save(state)
+        assert {s.session_id for s in await store.list_pending_approvals()} == {
+            s.session_id for s in legacy
+        }
+        before = {
+            s.session_id: (await store.get(s.session_id)).to_dict()
+            for s in [*legacy, current]
+        }
+        context = CoreLiveContext(
+            operations=OperationCatalog(),
+            session_factory=db.session_factory,
+            persistence=db.persistence,
+            runtime_state_store=store,
+            hub=CoreAppEventHub(),
+        )
+        runner = supervisor.MemoryResumeSupervisor(context=context)
+        for _ in range(2):
+            assert await runner.tick() == 0
+            await asyncio.sleep(0)
+            respond.assert_not_called()
+            start.assert_not_called()
+            for thread, saved in before.items():
+                assert (await store.get(thread)).to_dict() == saved
 
-    import lamtools_core.app.live_operations as live_operations
-
-    monkeypatch.setattr(live_operations, "handle_approval_respond_operation", fake_respond)
-    monkeypatch.setattr(supervisor_module, "ask_auto_continue_enabled", lambda: True)
-
-    class Store:
-        async def list_pending_approvals(self):
-            state = _state()
-            state.status = "waiting"
-            return [state]
-
-    class Registry:
-        def is_running(self, thread_id):
-            return False
-
-    context = SimpleNamespace(runtime_state_store=Store(), runtime_task_registry=Registry())
-    supervisor = MemoryResumeSupervisor(context=context, poll_seconds=1)
-
-    assert await supervisor._auto_continue_questions() == 1
-    await asyncio.wait_for(answered.wait(), timeout=2)
-    await asyncio.sleep(0)
-
-    assert len(calls) == 1
-    params = calls[0]["params"]
-    assert params["request_id"] == "request-1"
-    assert params["decision"] == "skip"
-    assert "跳过" in params["guidance"]
-    # A second pass while the same request is already resolved does not call
-    # again (the fake store still reports it; the in-flight guard is per id and
-    # the task has completed, so the durable claim is what protects production).
-    assert calls[0]["context"] is context
+        # An explicit user message still closes the group exactly once.
+        state = await store.get("current")
+        assert (
+            close_pending_question_groups(
+                state, reason="user_message", answers={"g1": {"q1": "继续"}}
+            )
+            == 1
+        )
+        assert close_pending_question_groups(state, reason="skipped") == 0
+        assert state.metadata["question_groups"][0]["questions"][0]["answer"] == "继续"
+    finally:
+        await db.close()
