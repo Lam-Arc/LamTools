@@ -25,7 +25,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && vue-tsc -b",
+    "build": "vite build && vue-tsc -b && node scripts/prepare-declarations.mjs",
     "build:app": "vite build --config vite.config.core-app.ts",
     "typecheck": "vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.workflow-plugin.json && vue-tsc --noEmit -p tsconfig.test.json",
     "preview": "vite preview",
