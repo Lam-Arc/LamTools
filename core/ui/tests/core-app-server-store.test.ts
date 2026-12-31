@@ -19,6 +19,37 @@ import { mergeCoreNewestSnapshot } from '../src/appServer/store'
 import { pendingKey, pendingWritesFor, rememberPendingWrite, settlePendingWrite } from '../src/appServer/pendingWrites'
 
 describe('core appServer runtime store', () => {
+  it.each(['userMessage', 'systemMessage'])('does not mistake a repeated %s anchor for a contiguous turn', type => {
+    const page = (first: number, last: number, explicitBounds: boolean): CoreAppSnapshot => {
+      const entries = Array.from({ length: last - first + 1 }, (_, i) => ({
+        item_id: 'part-' + (i + first), seq: i + first, turn_id: 'long',
+      }))
+      return {
+        ...snapshot(1, 'running'),
+        items: { u: { item_id: 'u', type, seq: 1, turn_id: 'long' } }, item_order: ['u'],
+        core: { ...snapshot(1, 'running').core!, items: Object.fromEntries(entries.map(item => [item.item_id, item])),
+          item_order: entries.map(item => item.item_id) },
+        history_page: {
+          char_limit: 100000, character_count: 96000, item_count: entries.length + 1, total_items: 20,
+          has_more: first > 2, next_before_item_id: first > 2 ? entries[0].item_id : null,
+          next_before_seq: first > 2 ? first : null,
+          ...(explicitBounds ? { page_min_seq: first > 2 ? first : 1, page_max_seq: last } : {}),
+        },
+      }
+    }
+    for (const bounds of [false, true]) {
+      const newest = page(13, 20, bounds)
+      for (const older of [page(2, 5, bounds), page(5, 5, bounds)]) {
+        const merged = mergeCoreNewestSnapshot(older, newest)
+        expect(merged.history_page).toEqual(newest.history_page)
+        expect(merged.item_order).toEqual(['u'])
+        expect(merged.core?.item_order).toContain('part-5')
+      }
+      expect(mergeCoreNewestSnapshot(page(2, 13, bounds), newest).history_page?.has_more).toBe(false)
+      expect(mergeCoreNewestSnapshot(page(5, 13, bounds), newest).history_page?.next_before_seq).toBe(5)
+    }
+  })
+
   it('keeps the older history cursor when a newest notification overlaps loaded history', () => {
     const page = (first: number, last: number): CoreAppSnapshot => {
       const base = snapshot(1, 'running')

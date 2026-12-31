@@ -43,10 +43,9 @@ export interface CoreAppSnapshot {
 }
 
 export interface CoreHistoryPage {
-  /** 只作展示的度量：本页声明的字符预算。分页以**完整回合**为单位（turn_limit），
-   *  字符数不参与裁剪、也不构成体积护栏——回合不会被切开，超大回合照原样整回下发。 */
+  /** 服务端本页的字符预算。大回合可能被拆分，同一开场消息可附在不同页。 */
   char_limit: number
-  /** 只作展示的度量：本页实测字符数；同样不参与裁剪、不设上限。 */
+  /** 本页实测字符数，包含附加的开场消息。 */
   character_count: number
   turn_limit?: number
   turn_count?: number
@@ -55,6 +54,9 @@ export interface CoreHistoryPage {
   has_more: boolean
   next_before_item_id?: string | null
   next_before_seq?: number | null
+  /** 连续区间的边界，未计算附加的回合开场消息。 */
+  page_min_seq?: number | null
+  page_max_seq?: number | null
 }
 
 export type CoreAppThreadStatus = 'idle' | 'running' | 'waiting' | 'paused' | 'completed' | 'failed' | 'cancelled'

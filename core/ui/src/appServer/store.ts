@@ -2048,9 +2048,12 @@ export function mergeCoreNewestSnapshot<T extends CoreAppSnapshot>(current: T, p
   // user:“优化现有的，但是不加新功能”+(最新页通知不能把已加载历史的翻页位置推回较新处。)
   const currentHistory = current.history_page
   const pageHistory = page.history_page
-  // A disjoint page must keep its own cursor so the gap remains reachable.
-  const overlaps = page.core?.item_order?.some(id => current.core?.items?.[id] !== undefined)
-    || page.item_order?.some(id => current.items?.[id] !== undefined)
+  // user:“优化现有的，但是不加新功能”+(超长回合会重复带上用户或系统的开场消息，不能据此跳过中间几页。)
+  const lowerBound = Number(pageHistory?.page_min_seq ?? pageHistory?.next_before_seq)
+  const inPage = (item?: { seq?: number; last_seq?: number }) =>
+    !!item && (!(lowerBound > 0) || Number(item.seq || item.last_seq) >= lowerBound)
+  const overlaps = page.core?.item_order?.some(id => current.core?.items?.[id] && inPage(page.core?.items?.[id]))
+    || page.item_order?.some(id => current.items?.[id] && inPage(page.items?.[id]))
   const keepHistoryCursor = overlaps && pageHistory?.has_more && currentHistory
     && (!currentHistory.has_more || (Number(currentHistory.next_before_seq) > 0
       && Number(currentHistory.next_before_seq) <= Number(pageHistory.next_before_seq)))
@@ -2059,6 +2062,7 @@ export function mergeCoreNewestSnapshot<T extends CoreAppSnapshot>(current: T, p
     history_page: keepHistoryCursor && currentHistory ? {
       ...currentHistory,
       ...pageHistory,
+      page_min_seq: currentHistory.page_min_seq ?? currentHistory.next_before_seq,
       has_more: currentHistory.has_more,
       next_before_item_id: currentHistory.next_before_item_id,
       next_before_seq: currentHistory.next_before_seq,
