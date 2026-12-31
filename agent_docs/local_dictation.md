@@ -1,22 +1,17 @@
 # Sunday 桌面端本地听写
 
-在 Windows x64 的主聊天输入框中，点发送键左边的麦克风。无需事先配置聊天模型、API 密钥或显卡。语音设置可以选择默认语音包、下载连续语音组件，并录制、关闭或恢复听写快捷键。默认 Ctrl + Shift + 空格，只在可用的 Sunday 聊天窗口生效，不注册为系统全局键。按一次开始，按一次结束并放入草稿。
+在 Windows x64 的主聊天输入框中，点发送键左边的麦克风。无需事先配置聊天模型、API 密钥或显卡。语音设置可以管理语音包，也可以录制、关闭或恢复听写快捷键。默认 Ctrl + Shift + 空格，只在可用的 Sunday 聊天窗口生效，不注册为系统全局键。按一次开始，按一次结束并放入草稿。
 
-1. 第一次点麦克风只显示语音包。点一档下载，下载不会开启麦克风。
-2. 安装好后点“开始听写”。看到“正在听写”即可说话，引擎初次加载时说出的内容也会排队处理。下次单击麦克风会直接用上次选择的包，右击可切换。
+1. 如果还没安装中英混说语音包，第一次点麦克风会显示下载选项。下载期间麦克风保持关闭。
+2. 安装好后点“开始听写”。看到“正在听写”即可说话，引擎初次加载时说出的内容也会排队处理。下次单击麦克风可直接开始，右击可查看连续语音选项。
 3. 点“完成”或再点一次方形停止键，文字插入光标处，替换选中的文字。原草稿其余部分和附件保留。听写本身不会发消息。需要发送时，再按正常方式发送。
 4. 点叉或按 Esc 取消这次听写；切换会话、隐藏页面或卸载输入栏也会释放音轨并丢弃未确认结果。一次最多 5 分钟，到时自动结束并写入草稿。
 
-| 语音包 | 场景 | 首次下载量 | 已有运行库时的下载量 |
-| --- | --- | ---: | ---: |
-| 轻量中文 | 普通话，低内存，句间按停顿分隔 | 43 MB | 21 MB |
-| 中英混说 | 中英文、技术词、自动标点 | 155 MB | 134 MB |
-
-大小按十进制 MB 四舍五入，仅指下载量。两个包共用同一份 CPU 运行库。选哪个包，才下哪个包；不随程序安装模型。关闭面板可继续下载，点“取消下载”才会终止。网络失败可检查 Sunday 的网络设置后重试。
+Windows 桌面入口使用中英混说语音包，支持中英文和自动标点。首次下载含 CPU 运行库约 155 MB，已有运行库时约 134 MB。旧版轻量中文缓存可以保留，当前入口仍需安装中英混说包。关闭面板可继续下载，点“取消下载”才会终止。网络失败可检查 Sunday 的网络设置后重试。
 
 ## 连续语音（独立选择）
 
-右击麦克风，点「连续语音」。首次需要下载约 0.65 MB 的 Silero 声学检测组件；下载和打开面板都不开始录音。安装好后再点击一次，使用上一次选的语音包，原来的麦克风单击仍是手动听写。
+Windows 版已附带 Silero 声学检测组件。安装好语音包后，右击麦克风查看状态，点击「连续语音」才开始收音。已有的检测组件通过校验后可继续使用。如果本地缓存和内置组件都不可用，按钮会停用，请检查 Sunday 安装。单击麦克风仍是手动听写。
 
 说话时显示可变动的草稿。稳定文字立即发出 `stt_commit`，一轮结束再发 `stt_turn_end`，不等待磁盘，也不会因后续解码而改写。本地后台按轮批量追加到 `speech-transcripts/<会话 ID>.jsonl`。点「完成」将各轮按换行写入草稿，不自动发送。
 
@@ -28,9 +23,7 @@
 
 ## 实时模式的提交边界
 
-Windows 桌面正常「实时」入口并行启动整屏共享和中英混说识别；识别 Worker 仍完整验证固定文件，前端不再重复查询并验证整套文件。明确选择 `stt_native_punctuation`。句内只在识别模型自己输出的标点已进入稳定前缀后提交，不用 Sunday 的 320 ms 判静或二次时间对齐，也不在缺标点时回退到这条旧路。识别器结束整轮时只提交未发出的尾段。这里的原生标点是模型断句；它不是一个原生声学短停事件。普通会话听写不变。
-
-本地和 Windows 正式打包都验证实际桌面启动的来源选择与后端接口；任何文本都不要求固定段数。
+本分支的 Windows 桌面「实时」入口并行启动整屏共享和中英混说识别。识别子进程在加载前验证固定文件。入口指定 `stt_native_endpoint`，只有引擎报告原生停顿且本轮有文字时，才向助手送出这轮发言。预览、标点、换人和手动结束都不会触发发送。桌面收到发言回执后，字幕才显示身份和 `||`。详见[实时听觉的提交和身份约定](realtime_hearing.md#提交和身份约定)。
 
 ## 本机处理边界
 
@@ -42,7 +35,7 @@ Windows 桌面正常「实时」入口并行启动整屏共享和中英混说识
 
 ## 上游与验收
 
-运行库：[sherpa-onnx](https://pypi.org/project/sherpa-onnx/2.0.4/) 和 [sherpa-onnx-core](https://pypi.org/project/sherpa-onnx-core/2.0.4/)。语音包从 [sherpa-onnx 模型发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) 获取。中文用 Streaming Zipformer Small CTC INT8（2025-04-01）；中英用 [X-ASR](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html) 480 ms Streaming Zipformer Transducer INT8（2026-06-05）。本仓库不保存第三方模型或运行库二进制。
+运行库为 [sherpa-onnx](https://pypi.org/project/sherpa-onnx/2.0.4/) 和 [sherpa-onnx-core](https://pypi.org/project/sherpa-onnx-core/2.0.4/)。语音包从 [sherpa-onnx 模型发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) 获取。旧中文包用 Streaming Zipformer Small CTC INT8（2025-04-01），中英包用 [X-ASR](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html) 480 ms Streaming Zipformer Transducer INT8（2026-06-05）。内置检测组件的来源和许可见 [Silero VAD 声明](../core/src/lamtools_voice/silero_vad/NOTICE.txt)。
 
 - 后端测试：`python -m pytest -q core/tests/test_local_dictation.py`。默认不联网、不使用真麦。若设置 `SUNDAY_SPEECH_FIXTURES` 为本地测试目录，附加两组真实离线识别测试。目录应包含清单中的两份原名 whl 与两份原名 tar.bz2，以及三份 16 kHz、16 位单声道 PCM WAV：`test_00.wav` 说“请帮我整理今天的会议记录，提取三条重要结论”；`test_03.wav` 说“今天北京的天气怎么样”；`test_07.wav` 说“用 Python 写一个简单的计算器”。
 - 前端测试：在 `core/ui` 运行 `npx vitest run tests/composer-dictation.test.ts`。覆盖无声输入、设备不再产帧、首次加载慢、麦克风拒绝、切会话、延迟结果、结束与取消。

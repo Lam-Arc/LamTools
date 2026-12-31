@@ -165,6 +165,98 @@ it('starts live playback silently without waiting for listen acknowledgement, th
   ui.stop()
 })
 
+// user:“朋友插话时，它知道那是朋友”+(上一帧仍在传输时，确认字幕应保留一次，取消的预览不重开。)
+it.each([true, false])('delivers a realtime receipt before or after the previous subtitle closes (%s)', async early => {
+  let release!: () => void
+  let occupied = true
+  const post = vi.fn(async (_action:string, frame:any) => {
+    if (frame.kind === 'frame') await new Promise<void>(resolve=>{release=resolve})
+    if (frame.kind === 'end') occupied = false
+    return {accepted:frame.session==='first' || !occupied}
+  })
+  const ui = setup(post)
+  try {
+    ui.mic('start','first',{source:'realtime'})
+    await flush()
+    ui.mic('frame','first',{levels:[],text:'在听'})
+    ui.mic('end','first',{reason:'cancelled',text:''})
+    ui.mic('start','notice',{source:'realtime'})
+    const submit = () => ui.mic('submit','notice',{submitted:'【其他人】稍等 ||',text:''})
+    if (early) submit()
+    ui.mic('end','notice',{reason:'completed',text:early ? '' : '稍等'})
+    await flush()
+    expect(post.mock.calls.filter(([,e])=>e.kind==='submit')).toHaveLength(0)
+    release()
+    await flush()
+    await flush()
+    if (!early) {
+      submit()
+      await flush()
+    }
+    expect(post.mock.calls.filter(([,e])=>e.session==='notice').map(([,e])=>e.kind))
+      .toEqual(early ? ['start','submit','end'] : ['start','end','submit'])
+    expect(ui.paused).not.toHaveBeenCalled()
+  } finally {ui.stop()}
+})
+
+it('finishes a late receipt post before the next realtime session can take ownership', async () => {
+  let release!: () => void, owner = ''
+  const accepted: boolean[] = []
+  const ui = setup(vi.fn(async (_action:string, frame:any) => {
+    if (frame.kind==='start') owner=frame.session
+    if (frame.kind==='submit') {
+      await new Promise<void>(resolve=>{release=resolve})
+      accepted.push(owner===frame.session)
+    }
+    return {accepted:owner===frame.session}
+  }))
+  try {
+    ui.mic('start','A',{source:'realtime'})
+    ui.mic('end','A',{reason:'completed',text:'上一句'})
+    await flush()
+    ui.mic('submit','A',{submitted:'【用户】上一句 ||',text:''})
+    ui.mic('start','B',{source:'realtime'})
+    await flush()
+    release()
+    await flush()
+    expect(accepted).toEqual([true])
+    expect(owner).toBe('B')
+  } finally {ui.stop()}
+})
+
+it.each(['completed','cancelled'])('preserves a confirmed receipt between a blocked frame and the following live preview (%s)', async reason => {
+  let release!: () => void, owner = ''
+  const delivered: string[] = []
+  const ui = setup(vi.fn(async (_action:string, frame:any) => {
+    if (frame.kind === 'start') {
+      if (owner) return {accepted:false}
+      owner = frame.session
+    }
+    if (owner !== frame.session) return {accepted:false}
+    if (owner==='A' && frame.kind==='frame') await new Promise<void>(resolve=>{release=resolve})
+    if (frame.kind==='submit') delivered.push(frame.submitted + frame.text)
+    if (frame.kind==='end') owner=''
+    return {accepted:true}
+  }))
+  try {
+    ui.mic('start','A',{source:'realtime'})
+    await flush()
+    ui.mic('frame','A',{text:'草稿',levels:[]})
+    ui.mic('end','A',{reason:'cancelled',text:''})
+    ui.mic('start','B',{source:'realtime'})
+    ui.mic('submit','B',{submitted:'【用户】好 ||',text:reason==='cancelled' ? '被撤回的草稿' : ''})
+    ui.mic('end','B',{reason,text:''})
+    ui.mic('start','C',{source:'realtime'})
+    ui.mic('frame','C',{text:'继续',levels:[]})
+    await flush()
+    release()
+    await flush(); await flush(); await flush()
+    expect(delivered).toEqual(['【用户】好 ||'])
+    expect(owner).toBe('C')
+    expect(ui.post.mock.calls.at(-1)?.[1]).toMatchObject({session:'C',kind:'frame',text:'继续'})
+  } finally {ui.stop()}
+})
+
 it.each([false, true])('retries a new mic binding behind the last frame without pausing realtime output (%s)', async realtime => {
   let owner = ''
   let release!: () => void

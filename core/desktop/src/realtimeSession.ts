@@ -18,9 +18,9 @@ type Hearing = {
   boundary: 'native_endpoint' | 'stop'; start_ms: number; end_ms: number
   spans: Array<{role: 'user' | 'other' | 'unknown'; text: string; start_ms: number; confidence: 'supported' | 'low' | 'unknown'}>
 }
-type SpeechNode = { hearing?: Hearing; turn: number; offset: number; text: string; presentation?: DictationPresentation }
+type SpeechNode = { hearing?: Hearing; turn: number; offset: number; text: string }
 type GatedTurn = { stable: string }
-type PcmChunk = { samples: Int16Array; rate: number }
+type PcmChunk = { samples: Int16Array; rate: number; micEpoch: number }
 type DictationReply = {
   issue?: string
   replies?: DictationReply[]; transcript_issue?: string
@@ -40,9 +40,10 @@ type Run = {
   requestedSpeech?: boolean; microphone?: PcmCapture; display?: MediaStream; video?: HTMLVideoElement
   screenTimer?: number; statusTimer?: number; watchdog?: number; firstScreenTimer?: number; lastAudio: number
   audioQueue: PcmChunk[]; audioSending: boolean; audioSeconds: number; audioSeq: number; lastSpeech: number
-  micClosing: boolean; micFinished: boolean; micFailed: boolean; transcriptWarning: boolean
+  micClosing: boolean; micFinished: boolean; micFailed: boolean; micEpoch: number; transcriptWarning: boolean
   lastSpeaking: boolean | undefined; speaking: boolean; presentation?: DictationPresentation
-  presentationText: string; lastLoud: number; lastTranscript: string
+  recentPreview?: { presentation: DictationPresentation; ended: number }
+  presentationText: string; lastLoud: number; lastDraftAt?: number; lastTranscript: string
   voiceDucked?: boolean
   previewTurn: number; preview?: SpeechPreview; accepted?: SpeechOffset
   speechQueue: SpeechNode[]; turnSpeech: Map<number, GatedTurn>
@@ -162,7 +163,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     clearInterval(r.screenTimer); clearInterval(r.statusTimer); clearInterval(r.watchdog)
     clearTimeout(r.firstScreenTimer)
     r.presentation?.end('cancelled')
-    r.presentation = undefined
+    r.presentation = undefined; r.recentPreview = undefined
     for (const t of r.display?.getTracks() ?? []) t.stop()
     r.video?.pause()
     if (r.video) { r.video.srcObject = null; r.video.remove() }
@@ -291,9 +292,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
         if (active === r && node && data.speechReceipt?.turn === node.turn && data.speechReceipt.offset === node.offset) {
           r.accepted = data.speechReceipt
           // This is Core receiving the committed text, not a promise of a model response.
-          const sameTurn = r.preview?.turn === node.turn ? r.preview : undefined
-          const mark = sameTurn && r.previewTurn === node.turn ? r.presentation ?? node.presentation : node.presentation
-          mark?.submitted(submissionLabel(node), visibleUnsentSpeech(sameTurn, r.accepted))
+          showReceipt(r, node)
         }
         observeStatus(r, data)
       }).catch(error => {
@@ -314,8 +313,33 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     if (!final && !expired && pending) return
     const raw = (final || r.lastTranscript || r.presentationText).trim()
     r.presentation.end(raw ? 'completed' : 'cancelled', pending)
+    // Core cancels empty terminal rows, even if an earlier draft had content.
+    r.recentPreview = raw && pending.trim() ? {presentation:r.presentation, ended:performance.now()} : undefined
     r.presentation = undefined
     r.presentationText = ''; r.lastTranscript = ''
+  }
+  function startPreview(r: Run) {
+    if (r.presentation) return
+    if (r.preview?.turn !== r.previewTurn) r.preview = undefined
+    r.presentation = new DictationPresentation(crypto.randomUUID().replaceAll('-', ''), 'realtime')
+    r.recentPreview = undefined
+    r.presentation.start()
+  }
+  // user:“朋友插话时，它知道那是朋友”+(字幕层只保留最近一轮，回执的身份来自原句，草稿来自当前轮。)
+  function showReceipt(r: Run, node: SpeechNode) {
+    // Leave the full 1.1 s notice inside the overlay's 1.55 s finish hold.
+    const recent = r.recentPreview
+    const target = r.presentation ?? (recent && performance.now() - recent.ended < 450 ? recent.presentation : undefined)
+    if (target) {
+      target.submitted(submissionLabel(node), visibleUnsentSpeech(r.preview, r.accepted))
+    } else if (node.hearing?.boundary === 'native_endpoint') {
+      // A late acknowledgement can outlive the preview, including after a microphone error.
+      const notice = new DictationPresentation(crypto.randomUUID().replaceAll('-', ''), 'realtime')
+      notice.start()
+      notice.submitted(submissionLabel(node), '')
+      notice.end('completed')
+      r.recentPreview = {presentation:notice, ended:performance.now()}
+    }
   }
   function setSpeaking(r: Run, speaking: boolean, final?: string) {
     if (speaking === r.speaking) {
@@ -324,10 +348,8 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     }
     r.speaking = speaking
     if (speaking && !r.presentation) {
-      r.presentation = new DictationPresentation(crypto.randomUUID().replaceAll('-', ''), 'realtime')
       r.presentationText = ''
-      if (r.preview?.turn !== r.previewTurn) r.preview = undefined
-      r.presentation.start()
+      startPreview(r)
     } else if (!speaking) {
       // The speech flag still turns off on the old clock. Keep visible pending
       // words until the recognizer actually seals the turn, not just a breath.
@@ -349,7 +371,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     if (!contents.test(text)) return
     const offset = Array.from(text).length
     if (offset > (hearing ? 16000 : 1400) || r.speechQueue.length >= 32) throw Error('Stable speech queue is full')
-    r.speechQueue.push({ turn, hearing, offset, text, presentation: r.presentation })
+    r.speechQueue.push({ turn, hearing, offset, text })
   }
   function onPcm(r: Run, samples: Int16Array, rate: number) {
     if (active !== r || r.abort.signal.aborted || r.micFailed || !samples.length || !Number.isFinite(rate) || rate <= 0) return
@@ -370,7 +392,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       setVoiceDucked(r, false)
     }
     r.presentation?.audio(samples)
-    r.audioQueue.push({ samples, rate })
+    r.audioQueue.push({ samples, rate, micEpoch: r.micEpoch })
     r.audioSeconds += samples.length / rate
     if (r.audioSeconds > maximumAudioDelay && !r.micClosing) {
       r.micClosing = true
@@ -387,16 +409,26 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     }
     drainAudio(r)
   }
+  // user:“我希望整个过程足够自然、流畅、迅速”+(听写终止时清掉草稿和音量状态，已封口的原生发言及其回执继续处理。)
+  function retireListening(r: Run) {
+    setVoiceDucked(r, false)
+    r.presentation?.end('cancelled')
+    r.presentation = undefined
+    r.presentationText = ''; r.lastTranscript = ''; r.preview = undefined
+    r.turnSpeech.clear()
+    setSpeaking(r, false)
+    drain(r)
+  }
   function audioFailure(r: Run, error: unknown) {
     if (active !== r || r.micFailed || r.abort.signal.aborted) return
     r.micClosing = r.micFailed = true
-    setVoiceDucked(r, false)
+    retireListening(r)
     clearInterval(r.watchdog)
-    r.audioQueue = []
+    r.audioQueue = []; r.audioSeconds = 0; r.micFinished = false
     update({ micMuted: true,
       status: '本机听写中断，尚未处理的语音未送出。共享与当前任务继续。' + errorText(error) })
     void r.microphone?.stop().catch(() => {})
-    void dictation({ kind: 'abort', id: r.micId }).catch(() => {})
+    void dictation({ kind: 'abort', id: r.micId }).then(reply => observeTranscript(r, reply)).catch(() => {})
   }
   function drainAudio(r: Run) {
     if (active !== r || r.audioSending || r.micFailed || (!r.audioQueue.length && !r.micFinished)) return
@@ -407,7 +439,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     if (first) {
       const chunks = [first.samples]
       let size = first.samples.length
-      while (r.audioQueue.length && r.audioQueue[0].rate === first.rate &&
+      while (r.audioQueue.length && r.audioQueue[0].rate === first.rate && r.audioQueue[0].micEpoch === first.micEpoch &&
              size + r.audioQueue[0].samples.length <= nativePcmSamples) {
         const { samples } = r.audioQueue.shift()!
         chunks.push(samples)
@@ -427,19 +459,23 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       request = { kind: 'finish', id: r.micId, seq: r.audioSeq }
     }
     void dictation(request).then(reply => {
-      if (active !== r) return
+      if (active !== r || r.micFailed) return
       r.audioSeconds -= seconds
       observeTranscript(r, reply)
       for (const piece of reply.replies ?? [reply]) {
         if (piece.issue) throw Error(piece.issue)
-        acceptAudioReply(r, piece)
+        // A manual finish may show a tail, but cannot publish a speech turn.
+        if (first) acceptAudioReply(r, piece, first.micEpoch === r.micEpoch && !view.micMuted)
       }
+      if (!first) retireListening(r)
     }).catch(error => audioFailure(r, error)).finally(() => {
       r.audioSending = false
       drainAudio(r)
     })
   }
-  function acceptAudioReply(r: Run, reply: DictationReply) {
+  function acceptAudioReply(r: Run, reply: DictationReply, allowPreview: boolean) {
+      // A repeated endpoint also carries old draft and speaking state.
+      if (reply.speech_events?.length && reply.speech_events.every(event => event.seq <= r.lastSpeech)) return
       const endings: Extract<SpeechEvent, {kind: 'stt_turn_end'}>[] = []
       for (const event of reply.speech_events ?? []) {
         if (event.seq <= r.lastSpeech) continue
@@ -455,32 +491,44 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
           endings.push(event)
         }
       }
+      // A mute cycle retires drafts, including pending ones, but preserves real endpoints.
+      if (!allowPreview && !endings.length) return
       const previewTurn = endings.at(-1)?.turn ?? r.previewTurn
       const stable = r.turnSpeech.get(previewTurn)?.stable ?? ''
       const draft = (endings.length ? reply.turn_done : reply.text) || stable
+      const previous = r.preview
       if (draft) r.preview = { turn: previewTurn, raw: draft.startsWith(stable) ? draft : stable,
         breaks: reply.display_breaks ?? [] }
-      r.presentation?.transcript(visibleUnsentSpeech(r.preview, r.accepted))
+      else if (reply.text === '' && !endings.length) r.preview = undefined
+      // user:“无论我轻声说话、突然提高音量”+(有新文字即可预览，不代替说话状态、音量检测或原生提交。)
+      const visible = visibleUnsentSpeech(r.preview, r.accepted)
+      if (reply.text && !reply.turn_done && !endings.length && reply.hearing?.boundary !== 'stop' &&
+          allowPreview && contents.test(visible) &&
+          (previous?.turn !== previewTurn || previous.raw !== r.preview?.raw)) {
+        r.lastDraftAt = r.lastAudio
+        startPreview(r)
+      }
+      r.presentation?.transcript(visible)
       // Stable text and punctuation may update the preview. Only an STT endpoint commits a model input.
       for (const end of endings) {
         const turn = r.turnSpeech.get(end.turn)
         if (turn && end.reason === 'pause' && reply.hearing?.boundary !== 'stop') {
           // A native final can arrive even if neither level nor VAD opened the preview.
           if (!r.presentation && reply.hearing?.boundary === 'native_endpoint' && contents.test(turn.stable)) {
-            r.presentation = new DictationPresentation(crypto.randomUUID().replaceAll('-', ''), 'realtime')
-            r.presentation.start()
+            startPreview(r)
           }
           enqueueSpeech(r, end.turn, turn.stable, reply.hearing)
         }
         r.turnSpeech.delete(end.turn)
         setSpeaking(r, false, reply.turn_done)
+        r.lastDraftAt = undefined
         r.previewTurn = Math.max(r.previewTurn, end.turn + 1)
       }
       drain(r)
-      if (reply.speaking === true) setSpeaking(r, true)
+      if (reply.speaking === true && allowPreview) setSpeaking(r, true)
       else if (r.lastAudio - r.lastLoud > 750) {
         setSpeaking(r, false, reply.turn_done)
-        if (r.lastAudio - r.lastLoud > 3300) endListeningPreview(r, reply.turn_done, true)
+        if (r.lastAudio - Math.max(r.lastLoud, r.lastDraftAt ?? 0) > 3300) endListeningPreview(r, reply.turn_done, true)
       }
       r.lastTranscript = reply.text ?? r.lastTranscript
       if (r.presentation && r.preview?.turn === r.previewTurn)
@@ -538,7 +586,7 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
       id: crypto.randomUUID().replaceAll('-', ''), micId: crypto.randomUUID().replaceAll('-', ''),
       abort: new AbortController(), requestedCore: false, core: false, lastAudio: performance.now(),
       audioQueue: [], audioSending: false, audioSeconds: 0, audioSeq: 0, lastSpeech: -1,
-      micClosing: false, micFinished: false, micFailed: false, transcriptWarning: false,
+      micClosing: false, micFinished: false, micFailed: false, micEpoch: 0, transcriptWarning: false,
       speaking: false, presentationText: '', lastLoud: 0, lastTranscript: '', previewTurn: 0,
       speechQueue: [], turnSpeech: new Map(),
       lastSpeaking: false, sending: false, seq: 0,
@@ -648,7 +696,15 @@ export function desktopRealtimeController(apiBase: string): RealtimeModeControll
     setMicMuted(muted) {
       if (!active?.microphone || active.micClosing || view.phase !== 'active' || view.micMuted === muted) return
       active.microphone.setMuted(muted)
-      if (muted) setVoiceDucked(active, false)
+      active.micEpoch++
+      if (muted) {
+        setVoiceDucked(active, false)
+        active.preview = undefined
+        active.lastDraftAt = undefined
+        active.lastTranscript = ''
+        setSpeaking(active, false)
+        endListeningPreview(active, undefined, true)
+      }
       update({ micMuted: muted })
     },
   }

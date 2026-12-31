@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { STT_PRESENTATION_EVENT, type STTPresentationDetail } from '@/composer/dictationPresentation'
+import { REALTIME_VOICE_ACTIVITY } from '@/speech/realtimeVoiceDuck'
+import { connectDesktopSubtitles } from '@/speech/desktopSubtitleLink'
 import { desktopRealtimeController } from '../../desktop/src/realtimeSession'
 
 const mock = vi.hoisted(() => ({ native: vi.fn(), mic: vi.fn() }))
@@ -372,6 +374,204 @@ it('native hearing shows attribution and pause only after the matching receipt',
   }
 })
 
+// user:“无论我轻声说话、突然提高音量”+(轻声草稿先显示，既不代替停顿，也不压低播放器音量。)
+it('native hearing shows a quiet draft before an endpoint without ducking or sending it', async () => {
+  const f = harness({autoFrame:true})
+  const notices: STTPresentationDetail[] = [], duck: boolean[] = []
+  const receive = (event: Event) => notices.push((event as CustomEvent<STTPresentationDetail>).detail)
+  const activity = (event: Event) => duck.push((event as CustomEvent<boolean>).detail)
+  window.addEventListener(STT_PRESENTATION_EVENT, receive)
+  window.addEventListener(REALTIME_VOICE_ACTIVITY, activity)
+  try {
+    await f.route.start(selected)
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(5000)
+    const soft = new Int16Array(2560).fill(64)
+    mock.native.mockResolvedValueOnce({text:'嗯', speaking:false})
+    f.pcm(soft)
+    await vi.waitFor(()=>expect(notices.find(e=>e.kind==='frame')).toMatchObject({text:'嗯'}))
+    expect(notices.some(e=>e.kind==='end')).toBe(false)
+    clock.mockReturnValue(6200)
+    mock.native.mockResolvedValueOnce({text:'嗯好'})
+    f.pcm(soft)
+    await vi.waitFor(()=>expect(notices.some(e=>e.kind==='frame' && e.text==='嗯好')).toBe(true))
+    expect(notices.filter(e=>e.kind==='start')).toHaveLength(1)
+    expect(duck).not.toContain(true)
+    expect(f.bodies.some(b=>b.speaking || b.speechNode)).toBe(false)
+    clock.mockReturnValue(6400)
+    mock.native.mockResolvedValueOnce(nativeReply('嗯好的'))
+    f.pcm(soft)
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    expect(f.bodies.filter(b=>b.speechNode).map(b=>b.text)).toEqual(['嗯好的'])
+    f.speechReceipts.shift()!.reply()
+    await vi.waitFor(()=>expect(notices.find(e=>e.kind==='submit')).toMatchObject({submitted:'【未确定】嗯好的 ||'}))
+  } finally {
+    window.removeEventListener(STT_PRESENTATION_EVENT, receive)
+    window.removeEventListener(REALTIME_VOICE_ACTIVITY, activity)
+    await f.route.stop()
+  }
+})
+
+it('native hearing expires a stale quiet draft once and ignores punctuation and muted drafts', async () => {
+  const f = harness({autoFrame:true})
+  const notices: STTPresentationDetail[] = []
+  const receive = (event: Event) => notices.push((event as CustomEvent<STTPresentationDetail>).detail)
+  window.addEventListener(STT_PRESENTATION_EVENT, receive)
+  try {
+    await f.route.start(selected)
+    const clock = vi.spyOn(performance, 'now')
+    const feed = async (ms:number, text:string) => {
+      clock.mockReturnValue(ms)
+      mock.native.mockResolvedValueOnce({text, speaking:false})
+      f.pcm(new Int16Array(2560).fill(64))
+      await new Promise(resolve=>setTimeout(resolve,0))
+    }
+    await feed(5000, '，')
+    await vi.waitFor(()=>expect(f.route.getState().phase).toBe('active'))
+    f.route.setMicMuted(true)
+    await feed(5200, '静音中')
+    expect(notices).toEqual([])
+    f.route.setMicMuted(false)
+    await feed(5400, '再')
+    await feed(8200, '再来')
+    await feed(9200, '再来')
+    expect(notices.filter(e=>e.kind==='start')).toHaveLength(1)
+    expect(notices.some(e=>e.kind==='end')).toBe(false)
+    await feed(11600, '再来')
+    await feed(11900, '再来')
+    expect(notices.filter(e=>e.kind==='end')).toHaveLength(1)
+    expect(notices.filter(e=>e.kind==='start')).toHaveLength(1)
+    await feed(12100, '再来一次')
+    expect(notices.filter(e=>e.kind==='start')).toHaveLength(2)
+    expect(f.bodies.some(b=>b.speechNode)).toBe(false)
+  } finally {
+    window.removeEventListener(STT_PRESENTATION_EVENT, receive)
+    await f.route.stop()
+  }
+})
+
+// user:“朋友插话时，它知道那是朋友”+(较早的身份回执仍要显示，不能抹去新发言。)
+function linkNotices() {
+  const notices: STTPresentationDetail[] = []
+  const stop = connectDesktopSubtitles({
+    eventTarget:window, client:'native-window', enabled:false,
+    voice:{events:new EventTarget(), paused:()=>false, open:()=>({close(){}})},
+    post:async (channel,body)=>{
+      if(channel==='subtitle-listening') notices.push(body as STTPresentationDetail)
+      return {accepted:true}
+    },
+  })
+  return {notices,stop}
+}
+
+it('quiet draft survives a prior receipt and duplicate native reply on the desktop link', async () => {
+  const f = harness({autoFrame:true})
+  const link = linkNotices()
+  try {
+    await f.route.start(selected)
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(5000)
+    const first = nativeReply('先')
+    mock.native.mockResolvedValueOnce(first)
+    f.pcm()
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    clock.mockReturnValue(5200)
+    mock.native.mockResolvedValueOnce({text:'后',speaking:false})
+    f.pcm()
+    await vi.waitFor(()=>expect(link.notices.at(-1)).toMatchObject({kind:'frame',text:'后'}))
+    const session = link.notices.at(-1)!.session
+    f.speechReceipts.shift()!.reply()
+    await vi.waitFor(()=>expect(link.notices.at(-1)).toMatchObject({
+      kind:'submit',session,text:'后',submitted:'【未确定】先 ||',
+    }))
+    mock.native.mockResolvedValueOnce(first)
+    clock.mockReturnValue(5400)
+    f.pcm()
+    await new Promise(resolve=>setTimeout(resolve,0))
+    expect(link.notices.some(e=>e.kind==='end' && e.session===session)).toBe(false)
+    expect(f.bodies.filter(b=>b.speechNode).map(b=>b.text)).toEqual(['先'])
+  } finally { await f.route.stop(); link.stop() }
+})
+
+it('quiet draft clears on withdrawal, can return, and never reveals muted updates', async () => {
+  const f = harness({autoFrame:true})
+  const link = linkNotices()
+  try {
+    await f.route.start(selected)
+    const clock = vi.spyOn(performance, 'now')
+    const feed = async (ms:number,text:string,speaking=false)=>{
+      clock.mockReturnValue(ms)
+      mock.native.mockResolvedValueOnce({text,speaking})
+      f.pcm()
+      await new Promise(resolve=>setTimeout(resolve,0))
+    }
+    await feed(5000,'嗯')
+    await vi.waitFor(()=>expect(f.route.getState().phase).toBe('active'))
+    await feed(5200,'')
+    await feed(8500,'')
+    expect(link.notices.at(-1)).toMatchObject({kind:'end',text:''})
+    await feed(8700,'嗯')
+    expect(link.notices.filter(e=>e.kind==='start')).toHaveLength(2)
+    expect(link.notices.at(-1)).toMatchObject({kind:'frame',text:'嗯'})
+    f.route.setMicMuted(true)
+    await feed(9000,'静音后迟到的草稿',true)
+    await feed(9200,'另一条迟到草稿')
+    expect(link.notices.some(e=>'text' in e && e.text.includes('迟到'))).toBe(false)
+    expect(f.bodies.some(b=>b.speaking || b.speechNode)).toBe(false)
+  } finally { await f.route.stop(); link.stop() }
+})
+
+it('quiet draft ignores a stale feed across mute and unmute without hiding a native receipt', async () => {
+  const f = harness({autoFrame:true})
+  const link = linkNotices()
+  try {
+    await f.route.start(selected)
+    const clock = vi.spyOn(performance,'now').mockReturnValue(5000)
+    let release!: (value:object)=>void
+    mock.native.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve}))
+    f.pcm()
+    await vi.waitFor(()=>expect(f.route.getState().phase).toBe('active'))
+    f.route.setMicMuted(true)
+    f.route.setMicMuted(false)
+    release({text:'迟到',speaking:true})
+    await new Promise(resolve=>setTimeout(resolve,0))
+    expect(link.notices).toEqual([])
+    mock.native.mockResolvedValueOnce(nativeReply('前一句'))
+    clock.mockReturnValue(5200)
+    f.pcm()
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    clock.mockReturnValue(7600)
+    f.speechReceipts.shift()!.reply()
+    await vi.waitFor(()=>expect(link.notices.find(e=>e.kind==='submit')).toMatchObject({
+      submitted:'【未确定】前一句 ||',text:'',
+    }))
+    expect(link.notices.filter(e=>e.kind==='start')).toHaveLength(2)
+    expect(f.bodies.filter(b=>b.speechNode).map(b=>b.text)).toEqual(['前一句'])
+  } finally {await f.route.stop();link.stop()}
+})
+
+it('never attaches a confirmed receipt to an empty withdrawn preview', async () => {
+  const f = harness({autoFrame:true})
+  const link = linkNotices()
+  try {
+    await f.route.start(selected)
+    const clock = vi.spyOn(performance,'now').mockReturnValue(5000)
+    mock.native.mockResolvedValueOnce(nativeReply('已确认'))
+    f.pcm()
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    clock.mockReturnValue(5200)
+    mock.native.mockResolvedValueOnce({text:'旧',speaking:true})
+    f.pcm()
+    await vi.waitFor(()=>expect(link.notices.at(-1)).toMatchObject({kind:'frame',text:'旧'}))
+    const old = link.notices.at(-1)!.session
+    clock.mockReturnValue(6200)
+    mock.native.mockResolvedValueOnce({text:'',speaking:false})
+    f.pcm()
+    await vi.waitFor(()=>expect(link.notices.at(-1)).toMatchObject({kind:'end',text:''}))
+    f.speechReceipts.shift()!.reply()
+    await vi.waitFor(()=>expect(link.notices.find(e=>e.kind==='submit')).toMatchObject({submitted:'【未确定】已确认 ||'}))
+    expect(link.notices.find(e=>e.kind==='submit')!.session).not.toBe(old)
+  } finally {await f.route.stop();link.stop()}
+})
+
 it('native hearing surfaces a quiet accepted turn even without a volume trigger', async () => {
   const f = harness({autoFrame:true})
   const notices: STTPresentationDetail[] = []
@@ -413,3 +613,179 @@ it.each([new TypeError('body connection lost'), new DOMException('body timed out
     } finally { await f.route.stop() }
   }
 )
+
+// user:“我希望整个过程足够自然、流畅、迅速”+(麦克风结束后立即释放听觉状态，已确认的原生发言继续等待回执。)
+it('native hearing recovery clears failed listening while retaining a pending native receipt', async () => {
+  const f = harness({autoFrame:true})
+  const notices: STTPresentationDetail[] = [], duck: boolean[] = []
+  const receive = (e: Event) => notices.push((e as CustomEvent<STTPresentationDetail>).detail)
+  const activity = (e: Event) => duck.push((e as CustomEvent<boolean>).detail)
+  window.addEventListener(STT_PRESENTATION_EVENT, receive)
+  window.addEventListener(REALTIME_VOICE_ACTIVITY, activity)
+  const base = mock.native.getMockImplementation()!
+  let feeds = 0
+  mock.native.mockImplementation((command, args) => {
+    if (command === 'native_dictation' && args.request.kind === 'feed') {
+      if (++feeds === 1) return Promise.resolve(nativeReply('已提交'))
+      return Promise.reject(Error('feed failed'))
+    }
+    if (command === 'native_dictation' && args.request.kind === 'abort') return Promise.reject(Error('abort failed'))
+    return base(command,args)
+  })
+  try {
+    await f.route.start(selected)
+    f.pcm(new Int16Array(320).fill(9000))
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    f.pcm(new Int16Array(320).fill(9000))
+    await vi.waitFor(()=>expect(f.route.getState().micMuted).toBe(true))
+    expect(duck.at(-1)).toBe(false)
+    const latest = notices.filter(n=>n.kind==='start').at(-1)?.session
+    expect(notices.some(n=>n.kind==='end' && n.session===latest)).toBe(true)
+    expect(f.bodies.filter(b=>b.action==='stop')).toHaveLength(0)
+    f.speechReceipts.shift()!.reply()
+    await vi.waitFor(()=>expect(notices.some(n=>n.kind==='submit' && n.submitted.includes('已提交'))).toBe(true))
+    await vi.waitFor(()=>expect(notices.some(n=>n.kind==='submit')).toBe(true))
+    await Promise.resolve()
+    expect(f.bodies.filter(b=>b.action==='input').at(-1)?.speaking).toBe(false)
+    expect(f.bodies.filter(b=>b.speechNode)).toHaveLength(1)
+    expect(f.route.getState().phase).toBe('active')
+  } finally {
+    window.removeEventListener(STT_PRESENTATION_EVENT, receive)
+    window.removeEventListener(REALTIME_VOICE_ACTIVITY, activity)
+    await f.route.stop()
+  }
+})
+
+// user:“朋友插话时，它知道那是朋友”+(手动收音尾句只用于结束听写，不作为原生停顿提交。)
+it('native hearing recovery discards finish-only tail after backlog without losing queued native turns', async () => {
+  const f = harness({autoFrame:true})
+  const notices: STTPresentationDetail[] = [], duck: boolean[] = []
+  const receive = (e: Event) => notices.push((e as CustomEvent<STTPresentationDetail>).detail)
+  const activity = (e: Event) => duck.push((e as CustomEvent<boolean>).detail)
+  window.addEventListener(STT_PRESENTATION_EVENT, receive)
+  window.addEventListener(REALTIME_VOICE_ACTIVITY, activity)
+  const base = mock.native.getMockImplementation()!
+  let feedCount = 0, first!: (reply: object)=>void, finished = false
+  mock.native.mockImplementation((command,args) => {
+    if (command === 'native_dictation' && args.request.kind === 'feed') {
+      if (++feedCount === 1) return new Promise(resolve=>{first=resolve})
+      return Promise.resolve({text:'未封口尾句',speaking:true,speech_events:[]})
+    }
+    if (command === 'native_dictation' && args.request.kind === 'finish') {
+      finished = true
+      return Promise.resolve({text:'手动尾句',turn_done:'手动尾句',speaking:false,
+        hearing:{boundary:'stop',start_ms:0,end_ms:640,spans:[]},speech_events:[]})
+    }
+    return base(command,args)
+  })
+  try {
+    await f.route.start(selected)
+    const loud = new Int16Array(1600).fill(9000)
+    f.pcm(loud)
+    await vi.waitFor(()=>expect(first).toBeTypeOf('function'))
+    for (let i=0; i<121; i++) f.pcm(loud)
+    await vi.waitFor(()=>expect(f.route.getState().micMuted).toBe(true))
+    first(nativeReply('原生发言'))
+    await vi.waitFor(()=>expect(finished).toBe(true))
+    await vi.waitFor(()=>{
+      const latest = notices.filter(n=>n.kind==='start').at(-1)?.session
+      expect(notices.some(n=>n.kind==='end' && n.session===latest)).toBe(true)
+    })
+    expect(duck.at(-1)).toBe(false)
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    f.speechReceipts.shift()!.reply()
+    await vi.waitFor(()=>expect(notices.some(n=>n.kind==='submit' && n.submitted.includes('原生发言'))).toBe(true))
+    await vi.waitFor(()=>expect(f.bodies.some(b=>b.action==='input' && b.speaking===false)).toBe(true))
+    expect(f.bodies.filter(b=>b.speechNode).map(b=>b.text)).toEqual(['原生发言'])
+    expect(f.bodies.filter(b=>b.action==='stop')).toHaveLength(0)
+    expect(f.route.getState().phase).toBe('active')
+  } finally {
+    window.removeEventListener(STT_PRESENTATION_EVENT, receive)
+    window.removeEventListener(REALTIME_VOICE_ACTIVITY, activity)
+    await f.route.stop()
+  }
+})
+
+it('native hearing recovery keeps queued turns and ignores a feed arriving after microphone failure', async () => {
+  const f = harness({autoFrame:true})
+  const base = mock.native.getMockImplementation()!
+  let feeds = 0, late!: (reply: object)=>void
+  const turn = (text: string, id: number) => ({...nativeReply(text), speech_events:[
+    {seq:id*2,turn:id,kind:'stt_commit',text},
+    {seq:id*2+1,turn:id,kind:'stt_turn_end',reason:'pause'},
+  ]})
+  mock.native.mockImplementation((command,args) => {
+    if (command === 'native_dictation' && args.request.kind === 'feed') {
+      feeds++
+      if (feeds <= 2) return Promise.resolve(turn(feeds===1 ? '第一句' : '第二句', feeds-1))
+      if (feeds === 3) return new Promise(resolve=>{late=resolve})
+      return Promise.resolve({})
+    }
+    return base(command,args)
+  })
+  let rejectStop!: (error: Error)=>void
+  f.stopped.mockImplementationOnce(()=>new Promise((_,reject)=>{rejectStop=reject}))
+  try {
+    await f.route.start(selected)
+    f.pcm(new Int16Array(320).fill(9000))
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    f.pcm(new Int16Array(320).fill(9000))
+    await vi.waitFor(()=>expect(feeds).toBe(2))
+    f.pcm(new Int16Array(320).fill(9000))
+    await vi.waitFor(()=>expect(late).toBeTypeOf('function'))
+    const loud = new Int16Array(1600).fill(9000)
+    for (let i=0; i<121; i++) f.pcm(loud)
+    await vi.waitFor(()=>expect(rejectStop).toBeTypeOf('function'))
+    rejectStop(Error('microphone stop failed'))
+    await vi.waitFor(()=>expect(f.route.getState().status).toContain('本机听写中断'))
+    late(turn('迟到的未确认文字', 2))
+    f.speechReceipts.shift()!.reply()
+    await vi.waitFor(()=>expect(f.speechReceipts).toHaveLength(1))
+    f.speechReceipts.shift()!.reply()
+    await vi.waitFor(()=>expect(f.bodies.filter(b=>b.speechNode).map(b=>b.text)).toEqual(['第一句','第二句']))
+    await new Promise(resolve=>setTimeout(resolve,0))
+    expect(f.speechReceipts).toHaveLength(0)
+    expect(f.bodies.filter(b=>b.speechNode).map(b=>b.text)).toEqual(['第一句','第二句'])
+    expect(f.route.getState()).toMatchObject({phase:'active',micMuted:true})
+    expect(f.bodies.filter(b=>b.action==='stop')).toHaveLength(0)
+  } finally { await f.route.stop() }
+})
+
+it('native hearing recovery sends the silent state after a pending speaking update', async () => {
+  const f = harness({autoFrame:true})
+  const notices: STTPresentationDetail[] = []
+  const receive = (e: Event) => notices.push((e as CustomEvent<STTPresentationDetail>).detail)
+  window.addEventListener(STT_PRESENTATION_EVENT, receive)
+  const base = mock.native.getMockImplementation()!
+  let feeds = 0, acknowledge!: (reply: ReturnType<typeof data>)=>void
+  mock.native.mockImplementation((command,args) => {
+    if (command === 'native_dictation' && args.request.kind === 'feed') {
+      return ++feeds === 1
+        ? Promise.resolve({text:'未封口',speaking:true,speech_events:[]})
+        : Promise.reject(Error('feed failed'))
+    }
+    return base(command,args)
+  })
+  try {
+    await f.route.start(selected)
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (url: URL, opts: RequestInit) => {
+      const row = JSON.parse(String(opts.body))
+      if (row.action === 'input' && row.speaking === true)
+        return new Promise(resolve=>{acknowledge=resolve})
+      return original(url,opts)
+    }))
+    f.pcm(new Int16Array(320).fill(9000))
+    await vi.waitFor(()=>expect(acknowledge).toBeTypeOf('function'))
+    f.pcm(new Int16Array(320).fill(9000))
+    await vi.waitFor(()=>expect(f.route.getState().micMuted).toBe(true))
+    expect(notices.some(n=>n.kind==='end' && n.reason==='cancelled')).toBe(true)
+    acknowledge(data({ok:true,state:'active'}))
+    await vi.waitFor(()=>expect(f.bodies.some(b=>b.action==='input' && b.speaking===false)).toBe(true))
+    expect(f.bodies.filter(b=>b.speechNode)).toHaveLength(0)
+    expect(f.route.getState().phase).toBe('active')
+  } finally {
+    window.removeEventListener(STT_PRESENTATION_EVENT, receive)
+    await f.route.stop()
+  }
+})

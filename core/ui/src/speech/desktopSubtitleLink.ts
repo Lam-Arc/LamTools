@@ -127,12 +127,14 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
   function drain(row: Listen): void {
     if (row.sending || !row.accepted) return
     const next = row.submissions.shift() ?? (row.endSent ? undefined : row.end ?? row.latest)
-    if (!next) return
+    if (!next) {
+      if (row.endSent) row.settleTerminal()
+      return
+    }
     if (next.kind === 'frame') row.latest = undefined
     if (next.kind === 'end') row.endSent = true
     row.sending = trySend(post('subtitle-listening', next)).then(() => {
       row.sending = undefined
-      if (next.kind === 'end') row.settleTerminal()
       drain(row)
     })
   }
@@ -140,6 +142,11 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
   function finish(row: Listen, data: Extract<DictationFrame, {kind: 'end'}>): void {
     if (row.end) return
     row.end = data
+    // Confirmed words survive a cancelled draft. Never forward its withdrawn preview.
+    if (data.reason === 'cancelled') {
+      row.latest = undefined
+      row.submissions = row.submissions.map(sent => ({ ...sent, text: '' }))
+    }
     clearTimeout(row.watchdog)
     if (!row.realtime && row.playbackId) voice.paused(row.playbackId, false)
     if (active === row) active = undefined
@@ -162,8 +169,8 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
     if (frame.kind === 'start') {
       if (active?.session === frame.session) return
       if (active) finish(active, { kind: 'end', session: active.session, reason: 'cancelled', text: '' })
+      const previous = closing ?? (retiring?.sending ? retiring : undefined)
       retiring = undefined
-      const previous = closing
       let resolveTerminal!: () => void
       const terminal = new Promise<void>(resolve => { resolveTerminal = resolve })
       const row: Listen = {
@@ -179,13 +186,19 @@ export function connectDesktopSubtitles({ eventTarget, post, voice, client, enab
       const start = () => trySend(post('subtitle-listening', { kind: 'start', session: row.session,
         ...(row.realtime ? { source: 'realtime' } : {}) }))
       row.started = (async () => {
-        let result = await start()
-        // The previous mic's pending visual frame can keep its end queued.
-        // Keep the fast path, then retry once if Core refused while that end
-        // was still pending. Do not re-open an already finished mic session.
-        if (result.accepted === false && previous) {
+        // user:“朋友插话时，它知道那是朋友”+(按顺序释放实时字幕，保留夹在两句之间的已确认回执。)
+        const orderedStart = row.realtime && previous?.realtime
+        if (previous && orderedStart) {
           await previous.terminal
-          if (active === row && !row.end) result = await start()
+          // A late Core receipt can arrive after the terminal frame was acknowledged.
+          while (previous.sending) await previous.sending
+          if (disposed || (active !== row && retiring !== row && !row.submissions.length)) return
+        }
+        let result = await start()
+        // Non-realtime bindings retain the existing fast path and one retry.
+        if (!orderedStart && result.accepted === false && previous) {
+          await previous.terminal
+          if (!disposed && (active === row || retiring === row)) result = await start()
         }
         row.accepted = result.accepted === true
         row.playbackId = typeof result.playbackId === 'string' && playable.test(result.playbackId) ? result.playbackId : null
