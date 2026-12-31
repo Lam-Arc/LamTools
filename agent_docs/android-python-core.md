@@ -33,9 +33,9 @@ UI 已有的 Android 入口（`ui/src/core-app/main-android.ts` + IPC transport�
 ```
 APK 资产
   assets/runtime/manifest.json          版本、哈希、启动模板
-  assets/runtime/rootfs-<abi>.tar.gz    Ubuntu base + Python 3.14 + core 源码 + wheels
-  lib/<abi>/libproot.so                  Termux proot 5.1.107.102
-  lib/<abi>/libproot-loader.so, libtalloc.so.2, libandroid-shmem.so
+  assets/runtime/rootfs-<abi>.targz     Ubuntu base + Python 3.14 + core 源码 + wheels
+  lib/<abi>/libproot.so                 Termux proot 5.1.107.107
+  lib/<abi>/libproot-loader.so, libtalloc.so, libandroid-shmem.so
         │
         ├─ 首次启动：解压到 filesDir/runtime/rootfs（每个运行时版本一次）
         │
