@@ -585,6 +585,16 @@ begin
     + '" -Directory "' + ExpandConstant('{app}') + '" -Report "' + ReportPath
     + '" -AssemblyPath "' + ExpandConstant('{tmp}\') + RestartManagerDllName + '"'
     + ' -Stage ' + Stage;
+  // user:“优化现有的，但是不加新功能”+(仅探测本包会替换的组件，不触碰用户数据和未选配组件。)
+#ifdef StockCrossDeskRuntime
+  Parameters := Parameters + ' -CrossDesk';
+#endif
+#ifdef StockCrossDeskOfficialPolicy
+  Parameters := Parameters + ' -CrossDeskPolicy';
+#endif
+#ifdef LibreOfficeMsi
+  Parameters := Parameters + ' -OfficeNotice';
+#endif
   Executed := Exec(PowerShellExecutable, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   if Executed then
     Log('Release helper (' + Stage + ') exited with ' + IntToStr(ResultCode))
@@ -853,14 +863,17 @@ begin
     CloseHandle(Handle);
 end;
 
+procedure NoteBlockedPath(const Path: String);
+begin
+  Inc(LockedFileCount);
+  if FirstLockedFile = '' then
+    FirstLockedFile := Path;
+end;
+
 procedure NoteLockedFile(const Path: String);
 begin
-  if FileExists(Path) and FileIsLocked(Path) then
-  begin
-    Inc(LockedFileCount);
-    if FirstLockedFile = '' then
-      FirstLockedFile := Path;
-  end;
+  if FileExists(Path) and (not PlainUpdateEntry(Path, False) or FileIsLocked(Path)) then
+    NoteBlockedPath(Path);
 end;
 
 procedure ScanLockedFiles(const Dir: String);
@@ -870,6 +883,11 @@ var
 begin
   if not DirExists(Dir) then
     Exit;
+  if not PlainUpdateEntry(Dir, True) then
+  begin
+    NoteBlockedPath(Dir);
+    Exit;
+  end;
   if not FindFirst(AddBackslash(Dir) + '*', FindRec) then
     Exit;
   try
@@ -893,6 +911,27 @@ begin
   LockedFileCount := 0;
   FirstLockedFile := '';
   NoteLockedFile(ExpandConstant('{app}\') + AppMainExe);
+  NoteLockedFile(ExpandConstant('{app}\sunday-p2p.exe'));
+  NoteLockedFile(ExpandConstant('{app}\THIRD-PARTY-NOTICES.txt'));
+  NoteLockedFile(ExpandConstant('{app}\cleanup-constant-db.ps1'));
+  NoteLockedFile(ExpandConstant('{app}\cleanup_constant_db.py'));
+#ifdef StockCrossDeskRuntime
+  NoteLockedFile(ExpandConstant('{app}\wgc_plugin.dll'));
+  if DirExists(ExpandConstant('{app}\crossdesk-runtime')) and
+     not PlainUpdateEntry(ExpandConstant('{app}\crossdesk-runtime'), True) then
+    NoteBlockedPath(ExpandConstant('{app}\crossdesk-runtime'))
+  else
+  begin
+    NoteLockedFile(ExpandConstant('{app}\crossdesk-runtime\sunday_crossdesk_host.dll'));
+    NoteLockedFile(ExpandConstant('{app}\crossdesk-runtime\slint_cpp.dll'));
+  end;
+#endif
+#ifdef StockCrossDeskOfficialPolicy
+  NoteLockedFile(ExpandConstant('{app}\crossdesk-official-deployment.json'));
+#endif
+#ifdef LibreOfficeMsi
+  NoteLockedFile(ExpandConstant('{app}\LibreOffice-NOTICE.txt'));
+#endif
   // An install being upgraded from the pre-migration build is running
   // lamcore.exe, which the new [Files] list never touches but [InstallDelete]
   // removes. It must trigger the same close-and-retry path.

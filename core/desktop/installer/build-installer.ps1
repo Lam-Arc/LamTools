@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Compile the repository-owned Sunday Windows installer with Inno Setup.
 .DESCRIPTION

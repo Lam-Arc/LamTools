@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Build the Sunday standalone desktop application and Windows setup.
 .DESCRIPTION
@@ -16,7 +16,7 @@ param([switch]$SkipTauri, [switch]$IncludeLibreOffice)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $TauriConfigPath = "$Root\core\desktop\src-tauri\tauri.conf.json"
-$Version = (Get-Content -LiteralPath $TauriConfigPath -Raw | ConvertFrom-Json).version
+$Version = (Get-Content -LiteralPath $TauriConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json).version
 if ($Version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
     throw "Invalid version '$Version' in $TauriConfigPath"
 }
@@ -48,12 +48,17 @@ Write-Host "`n=== Step 2/4: PyInstaller backend bundle ===" -ForegroundColor Cya
 Push-Location "$Root\core"
 try {
     # user:“打包发布，更新安装”+(本地和 CI 都在冻结前构建 Rust 会话数据库)。
-    & cargo build --locked --release --manifest-path sunday-core/Cargo.toml -p sunday-core-db
+    # user:“优化现有的，但是不加新功能”+(构建与暂存使用同一路径，避免自定义 Cargo 目录时打入旧文件。)
+    & cargo build --locked --release --manifest-path sunday-core/Cargo.toml -p sunday-core-db --target-dir "$Root\core\sunday-core\target"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & py -3.14 -m PyInstaller lamtools-core-backend.spec --clean --noconfirm
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[FAIL] PyInstaller build failed." -ForegroundColor Red
         exit 1
+    }
+    $BundledDatabase = "$Root\core\dist\SundayCore\_internal\lamtools_core\app\sunday_core_db.dll"
+    if (-not (Test-Path -LiteralPath $BundledDatabase -PathType Leaf) -or (Get-Item -LiteralPath $BundledDatabase).Length -eq 0) {
+        throw "The packaged backend is missing the Rust session database: $BundledDatabase"
     }
     $BundledPluginsDir = "$Root\core\dist\SundayCore\_internal\resources\plugins\bundled"
     # user:“网络拓展作为新的内置插件，其他不作为新的内置插件”+(市场插件永不进入主程序安装包)。
@@ -97,7 +102,7 @@ if (-not $SkipTauri) {
     # 免得本地打出来的包装上去以后远程连接不可用)。
     Push-Location $Root
     try {
-        & cargo build --release --manifest-path core/p2p/Cargo.toml
+        & cargo build --release --manifest-path core/p2p/Cargo.toml --target-dir "$Root\core\p2p\target"
         if ($LASTEXITCODE -ne 0) {
             Write-Host "[FAIL] P2P transport build failed." -ForegroundColor Red
             exit 1
@@ -106,8 +111,10 @@ if (-not $SkipTauri) {
         Pop-Location
     }
 
+    $PreviousTargetDir = $env:CARGO_TARGET_DIR
     Push-Location "$Root\core\desktop"
     try {
+        $env:CARGO_TARGET_DIR = "$Root\core\desktop\src-tauri\target"
         & npx tauri build --no-bundle
         if ($LASTEXITCODE -ne 0) {
             Write-Host "[FAIL] Tauri build failed." -ForegroundColor Red
@@ -115,6 +122,7 @@ if (-not $SkipTauri) {
         }
         Write-Host "  Tauri binary built." -ForegroundColor Green
     } finally {
+        $env:CARGO_TARGET_DIR = $PreviousTargetDir
         Pop-Location
     }
 
@@ -157,6 +165,7 @@ if (-not $SkipTauri) {
         SourceRoot = $StageDir
         OutputDir = $InstallerOutput
         IncludeLibreOffice = $IncludeLibreOffice
+        ExpectedBackendSha256 = (Get-FileHash -LiteralPath (Join-Path $BackendBundle 'SundayCore.exe') -Algorithm SHA256).Hash
     }
     & "$Root\core\desktop\installer\build-installer.ps1" @InstallerBuildArgs
     if ($LASTEXITCODE -ne 0) {
@@ -173,8 +182,8 @@ Write-Host "`n=== Package complete ===" -ForegroundColor Green
 Write-Host ""
 Write-Host "Artifacts:"
 Write-Host "  Backend:      $Root\core\dist\SundayCore\SundayCore.exe"
-Write-Host "  Tauri binary: $Root\core\desktop\src-tauri\target\release\Sunday.exe"
 if (-not $SkipTauri) {
+    Write-Host "  Tauri binary: $Root\core\desktop\src-tauri\target\release\Sunday.exe"
     Write-Host "  Installer:    $InstallerOutput\Sunday_${Version}_x64-setup.exe"
 }
 Write-Host ""
