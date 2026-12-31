@@ -42,7 +42,7 @@ describe('Sunday personal status card', () => {
   })
   it('does not change the ordinary mobile header and keeps navigation around the personal card', async () => {
     const wrapper = mount(MobileChatHeader, { props: { title: 'Sunday', deviceLabel: '本机', tabsCount: 1 }, slots: { 'personal-status': '<div data-test-personal>Sunday</div>' } })
-    expect(wrapper.get('[data-test-personal]').exists()).toBe(true)
+    expect(wrapper.find('[data-test-personal]').exists()).toBe(true)
     expect(wrapper.find('[data-mobile-chat-header-title]').exists()).toBe(false)
     await wrapper.get('[data-mobile-chat-back]').trigger('click')
     await wrapper.get('[data-mobile-chat-more]').trigger('click')

@@ -107,7 +107,7 @@ describe('消息流样式：默认值', () => {
 
   it('默认值都在自己的吸附网格上（否则一保存就会漂移）', () => {
     const once = normalizeMessageStream(DEFAULT_MESSAGE_STREAM)
-    for (const key of Object.keys(DEFAULT_MESSAGE_STREAM)) {
+    for (const key of Object.keys(DEFAULT_MESSAGE_STREAM) as Array<keyof typeof DEFAULT_MESSAGE_STREAM>) {
       expect(once[key], key).toEqual(DEFAULT_MESSAGE_STREAM[key])
     }
   })

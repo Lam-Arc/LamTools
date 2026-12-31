@@ -25,7 +25,8 @@ afterEach(() => {
 
 function readOnlyBackend() {
   const permitted = new Set(['easynet.status', 'easynet.system.inspect', 'easynet.interfaces', 'easynet.lan', 'easynet.connections'])
-  return vi.fn(async (method: string) => {
+  return vi.fn(async (method: string, params?: Record<string, unknown>) => {
+    if (method === 'easynet.proxy.subscription_job' && params?.action === 'status') return {}
     if (!permitted.has(method)) throw Error('Unexpected request: '+method)
     return method === 'easynet.status' ? snapshot : {}
   })
@@ -88,7 +89,9 @@ describe('standalone EasyNet workspace pages', () => {
     const { host } = await render('transfer')
     await assertHistory(host)
     expect(rpc.mock.calls.map(([method]) => method)).not.toEqual([])
-    expect(rpc.mock.calls.every(([method]) => /^(easynet\.(status|system\.inspect|interfaces|lan|connections))$/.test(method))).toBe(true)
+    expect(rpc.mock.calls.filter(([method, params]) =>
+      !/^(easynet\.(status|system\.inspect|interfaces|lan|connections))$/.test(method)
+      && !(method === 'easynet.proxy.subscription_job' && params?.action === 'status'))).toEqual([])
   })
 
   it('uses the workspace navigation for a cross-link, and old tabs still resolve legacy routes', async () => {
@@ -96,7 +99,7 @@ describe('standalone EasyNet workspace pages', () => {
     const direct = mountVue(NetworkApp, { props: { context: { pageId: 'acceleration', rpc, visible: true, openPage } } })
     windows.push(() => direct.unmount())
     await flushPromises()
-    expect(direct.get('[data-easynet-section="acceleration"]').exists()).toBe(true)
+    expect(direct.find('[data-easynet-section="acceleration"]').exists()).toBe(true)
     const records = direct.findAll('button').find(button => button.text().includes('查看记录'))!
     await records.trigger('click')
     expect(openPage).toHaveBeenCalledWith('advanced')
@@ -107,8 +110,8 @@ describe('standalone EasyNet workspace pages', () => {
     const legacy = mountVue(NetworkApp, { props: { context: { pageId: 'network', rpc, visible: true } } })
     windows.push(() => legacy.unmount())
     await flushPromises()
-    expect(legacy.get('[data-easynet-page="network"]').find('.nx2-rail').exists()).toBe(true)
-    expect(legacy.get('[data-easynet-section="proxy"]').exists()).toBe(true)
+    expect(legacy.find('[data-easynet-page="network"]').find('.nx2-rail').exists()).toBe(true)
+    expect(legacy.find('[data-easynet-section="proxy"]').exists()).toBe(true)
     expect(sessionStorage.getItem('easynet:page')).toBeNull()
   })
 })

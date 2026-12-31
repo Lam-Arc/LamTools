@@ -70,7 +70,7 @@ describe('LB25 restrained identity', () => {
   })
   it('shows waiting, streaming and completion without redundant branding and supports closing', async () => {
     const card = mount(QuickAnswerCard, { props: { state: { visible: true, busy: true, text: '', error: '' } } })
-    expect(card.get('.quick-card__pending').exists()).toBe(true)
+    expect(card.find('.quick-card__pending').exists()).toBe(true)
     expect(card.find('img').exists()).toBe(false)
     await card.setProps({ state: { visible: true, busy: true, text: 'First token', error: '' } })
     expect(card.get('.quick-card__body').text()).toContain('First token')

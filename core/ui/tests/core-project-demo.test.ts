@@ -42,6 +42,8 @@ function createWorkspace() {
     readRawFile: vi.fn().mockResolvedValue({ status: 200, headers: {}, body: new Uint8Array() }),
     browseDirectory: vi.fn().mockResolvedValue({ entries: [], path: '' }),
     listPlanLibrary: vi.fn().mockResolvedValue({ dir: '方案', entries: [], folders: [] }),
+    setPlanLibraryMeta: vi.fn(),
+    importPlanLibraryFile: vi.fn(),
     createPlanLibraryFile: vi.fn().mockResolvedValue({ entry: null }),
     createPlanLibraryFolder: vi.fn().mockResolvedValue({ folder: null }),
     deletePlanLibraryFolder: vi.fn().mockResolvedValue({ deleted: '方案/x' }),

@@ -46,7 +46,7 @@ const SNAPSHOT = {
   ],
 }
 
-function mountPanel(overrides: { invoke?: ReturnType<typeof vi.fn>; sendSources?: Record<string, string> } = {}) {
+function mountPanel(overrides: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>; sendSources?: Record<string, string> } = {}) {
   const invoke = overrides.invoke ?? vi.fn(async (command: string) => (command === 'p2p_status' ? SNAPSHOT : {}))
   const wrapper = mount(TransferPanel, {
     props: { invoke, sendSources: overrides.sendSources ?? {}, now: () => 1000 },
