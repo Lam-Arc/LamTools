@@ -4,20 +4,66 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 from pathlib import Path
 
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = (ROOT / "core" / "lamtools-core-backend.spec").read_text(encoding="utf-8")
 PACKAGE_SCRIPT = (ROOT / "scripts" / "package.ps1").read_text(encoding="utf-8")
 RELEASE_WORKFLOW = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-def _release_skill() -> str:
-    """惰性读取：.agents/ 是本地目录，收集阶段读会让独立工作树直接崩。"""
-    return (ROOT / ".agents" / "skills" / "release-lamtools" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
-
 EXCLUDED_PLUGINS = {"workflow"}
+
+
+def _candidate_skill_roots(root: Path) -> list[Path]:
+    """找出所有可能已经有 .agents/skills 的检出目录（主仓库 + 各工作树）。"""
+    roots = [root]
+    try:
+        output = subprocess.run(
+            ["git", "worktree", "list", "--porcelain", "-z"],
+            cwd=root,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+        if output.returncode == 0:
+            for line in output.stdout.split("\0"):
+                if line.startswith("worktree "):
+                    roots.append(Path(line[len("worktree "):]))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return roots
+
+
+# user:“优化现有的，但是不加新功能”+(只读取发布说明，不能把其他检出的配置复制进当前工作树。)
+def _find_release_skill(roots: list[Path]) -> Path | None:
+    for root in roots:
+        guide = root / ".agents" / "skills" / "release-lamtools" / "SKILL.md"
+        if guide.is_file():
+            return guide
+    return None
+
+
+def test_guide_lookup_preserves_unrelated_material(tmp_path: Path) -> None:
+    here, other = tmp_path / "local", tmp_path / "other"
+    shared = Path(".agents/skills/other/SKILL.md")
+    guide = Path(".agents/skills/release-lamtools/SKILL.md")
+    for root in (here, other):
+        (root / shared).parent.mkdir(parents=True)
+        (root / shared).write_text(root.name, encoding="utf-8")
+    roots = [here, other]
+    assert _find_release_skill(roots) is None
+    (other / guide).parent.mkdir()
+    (other / guide).write_text("reference", encoding="utf-8")
+    assert _find_release_skill(roots) == other / guide
+    assert (here / shared).read_text(encoding="utf-8") == here.name
+    assert not (here / guide).exists()
+    (here / guide).parent.mkdir()
+    (here / guide).write_text("local", encoding="utf-8")
+    assert _find_release_skill(roots) == here / guide
 
 
 def _declared_plugin_lists(script: str) -> list[set[str]]:
@@ -87,8 +133,11 @@ def test_release_workflow_boundary_checks_excluded_and_required_plugins() -> Non
     assert required == _required_plugins(PACKAGE_SCRIPT)
 
 
-def test_release_skill_documents_the_same_plugin_boundary(_agent_skills_available: None) -> None:
-    release_skill = _release_skill()
+def test_release_skill_documents_the_same_plugin_boundary() -> None:
+    guide = _find_release_skill(_candidate_skill_roots(ROOT))
+    if guide is None:
+        pytest.fail("各工作树都缺少 .agents/skills/release-lamtools/SKILL.md，无法核实发布说明。", pytrace=False)
+    release_skill = guide.read_text(encoding="utf-8")
     assert "`resources/plugins/bundled/workflow`" in release_skill
     required_line = re.search(r"(?m)^- Still contains (.+)$", release_skill)
     assert required_line, "release skill must explicitly list the required bundled plugins"
