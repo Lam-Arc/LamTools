@@ -7,3 +7,5 @@
 *.py text eol=lf
 *.kts text eol=lf
 core/android-runtime/tools/* text eol=lf
+# The upstream adapter fixture is compared byte for byte on every platform.
+plugins/bili-scroll/vendor/dsh-client.js -text

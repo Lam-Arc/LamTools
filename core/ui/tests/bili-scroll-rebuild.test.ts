@@ -1,6 +1,5 @@
 // user:“不需要 lamtools 重写 就移植原版就行”+(配置与生命周期继续验收原版组件，不能依赖已废弃的自绘选择器)。
 import { expect, it, vi } from 'vitest'
-// @ts-expect-error the plugin is a built JavaScript module
 import { mount } from '../../../plugins/bili-scroll/ui/page.mjs'
 
 it('saves the original persona form and cleans up its React tree and styles', async () => {
