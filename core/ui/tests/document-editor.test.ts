@@ -54,6 +54,7 @@ describe('DocumentEditor', () => {
     const { wrapper, input } = mountEditor('- 第一条')
     input.setSelectionRange(5, 5)
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['- 第一条\n- '])
 
     const empty = mountEditor('- ')
     empty.input.setSelectionRange(2, 2)
@@ -61,6 +62,49 @@ describe('DocumentEditor', () => {
     expect(empty.wrapper.emitted('update:modelValue')?.[0]).toEqual([''])
     wrapper.unmount()
     empty.wrapper.unmount()
+  })
+
+  it.each([
+    { key: 'Enter', isComposing: true },
+    { key: 'Enter', keyCode: 229 },
+    { key: 'Tab', isComposing: true },
+    { key: 'Tab', isComposing: true, shiftKey: true },
+    { key: 'b', ctrlKey: true, isComposing: true },
+  ])('leaves composition keystrokes to the input method ($key)', options => {
+    const text = 'shiftKey' in options ? '  草稿' : '- 草稿'
+    const { wrapper, input } = mountEditor(text)
+    input.setSelectionRange('ctrlKey' in options ? 2 : text.length, text.length)
+    const event = new KeyboardEvent('keydown', { ...options, bubbles: true, cancelable: true })
+    input.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['前文甲乙', 2, 4, '  前文甲乙'],
+    ['一\n二\n三', 0, 4, '  一\n  二\n三'],
+    ['前\n中间\n后', 3, 6, '前\n  中间\n  后'],
+    ['\n第二行', 0, 1, '  \n第二行'],
+  ] as const)('keeps selected text when indenting and outdenting %s', async (text, start, end, indented) => {
+    const { wrapper, input } = mountEditor(text)
+    await wrapper.setProps({ 'onUpdate:modelValue': (value: string) => wrapper.setProps({ modelValue: value }) })
+    input.setSelectionRange(start, end, 'backward')
+    await wrapper.get('textarea').trigger('keydown', { key: 'Tab' })
+    expect(input.value).toBe(indented)
+    expect(input.selectionDirection).toBe('backward')
+    await wrapper.get('textarea').trigger('keydown', { key: 'Tab', shiftKey: true })
+    expect(input.value).toBe(text)
+    expect([input.selectionStart, input.selectionEnd]).toEqual([start, end])
+    wrapper.unmount()
+  })
+
+  it('does not format a line that starts just outside the selection', async () => {
+    const { wrapper, input } = mountEditor('一\n二')
+    select(input, 0, 2)
+    await wrapper.get('[data-doc-editor-action="list"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['- 一\n二'])
+    wrapper.unmount()
   })
 
   it('indents with Tab and shows the rendered preview only after toggling it on', async () => {
