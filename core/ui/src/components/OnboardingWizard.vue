@@ -767,7 +767,11 @@ onBeforeUnmount(() => {
 }
 
 .onboarding-setup-content { width: min(100%, 440px); margin-inline: auto; container-type: inline-size; }
-.onboarding-card--compact { grid-template-columns: minmax(0, 1fr); }
+.onboarding-card--compact {
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--onboarding-black);
+  --quick-start-size: calc(var(--space-6) * 2);
+}
 .onboarding-card--compact .onboarding-setup {
   padding-block-start: clamp(106px, 17vh, 152px);
 }
@@ -779,8 +783,8 @@ onBeforeUnmount(() => {
   z-index: 1;
   inset: var(--space-4) auto auto clamp(24px, 5vw, 80px);
   flex-direction: column;
-  width: calc(var(--space-6) * 2);
-  height: calc(var(--space-6) * 2);
+  width: var(--quick-start-size);
+  height: var(--quick-start-size);
   gap: var(--space-1);
   padding: 0 var(--space-1);
   border-radius: 50%;
@@ -799,6 +803,25 @@ onBeforeUnmount(() => {
 .onboarding-card--first .onboarding-hint { margin-top: var(--space-3); }
 .onboarding-card--first .onboarding-form { --onboarding-field-gap: var(--space-4); }
 .onboarding-card--first .field { gap: var(--space-2); }
+/* user:“优化现有的，但是不加新功能”+(宽屏中快速开始位于表单左侧，按含本地模型入口的完整表单为各步骤预留相同空间。) */
+@media (min-width: 880px) {
+  .onboarding-card--compact .onboarding-setup {
+    padding-block: clamp(var(--space-4), 50vh - 340px, 152px) var(--space-4);
+  }
+}
+@media (min-width: 880px) and (max-height: 900px) {
+  .onboarding-card--compact .onboarding-steps,
+  .onboarding-card--compact .onboarding-header { margin-bottom: var(--space-4); }
+  .onboarding-card--compact .onboarding-form { --onboarding-field-gap: var(--space-3); }
+  .onboarding-card--compact .field { gap: var(--space-1); }
+}
+@media (width < 880px) {
+  /* 窄屏把滚动区域放在快速开始按钮下面，滚动时也不会遮住字段或标题。 */
+  .onboarding-card--compact .onboarding-quick-start + .onboarding-setup {
+    margin-block-start: calc(var(--space-4) + var(--quick-start-size));
+    padding-block-start: var(--space-5);
+  }
+}
 .onboarding-provider-choice--split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
