@@ -289,6 +289,7 @@ const workflowNameDraft = ref('')
 let workflowDocument: WorkflowDocumentController | null = null
 let unsubscribeWorkflowDocument: (() => void) | null = null
 const workflowDocuments = new Map<string, WorkflowDocumentController>()
+const documentWrites = new WeakMap<WorkflowDocumentController, Promise<void>>()
 let workflowDocumentKey = ''
 const workflowSwitchGuard = ref<{ targetId: string } | null>(null)
 let workflowSwitchResolver: ((choice: 'save' | 'discard' | 'cancel') => void) | null = null
@@ -543,22 +544,36 @@ function discardActiveWorkflowDraft(): void {
   workflowDocuments.delete(activeWorkflowId.value)
 }
 
+function currentDocument(owner: WorkflowDocumentController): boolean {
+  return workflowDocument === owner && workflowDocuments.get(activeWorkflowId.value) === owner
+}
+
+// user:“优化现有的，但是不加新功能”+(同一文档的写入串行执行，切换或丢弃后不再用旧回执更新当前标签。)
+async function writeDocument(owner: WorkflowDocumentController, send: (submitted: WorkflowDef) => Promise<void>): Promise<void> {
+  const previous = documentWrites.get(owner)
+  const next = (async () => {
+    // The previous caller reports its own failure. It cannot consume a newer draft.
+    if (previous) await previous.catch(() => undefined)
+    if (!currentDocument(owner) || workflowDocumentState.value?.conflict) return
+    await send(owner.snapshot().definition)
+  })()
+  documentWrites.set(owner, next)
+  try {
+    await next
+  } finally {
+    if (documentWrites.get(owner) === next) documentWrites.delete(owner)
+  }
+}
+
 async function closeWorkflowTab(workflowId: string): Promise<void> {
   if (!workflowId) return
-  if (workflowId === activeWorkflowId.value && workflowDirty.value) {
-    const choice = await requestWorkflowSwitch('')
-    if (choice === 'cancel') return
-    cancelAutosave()
-    if (choice === 'save') {
-      await saveWorkflow(true)
-      if (workflowDirty.value) return
-    } else discardActiveWorkflowDraft()
+  if (workflowId === activeWorkflowId.value) {
+    // Let the same switch guard handle save, discard and cancellation exactly once.
+    const nextId = openWorkflowIds.value.filter(id => id !== workflowId).at(-1) || ''
+    await selectWorkflow(nextId)
+    if (workflowId === activeWorkflowId.value) return
   }
   openWorkflowIds.value = openWorkflowIds.value.filter((id) => id !== workflowId)
-  if (workflowId === activeWorkflowId.value) {
-    const nextId = openWorkflowIds.value.at(-1) || ''
-    await selectWorkflow(nextId)
-  }
 }
 
 function applyWorkflowDocumentUpdate(definition: WorkflowDef, label = t("编辑工作流")): void {
@@ -681,8 +696,12 @@ async function refreshWorkflows(): Promise<void> {
     workflows.value = Object.values(workflowGroups.value).flat()
     if (activeWorkflowId.value) {
       const current = workflows.value.find((item) => item.id === activeWorkflowId.value)
-      if (current && workflowDefinition.value?.updated_at !== current.updated_at) {
+      const owner = workflowDocument
+      if (owner && current && workflowDefinition.value?.updated_at !== current.updated_at) {
+        const revision = workflowDefinition.value?.revision
         const remote = await workflowApi.getDocumentById(current.id, workflowRoot(current))
+        if (!currentDocument(owner) || revision !== workflowDefinition.value?.revision
+          || Number(remote.revision) < Number(revision)) return
         if (workflowDocumentState.value?.dirty) {
           workflowDocument?.markConflict(remote)
           workflowStatusText.value = t("远端工作流有更新，请处理冲突")
@@ -858,12 +877,8 @@ async function activateWorkflowTrigger(triggerId: string, replace = false): Prom
     // Trigger edits live in the same canonical document as the graph. Save a
     // dirty draft before activation so Arrange never receives an older
     // trigger list/revision when the user clicks activate immediately.
-    if (workflowDirty.value) {
-      await saveWorkflow(true)
-      if (workflowDirty.value) throw new Error(t("请先保存工作流并解决冲突，再激活触发器"))
-    }
-    const current = workflowDefinition.value
-    if (!current || !current.name) throw new Error(t("工作流不存在"))
+    const current = await savedWorkflow()
+    if (!current) throw new Error(t("请先保存工作流并解决冲突，再激活触发器"))
     await workflowApi.activate(current.name, {
       workRoot: workflowRoot(current),
       triggerId,
@@ -919,7 +934,8 @@ function addNodeFromCatalog(schema: WorkflowNodeSchema): void {
 }
 
 async function enqueueWorkflow(): Promise<void> {
-  const definition = workflowDefinition.value
+  const owner = workflowDocument
+  const definition = await savedWorkflow()
   if (!definition || !definition.name) {
     setRuntimeStatus(t("先保存工作流再排队"), 3000)
     return
@@ -932,11 +948,12 @@ async function enqueueWorkflow(): Promise<void> {
       threadId: workflowSessionId(definition),
       inputs: {},
     })
+    if (!owner || !currentDocument(owner)) return
     selectedQueueItem.value = item
     setRuntimeStatus(t("已加入队列：{0}", { 0: item.queue_id || item.run_id }), 2500)
     await refreshQueue()
   } catch (error) {
-    setRuntimeStatus(t("排队失败：{0}", { 0: messageFromError(error) }), 4000)
+    if (owner && currentDocument(owner)) setRuntimeStatus(t("排队失败：{0}", { 0: messageFromError(error) }), 4000)
   }
 }
 
@@ -1006,9 +1023,11 @@ async function importWorkflowDefinition(imported: WorkflowImportSource): Promise
 }
 
 async function exportWorkflowDefinition(format: WorkflowExportFormat): Promise<boolean> {
-  const definition = workflowDefinition.value
+  const draft = workflowDefinition.value
+  if (!draft) return false
+  if (format === 'native-v2') return downloadWorkflowJson(draft, `${draft.name}.workflow.json`)
+  const definition = await savedWorkflow()
   if (!definition) return false
-  if (format === 'native-v2') return downloadWorkflowJson(definition, `${definition.name}.workflow.json`)
   const version = format === 'comfyui-v0.4' ? '0.4' : '1'
   const exported = await workflowApi.exportComfyUi(definition.name, version, workflowRoot(definition))
   return downloadJson(exported, `${definition.name}.comfyui-${version}.json`)
@@ -1032,18 +1051,15 @@ async function useWorkflowTemplate(template: WorkflowTemplate): Promise<void> {
 
 async function selectWorkflow(workflowId: string): Promise<void> {
   if (workflowId === activeWorkflowId.value) return
+  const source = workflowDocument
   const switchChoice = await requestWorkflowSwitch(workflowId)
-  if (switchChoice === 'cancel') return
+  if (switchChoice === 'cancel' || source !== workflowDocument) return
   cancelAutosave()
-  if (switchChoice === 'save') {
-    if (workflowDirty.value) {
-      await saveWorkflow(true)
-      if (workflowDirty.value) return
-    }
-  } else if (switchChoice === 'discard') {
-    discardActiveWorkflowDraft()
+  if (switchChoice === 'save' && source && (workflowDirty.value || documentWrites.has(source))) {
+    if (!await savedWorkflow()) return
   }
   if (!workflowId) {
+    if (switchChoice === 'discard') discardActiveWorkflowDraft()
     activeWorkflowId.value = ''
     unsubscribeWorkflowDocument?.()
     unsubscribeWorkflowDocument = null
@@ -1068,8 +1084,10 @@ async function selectWorkflow(workflowId: string): Promise<void> {
   try {
     const definition = draft?.snapshot().definition
       || (listed ? await workflowApi.getDocumentById(workflowId, workRoot) : null)
+    if (source !== workflowDocument) return
     if (!definition) throw new Error(t("工作流不存在"))
     const hydrated = hydrateWorkflowDefinition(definition)
+    if (switchChoice === 'discard') discardActiveWorkflowDraft()
     activeWorkflowId.value = hydrated.id
     rememberOpenWorkflow(hydrated.id)
     attachWorkflowDocument(hydrated)
@@ -1186,20 +1204,23 @@ function redoWorkflow(): void {
 
 async function renameWorkflow(title: string): Promise<void> {
   const definition = workflowDefinition.value
+  const owner = workflowDocument
   const newName = title.trim()
-  if (!definition || !newName || newName === definition.name) return
+  if (!owner || !definition || !newName || newName === definition.name) return
   try {
-    const renamedRaw = await workflowApi.rename(definition.name, newName, workflowRoot(definition))
-    const renamed = mergeWorkflowCanvasSidecar({ ...renamedRaw, canvas_elements: definition.canvas_elements })
-    if (renamed.id) writeWorkflowCanvasSidecar(renamed.id, renamed.canvas_elements ?? [])
-    workflowDocument?.markSaved(renamed, { value: renamed.revision, updatedAt: renamed.updated_at })
-    if (!workflowDocument) attachWorkflowDocument(renamed)
-    activeWorkflowId.value = renamed.id
-    await refreshWorkflows()
-    await refreshSessions()
-    setRuntimeStatus(t("已重命名：{0}", { 0: renamed.name }), 2500)
+    if (!await savedWorkflow() || !currentDocument(owner)) throw new Error(t("请先保存工作流并解决冲突"))
+    await writeDocument(owner, async submitted => {
+      const response = await workflowApi.rename(submitted.name, newName, workflowRoot(submitted))
+      if (!currentDocument(owner)) return
+      const renamed = mergeWorkflowCanvasSidecar({ ...response, canvas_elements: submitted.canvas_elements })
+      owner.markSaved(renamed, undefined, submitted)
+      await refreshWorkflows()
+      if (!currentDocument(owner)) return
+      await refreshSessions()
+      if (currentDocument(owner)) setRuntimeStatus(t("已重命名：{0}", { 0: renamed.name }), 2500)
+    })
   } catch (error) {
-    setRuntimeStatus(t("重命名失败：{0}", { 0: messageFromError(error) }), 4000)
+    if (currentDocument(owner)) setRuntimeStatus(t("重命名失败：{0}", { 0: messageFromError(error) }), 4000)
     throw error
   }
 }
@@ -1217,34 +1238,50 @@ async function runSingleNode(nodeId: string): Promise<void> {
 }
 
 async function saveWorkflow(silent = false): Promise<void> {
-  const definition = workflowDefinition.value
-  if (!definition) return
-  if (workflowRunning.value) return
-  try {
-    const saved = await workflowApi.saveDocument(definition, workflowRoot(definition))
-    if (workflowDocument) workflowDocument.markSaved(saved, { value: saved.revision, updatedAt: saved.updated_at })
-    else attachWorkflowDocument(saved)
-    activeWorkflowId.value = saved.id
-    if (!silent) setRuntimeStatus(t("已保存：{0}", { 0: saved.name }), 2500)
-    if (!silent) await refreshWorkflows()
-  } catch (error) {
-    console.error('[workflow] save failed', error)
-    if (await loadWorkflowConflict(error, definition)) return
-    workflowDocument?.markSaveError(error)
-    if (!silent) setRuntimeStatus(t("保存失败：{0}", { 0: messageFromError(error) }), 4000)
-  }
+  const owner = workflowDocument
+  if (!owner || workflowRunning.value) return
+  cancelAutosave()
+  const queued = documentWrites.has(owner)
+  await writeDocument(owner, async submitted => {
+    if ((silent || queued) && !workflowDirty.value) return
+    if (queued && workflowDocumentState.value?.saveError) return
+    try {
+      const saved = await workflowApi.saveDocument(submitted, workflowRoot(submitted))
+      if (!currentDocument(owner)) return
+      owner.markSaved(saved, undefined, submitted)
+      if (!silent) setRuntimeStatus(t("已保存：{0}", { 0: saved.name }), 2500)
+      if (!silent) await refreshWorkflows()
+    } catch (error) {
+      if (!currentDocument(owner) || await loadWorkflowConflict(owner, error, submitted)) return
+      if (!currentDocument(owner)) return
+      owner.markSaveError(error)
+      if (!silent) setRuntimeStatus(t("保存失败：{0}", { 0: messageFromError(error) }), 4000)
+    }
+  })
 }
 
-async function loadWorkflowConflict(error: unknown, local: WorkflowDef): Promise<boolean> {
+// user:“不要改别人要实现的功能”+(按名称读取服务端内容前，先确认当前编辑已保存；本地 JSON 导出仍直接使用草稿。)
+async function savedWorkflow(): Promise<WorkflowDef | null> {
+  const owner = workflowDocument
+  if (!owner) return null
+  if (workflowDirty.value || documentWrites.has(owner)) await saveWorkflow(true)
+  if (!currentDocument(owner) || workflowDirty.value || workflowDocumentState.value?.conflict
+    || workflowDocumentState.value?.saveError || documentWrites.has(owner)) return null
+  return workflowDefinition.value
+}
+
+async function loadWorkflowConflict(owner: WorkflowDocumentController, error: unknown, local: WorkflowDef): Promise<boolean> {
   if (!isWorkflowRevisionConflict(error)) return false
   try {
     const remote = await workflowApi.getDocumentById(local.id, workflowRoot(local))
-    workflowDocument?.markConflict(remote, t("保存冲突：远端版本已更新。请选择采用远端，或保留本地后重试。"))
+    if (!currentDocument(owner)) return true
+    owner.markConflict(remote, t("保存冲突：远端版本已更新。请选择采用远端，或保留本地后重试。"))
     workflowStatusText.value = t("保存冲突，请选择处理方式")
   } catch (refreshError) {
     // Keep the conflict signal visible even when a transient read failure
     // prevents loading the canonical remote document.
-    workflowDocument?.markSaveError(new Error(t("检测到版本冲突，但无法读取远端版本：{0}", { 0: messageFromError(refreshError) })), false)
+    if (!currentDocument(owner)) return true
+    owner.markSaveError(new Error(t("检测到版本冲突，但无法读取远端版本：{0}", { 0: messageFromError(refreshError) })), false)
     workflowStatusText.value = t("检测到版本冲突，远端版本暂不可读取")
   }
   return true
@@ -1329,12 +1366,14 @@ async function executeWorkflowRun(
   maxSteps: number | undefined,
   options: { startNode?: string; singleNode?: string; continuation?: WorkflowContinuationState; inputs?: Record<string, unknown> } = {},
 ): Promise<void> {
-  const definition = workflowDefinition.value
+  if (workflowRunning.value) return
+  const owner = workflowDocument
+  const definition = await savedWorkflow()
   if (!definition || !definition.name) {
     setRuntimeStatus(t("先保存工作流再运行"), 3000)
     return
   }
-  if (workflowRunning.value) return
+  if (!owner || !currentDocument(owner) || workflowRunning.value) return
   const previous = !options.startNode && !options.singleNode && workflowRun.value?.status === 'paused'
     ? workflowRun.value
     : null
@@ -1383,7 +1422,7 @@ async function executeWorkflowRun(
       threadId,
       runId,
     })
-    if (activeRunId.value !== result.run_id && result.run_id) return
+    if (!currentDocument(owner) || (activeRunId.value !== result.run_id && result.run_id)) return
     activeRunId.value = result.run_id || runId
     applyWorkflowRunResult(result.run, result.continuation)
     if (result.run.status === 'paused') workflowStatusText.value = t("已暂停（单步）")
@@ -1391,7 +1430,7 @@ async function executeWorkflowRun(
     else if (result.run.status === 'cancelled') workflowStatusText.value = t("已取消")
     else workflowStatusText.value = result.run.status
   } catch (error) {
-    if (activeRunId.value === runId) {
+    if (currentDocument(owner) && activeRunId.value === runId) {
       workflowStatusText.value = t("运行失败：{0}", { 0: messageFromError(error) })
       workflowRun.value = {
         ...(workflowRun.value || {
@@ -1410,23 +1449,27 @@ async function executeWorkflowRun(
       workflowContinuation.value = undefined
     }
   } finally {
-    if (activeRunId.value === runId || !activeRunId.value) workflowRunning.value = false
+    if (activeRunId.value === runId || !activeRunId.value) {
+      workflowRunning.value = false
+      if (workflowDocument && workflowDirty.value) scheduleAutosave()
+    }
   }
 }
 
 async function toggleExpose(): Promise<void> {
-  const definition = workflowDefinition.value
-  if (!definition) return
+  const owner = workflowDocument
+  if (!owner || !await savedWorkflow() || !currentDocument(owner)) return
   try {
-    const updatedRaw = await workflowApi.setExposed(definition.name, !definition.exposed, workflowRoot(definition))
-    const updated = mergeWorkflowCanvasSidecar({ ...updatedRaw, canvas_elements: definition.canvas_elements })
-    if (updated.id) writeWorkflowCanvasSidecar(updated.id, updated.canvas_elements ?? [])
-    workflowDocument?.markSaved(updated, { value: updated.revision, updatedAt: updated.updated_at })
-    if (!workflowDocument) attachWorkflowDocument(updated)
-    await refreshWorkflows()
-    setRuntimeStatus(updated.exposed ? t("已暴露：{0}", { 0: updated.tool_name || `workflow_${updated.name}` }) : t("已取消暴露"), 2500)
+    await writeDocument(owner, async submitted => {
+      const response = await workflowApi.setExposed(submitted.name, !submitted.exposed, workflowRoot(submitted))
+      if (!currentDocument(owner)) return
+      const updated = mergeWorkflowCanvasSidecar({ ...response, canvas_elements: submitted.canvas_elements })
+      owner.markSaved(updated, undefined, submitted)
+      await refreshWorkflows()
+      if (currentDocument(owner)) setRuntimeStatus(updated.exposed ? t("已暴露：{0}", { 0: updated.tool_name || `workflow_${updated.name}` }) : t("已取消暴露"), 2500)
+    })
   } catch (error) {
-    setRuntimeStatus(t("操作失败：{0}", { 0: messageFromError(error) }), 4000)
+    if (currentDocument(owner)) setRuntimeStatus(t("操作失败：{0}", { 0: messageFromError(error) }), 4000)
   }
 }
 
@@ -1552,9 +1595,11 @@ function scheduleGraphReload(force = false): void {
   if (graphReloadTimer) clearTimeout(graphReloadTimer)
   graphReloadTimer = setTimeout(() => {
     const definition = workflowDefinition.value
-    if (!definition) return
+    const owner = workflowDocument
+    if (!definition || !owner) return
     void workflowApi.getDocumentById(definition.id, workflowRoot(definition))
       .then((fresh) => {
+        if (!currentDocument(owner) || definition.revision !== workflowDefinition.value?.revision) return
         if (workflowDocumentState.value?.dirty) {
           workflowDocument?.markConflict(fresh)
           workflowStatusText.value = t("远端工作流有更新，请处理冲突")
@@ -1575,7 +1620,8 @@ watch(chat.activeTurnRunning, (running, previous) => {
 })
 
 onMounted(() => {
-  ensureRightPanelOpen()
+  // user:“优化现有的，但是不加新功能”+(宿主提供右栏入口时打开，缺省时继续加载工作流)。
+  ensureRightPanelOpen?.()
   void refreshWorkflows()
   void loadAvailableTools()
   void loadNodeSchemas()
