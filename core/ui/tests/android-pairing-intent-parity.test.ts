@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readResumeTicket, readTicket } from '@/app/remoteSession'
 import AndroidRemoteConnect from '@/components/AndroidRemoteConnect.vue'
 import RemoteConnectionPanel from '@/components/RemoteConnectionPanel.vue'
+import AndroidPanel from '../android/components/RemoteConnectionPanel.vue'
 
 const native = vi.hoisted(() => vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>())
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native }))
@@ -22,8 +23,7 @@ function connectionCallbacks() {
   }
 }
 
-// Settings here exercises the shared panel in mobile mode, not the Android build override.
-// Both components see the same synthetic native contract:
+// The shared panel, Android build override and quick page use the same synthetic host.
 // Windows must approve the first valid invitation, and only a
 // matching explicit selection can persist the Android ordinary-file trust.
 // An accepted historical resume, by itself, does not create that trust.
@@ -71,13 +71,24 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-it.each(['settings', 'quick'] as const)('%s accepts a new scan after the same one ordinary confirmation and retains local consent', async (entry) => {
+async function openAndroidPanel(invoke: typeof native) {
+  const panel = mount(AndroidPanel, { props: { platform: 'mobile', services: { invoke, copy: vi.fn() } } })
+  const dialog = panel.get<HTMLDialogElement>('dialog.sunrise-host').element
+  dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event('close')) }
+  await flushPromises()
+  await panel.get('[data-global-add]').trigger('click')
+  await flushPromises()
+  return panel
+}
+
+it.each(['settings', 'android', 'quick'] as const)('%s accepts a new scan after the same one ordinary confirmation and retains local consent', async (entry) => {
   const f = fixture()
   native.mockImplementation(f.invokeContract)
   const callbacks = connectionCallbacks()
   const page = entry === 'settings'
     ? mount(RemoteConnectionPanel, { props: { platform: 'mobile', services: { invoke: f.invokeContract, copy: vi.fn() } } })
-    : mount(AndroidRemoteConnect, { props: callbacks })
+    : entry === 'android' ? await openAndroidPanel(native) : mount(AndroidRemoteConnect, { props: callbacks })
   try {
     await flushPromises()
     await page.get('[data-remote-scan]').trigger('click')
@@ -227,5 +238,202 @@ it.each(['prepare', 'dial'] as const)('ignores a paired %s result when the selec
     expect(callbacks.complete).not.toHaveBeenCalled()
     expect(page.text()).not.toContain('用刚才的配对码重试')
     expect(page.get('[data-remote-scan]').attributes('disabled')).toBeUndefined()
+  } finally { page.unmount() }
+})
+
+it.each(['quick', 'android'])('rejects an address and retains only the submitted code on %s', async entry => {
+  const f = fixture()
+  native.mockImplementation(f.invokeContract)
+  const page = entry === 'quick' ? mount(AndroidRemoteConnect, { props: connectionCallbacks() }) : await openAndroidPanel(native)
+  try {
+    const box = page.get('[data-remote-ticket-input]')
+    await box.setValue(resume)
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(f.attempts).toHaveLength(0)
+    await box.setValue(invited)
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(f.attempts).toHaveLength(1)
+    expect(f.attempts[0]).toMatchObject({ isSelectedInvite: true, explicitlyPaired: true })
+    expect(readTicket()).toBe('')
+    await page.get('[data-pair-back]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(f.attempts).toHaveLength(1)
+    expect(readResumeTicket()).toBe('')
+  } finally { page.unmount() }
+})
+
+it('drops a late Android approval when the original dialog is closed and reopened', async () => {
+  const reply = Promise.withResolvers<typeof paired>()
+  const f = fixture()
+  native.mockImplementation((command, args) => command === 'p2p_connect' ? reply.promise : f.invokeContract(command, args))
+  const page = await openAndroidPanel(native)
+  try {
+    await page.get('[data-remote-scan]').trigger('click')
+    await flushPromises()
+    const dial = native.mock.calls.find(([command]) => command === 'p2p_connect')?.[1]
+    expect(dial?.connectAttempt).toEqual(expect.any(String))
+    await page.get('[data-pair-back]').trigger('click')
+    expect(native).toHaveBeenCalledWith('p2p_cancel_connect_attempt', { connectAttempt: dial?.connectAttempt })
+    await page.get('[data-global-add]').trigger('click')
+    await flushPromises()
+    expect(page.get('[data-remote-scan]').attributes('disabled')).toBeUndefined()
+    reply.resolve(paired)
+    await flushPromises()
+    expect(readTicket()).toBe('')
+    expect(readResumeTicket()).toBe('')
+    expect(page.get<HTMLTextAreaElement>('[data-remote-ticket-input]').element.value).toBe('')
+  } finally { page.unmount() }
+})
+
+it.each(['[device_revoked]', '[pairing_rejected]', '[pairing_expired]'])('retires an invitation after %s', async refusal => {
+  const callbacks = connectionCallbacks()
+  const f = fixture()
+  native.mockImplementation(async (command, args) => {
+    if (command === 'p2p_connect') throw refusal
+    return f.invokeContract(command, args)
+  })
+  const page = mount(AndroidRemoteConnect, { props: callbacks })
+  try {
+    await page.get('[data-remote-scan]').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(native.mock.calls.filter(([command]) => command === 'p2p_connect')).toHaveLength(1)
+    expect(page.text()).not.toContain('用刚才的配对码重试')
+    expect(callbacks.complete).not.toHaveBeenCalled()
+  } finally { page.unmount() }
+})
+
+it('stops the legacy wait on expiry even after visibility changes', async () => {
+  const f = fixture()
+  native.mockImplementation(f.invokeContract)
+  const callbacks = connectionCallbacks()
+  const page = mount(AndroidRemoteConnect, { props: callbacks })
+  try {
+    await page.get('[data-remote-scan]').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(121_000)
+    const count = f.attempts.length
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(f.attempts.length).toBe(count)
+    expect(page.text()).not.toContain('用刚才的配对码重试')
+    expect(callbacks.complete).not.toHaveBeenCalled()
+  } finally { page.unmount() }
+})
+
+it('does not open a different computer when a historical address returns the wrong peer', async () => {
+  const callbacks = connectionCallbacks()
+  native.mockImplementation(async command => command === 'p2p_connect' ? { ...paired, peer:'another' } : null)
+  const page = mount(AndroidRemoteConnect, { props: {
+    ...callbacks, device: { id: paired.peer, name: paired.name, ticket: invited },
+  } })
+  try {
+    await flushPromises()
+    const requests = native.mock.calls.filter(([command]) => command === 'p2p_connect')
+    expect(requests).toHaveLength(1)
+    expect(requests[0][1]).not.toHaveProperty('pairingIntent')
+    expect(callbacks.complete).not.toHaveBeenCalled()
+    expect(readTicket()).toBe('')
+  } finally { page.unmount() }
+})
+
+it('drops a scan result when Android settings is closed and reopened while the camera is active', async () => {
+  const camera = Promise.withResolvers<{ ticket: string }>()
+  const f = fixture()
+  native.mockImplementation((command, args) => command === 'p2p_scan' ? camera.promise : f.invokeContract(command, args))
+  const page = await openAndroidPanel(native)
+  try {
+    await page.get('[data-remote-scan]').trigger('click')
+    await page.get('[data-pair-back]').trigger('click')
+    await page.get('[data-global-add]').trigger('click')
+    await flushPromises()
+    expect(page.get('[data-remote-scan]').attributes('disabled')).toBeUndefined()
+    camera.resolve({ ticket: invited })
+    await flushPromises()
+    expect(f.attempts).toHaveLength(0)
+  } finally { page.unmount() }
+})
+
+it.each(['[device_revoked]', '[pairing_rejected]', '[pairing_expired]'])('stops Android settings polls on %s', async refusal => {
+  const f = fixture()
+  let attempts = 0
+  native.mockImplementation(async (command, args) => {
+    if (command !== 'p2p_connect') return f.invokeContract(command, args)
+    if (++attempts === 1) throw waiting
+    throw refusal
+  })
+  const page = await openAndroidPanel(native)
+  try {
+    await page.get('[data-remote-scan]').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(attempts).toBe(2)
+    expect(readTicket()).toBe('')
+    expect(readResumeTicket()).toBe('')
+    expect(page.get('[data-remote-scan]').attributes('disabled')).toBeUndefined()
+  } finally { page.unmount() }
+})
+
+it('starts fresh after a network failure and rejects invalid scans and pasted non-invitations', async () => {
+  const f = fixture()
+  const attempts: unknown[] = []
+  const replacement = 'sunday2:another-fixture'
+  let scan: string | null = invited
+  native.mockImplementation(async (command, args) => {
+    if (command === 'p2p_scan') return { ticket: scan }
+    if (command === 'p2p_connect') {
+      attempts.push(args)
+      throw '[transport_down] offline'
+    }
+    return f.invokeContract(command, args)
+  })
+  const page = await openAndroidPanel(native)
+  try {
+    await page.get('[data-remote-scan]').trigger('click')
+    await flushPromises()
+    expect(page.get('dialog [role=alert]').text()).toContain('offline')
+    await page.get('[data-pair-back]').trigger('click')
+    await page.get('[data-global-add]').trigger('click')
+    await flushPromises()
+    expect(page.find('dialog [role=alert]').exists()).toBe(false)
+    const box = page.get<HTMLTextAreaElement>('[data-remote-ticket-input]')
+    expect(box.element.value).toBe('')
+    for (const wrong of [resume, 'sunday3:', 'sunday3:bad code', '123456', '']) {
+      scan = wrong
+      await page.get('[data-remote-scan]').trigger('click')
+      await flushPromises()
+      await box.setValue(wrong)
+      await page.get('form').trigger('submit')
+      await flushPromises()
+    }
+    expect(attempts).toHaveLength(1)
+    await box.setValue(replacement)
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(attempts).toEqual([invited, replacement].map(ticket => expect.objectContaining({ ticket, pairingIntent: true })))
+    expect(readTicket()).toBe('')
+    expect(readResumeTicket()).toBe('')
+  } finally { page.unmount() }
+})
+
+it('does not use a delayed result to confirm a new invitation after cancellation', async () => {
+  const callbacks = connectionCallbacks()
+  const f = fixture()
+  const late = Promise.withResolvers<typeof paired>()
+  native.mockImplementation((command, args) => command === 'p2p_connect' ? late.promise : f.invokeContract(command, args))
+  const page = mount(AndroidRemoteConnect, { props: callbacks })
+  try {
+    await page.get('[data-remote-scan]').trigger('click')
+    await flushPromises()
+    const attempt = native.mock.calls.find(([command]) => command === 'p2p_connect')?.[1]?.pairingAttempt
+    expect(attempt).toEqual(expect.any(String))
+    await page.get('[data-pair-back]').trigger('click')
+    expect(native).toHaveBeenCalledWith('p2p_cancel_connect_attempt', { connectAttempt: attempt })
+    late.resolve(paired)
+    await flushPromises()
+    expect(callbacks.complete).not.toHaveBeenCalled()
+    expect(readTicket()).toBe('')
   } finally { page.unmount() }
 })

@@ -312,6 +312,7 @@ import { readWallpaperThumbnail } from '@/app/remoteWallpaper'
 import DevicePairingSheet from '@/components/DevicePairingSheet.vue'
 import DeviceConnectionCard from '@/components/DeviceConnectionCard.vue'
 import { pairedDeviceDesktopAction } from '@/core-app/deviceDesktopAction'
+import { remoteAttemptId } from '@/core-app/androidRemoteFlow'
 
 import {
   activateDevice,
@@ -396,6 +397,9 @@ const pendingApproval = ref(false)
 const keepAlive = ref(true)
 let approvalTimer: number | null = null
 let approvalAttempts = 0
+let pairingSession = 0
+let activePairAttempt: string | undefined
+let pairingBusy = false
 const paired = ref<PairedDevice[]>([])
 const activateRemoteDesktop = inject(pairedDeviceDesktopAction, undefined)
 const localName = ref('')
@@ -405,6 +409,7 @@ const expandedPeer = ref('')
 async function openAddDevice() {
   const dialog = addDialog.value
   if (!dialog || dialog.open) return
+  if (addDeviceOpen.value) closeAddDevice() // A previous close event may still be queued.
   if (!pendingApproval.value && !busy.value) error.value = ''
   addDeviceOpen.value = true
   await nextTick()
@@ -413,7 +418,9 @@ async function openAddDevice() {
 function closeAddDevice() {
   if (addDialog.value?.open) return
   addDeviceOpen.value = false
-  if (!busy.value && !pendingApproval.value) ticketInput.value = ''
+  if (pendingApproval.value) error.value = ''
+  stopApprovalWait()
+  ticketInput.value = ''
 }
 function onPairingBack(event: Event) {
   const top = addDialog.value
@@ -791,6 +798,7 @@ function stopConnecting(): void {
 /** 切换工作设备：先断掉现有隧道，再按新选择重开界面。 */
 async function switchTo(id: string): Promise<void> {
   if (busy.value || id === activeId.value) return
+  stopApprovalWait()
   busy.value = true
   error.value = ''
   try {
@@ -909,21 +917,22 @@ async function stopServing(): Promise<void> {
 
 /** 扫码成功就直接连，不再让用户点“连接”。 */
 async function scan(): Promise<void> {
-  busy.value = true
+  const session = pairingSession
+  pairingBusy = busy.value = true
   error.value = ''
   try {
     const result = await call<{ ticket?: string | null }>('p2p_scan')
-    if (!mounted || !addDialog.value?.open || !result?.ticket) return
+    if (!mounted || session !== pairingSession || !addDialog.value?.open || !result?.ticket) return
     if (!/^sunday[23]:\S+$/i.test(result.ticket.trim())) {
       error.value = t('请输入电脑上显示的完整配对码。')
       return
     }
-    ticketInput.value = result.ticket
+    ticketInput.value = result.ticket.trim()
     await connect()
   } catch (cause) {
-    error.value = String(cause)
+    if (session === pairingSession) error.value = String(cause)
   } finally {
-    busy.value = false
+    if (session === pairingSession) pairingBusy = busy.value = false
   }
 }
 
@@ -946,48 +955,63 @@ function onKeepAliveChange(event: Event): void {
 }
 
 async function connect(): Promise<void> {
-  busy.value = true
+  const invitation = ticketInput.value.trim()
+  if (!isDesktop.value && (!addDialog.value?.open || !/^sunday[23]:\S+$/i.test(invitation))) return
+  const session = pairingSession
+  pairingBusy = busy.value = true
   error.value = ''
   desktopPairingMessage.value = ''
   startConnecting(ticketInput.value)
   try {
-    const result = await requestPairing(ticketInput.value.trim())
+    const result = await requestPairing(invitation)
+    if (!pairingCurrent(session)) return
     if (isDesktop.value) {
       if (result?.peer) finishDesktopPairing(result)
       return
     }
-    connected.value = Boolean(result?.peer)
-    peer.value = result?.peer ?? ''
-    if (result?.peer) {
-      // user:“配对成功后建立持久设备信任，下次自动连接”+(把当前票换成 sunday1 地址票；
-      // sunday2 只有 5 分钟，不能当长期凭据。设备清单也用它，切换时才不用重扫)。
-      saveConnectedDevice(ticketInput.value.trim(), result.resume ?? '', result.name || shortId(result.peer))
-      void syncConnectionService()
-      loadPaired()
-    }
+    if (!result?.peer) throw new Error(t('没能确认这台电脑。请返回设备列表重试。'))
+    connected.value = true
+    peer.value = result.peer
+    // user:“配对成功后建立持久设备信任，下次自动连接”+(保存经当前申请确认的地址。)
+    saveConnectedDevice(invitation, result.resume ?? '', result.name || shortId(result.peer))
+    void syncConnectionService()
+    loadPaired()
     window.location.reload()
   } catch (cause) {
+    if (!pairingCurrent(session)) return
     const message = String(cause)
     // user:“电脑显示待确认设备，用户确认配对”+(扫码后只是提出申请；明确告诉用户
     // 去电脑上点确认，而不是把「还没确认」说成连接失败)。
     if (isAwaitingApproval(message)) {
       pendingApproval.value = true
       error.value = t('等待电脑确认：请在电脑的「设备连接」页点「确认」，确认后会自动连上。')
-      startApprovalWait(ticketInput.value.trim())
+      startApprovalWait(invitation, session)
     } else {
       error.value = message
     }
   } finally {
-    busy.value = false
-    stopConnecting()
+    if (session === pairingSession) {
+      pairingBusy = busy.value = false
+      stopConnecting()
+    }
   }
 }
 
-function requestPairing(ticket: string) {
-  return call<{ peer?: string; name?: string; resume?: string }>(
-    isDesktop.value ? 'p2p_pair_desktop' : 'p2p_connect',
-    isDesktop.value ? { ticket } : { ticket, name: 'Phone' },
-  )
+function pairingCurrent(session: number) {
+  return mounted && session === pairingSession && (isDesktop.value || addDialog.value?.open)
+}
+
+// user:“不要改别人要实现的功能”+(只在主动添加设备时声明配对，取消只终止本次申请，切换设备仍按原方式重连。)
+async function requestPairing(ticket: string) {
+  type Reply = { peer?: string; name?: string; resume?: string }
+  if (isDesktop.value) return call<Reply>('p2p_pair_desktop', { ticket })
+  const connectAttempt = remoteAttemptId()
+  activePairAttempt = connectAttempt
+  try {
+    return await call<Reply>('p2p_connect', { ticket, name: 'Phone', pairingIntent: true, connectAttempt })
+  } finally {
+    if (activePairAttempt === connectAttempt) activePairAttempt = undefined
+  }
 }
 
 function finishDesktopPairing(result: { peer?: string; name?: string; resume?: string }): void {
@@ -1001,12 +1025,14 @@ function finishDesktopPairing(result: { peer?: string; name?: string; resume?: s
 }
 
 /** user:“电脑显示待确认设备，用户确认配对”+(每 2.5 秒用同一张票重试，确认后自动接上)。 */
-function startApprovalWait(ticket: string): void {
+function startApprovalWait(ticket: string, session: number): void {
   if (approvalTimer !== null || !ticket) return
+  const deadline = Date.now() + 60 * 2_500
   const tick = async () => {
+    if (!pairingCurrent(session)) return
     approvalTimer = null
     approvalAttempts += 1
-    if (!pendingApproval.value || approvalAttempts > 60) {
+    if (!pendingApproval.value || approvalAttempts > 60 || Date.now() > deadline) {
       if (pendingApproval.value) {
         pendingApproval.value = false
         error.value = t('等待确认超时，请重新配对。')
@@ -1016,6 +1042,7 @@ function startApprovalWait(ticket: string): void {
     }
     try {
       const result = await requestPairing(ticket)
+      if (!pairingCurrent(session)) return
       if (result?.peer) {
         if (isDesktop.value) {
           pendingApproval.value = false
@@ -1031,6 +1058,7 @@ function startApprovalWait(ticket: string): void {
         return
       }
     } catch (cause) {
+      if (!pairingCurrent(session)) return
       if (!isAwaitingApproval(String(cause))) {
         pendingApproval.value = false
         error.value = String(cause)
@@ -1044,6 +1072,16 @@ function startApprovalWait(ticket: string): void {
 }
 
 function stopApprovalWait(): void {
+  pairingSession++
+  pendingApproval.value = false
+  if (pairingBusy) {
+    pairingBusy = busy.value = false
+    stopConnecting()
+  }
+  if (activePairAttempt) {
+    void call('p2p_cancel_connect_attempt', { connectAttempt: activePairAttempt }).catch(() => undefined)
+    activePairAttempt = undefined
+  }
   if (approvalTimer !== null) {
     window.clearTimeout(approvalTimer)
     approvalTimer = null
@@ -1083,6 +1121,7 @@ async function allow(id: string): Promise<void> {
 }
 
 async function revoke(id: string): Promise<void> {
+  stopApprovalWait()
   busy.value = true
   try {
     await call('p2p_revoke', { id })
