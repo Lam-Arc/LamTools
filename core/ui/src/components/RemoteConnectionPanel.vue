@@ -433,6 +433,7 @@ const props = defineProps<{
   pairOnOpen?: boolean
   openDeviceDesktop?: (device: PairedDevice) => void
 }>()
+const emit = defineEmits<{ 'cards-ready': [] }>()
 const localDeviceName = ref('')
 // user:“更多操作去掉，放进‘。。。’”+(一张卡只显示自己的动作，null 为本机，undefined 为全部关闭)。
 const expandedDevice = ref<string | null>()
@@ -1695,6 +1696,10 @@ onMounted(() => {
   void syncConnectionService()
   updatePairingFocus()
   void refresh().then(() => {
+    // user:“优化现有的，但是不加新功能”+(首次读取设备并渲染可用操作后，通知远程桌面页恢复键盘焦点。)
+    if (isDesktop.value && props.desktopBento) {
+      void nextTick(() => { if (mounted) emit('cards-ready') })
+    }
     // Navigation from the quick card only reveals the existing add UI. It
     // never starts the server or issues/changes a ticket on page entry.
     if (mounted && isDesktop.value && props.pairOnOpen) {
