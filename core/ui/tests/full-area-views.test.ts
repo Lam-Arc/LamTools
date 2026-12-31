@@ -1,34 +1,42 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import AppRail from '../src/components/AppRail.vue'
+import CoreAppPage from '../src/components/CoreAppPage.vue'
 import CoreArrangeManager from '../src/components/CoreArrangeManager.vue'
 import SearchShell from '../src/components/SearchShell.vue'
+import { coreSettingsSectionsForPlatform } from '../src/components/settingsSections'
+
+enableAutoUnmount(afterEach)
 
 const read = (relativePath: string): string => readFileSync(resolve(import.meta.dirname, '..', relativePath), 'utf8')
 const appSource = read('src/app/LamToolsApp.vue')
 const shellCss = read('src/styles/layout.css')
 
 /**
- * 整版界面（搜索 / 资料库 / 定时任务）：三个入口互斥地占住聊天区域，
- * 不再是悬浮卡片；桌面与手机都是同一套。
+ * 搜索、资料库与定时任务复用页面外壳，桌面工作区可在标签中打开整版页面。
  */
 describe('full-area views (搜索 / 资料库 / 定时任务)', () => {
   it('switches one full-area view at a time and hides the composer while open', () => {
-    expect(appSource).toMatch(/type FullAreaViewId = 'library' \| 'search' \| 'superagent' \| 'arrange' \| 'settings' \| 'plugins' \| 'account' \| 'project' \| 'plugin'/)
+    // user:“优化现有的，但是不加新功能”+(绑定现行页面清单，插件独占入口，独立委派面板已经移除。)
+    const pages = ['library', 'direct', 'search', 'arrange', 'settings', 'plugins', 'account', 'project', 'remote-desktop']
+    const viewIds = appSource.match(/type FullAreaViewId = (.+)/)?.[1].split(' | ').map(id => id.replaceAll("'", ''))
+    expect(viewIds?.sort()).toEqual([...pages, 'plugin'].sort())
     expect(appSource).toMatch(/const fullAreaView = ref<FullAreaViewId \| null>\(null\)/)
     expect(appSource).toMatch(/function openFullArea\(view: FullAreaViewId\): void \{[\s\S]*?fullAreaView\.value = fullAreaView\.value === view \? null : view/)
     expect(appSource).toMatch(/function closeFullArea\(\): void \{\s*requestSettingsNavigation\(\(\) => \{ fullAreaView\.value = null \}\)/)
     expect(appSource).toMatch(/function requestSettingsNavigation[\s\S]*?showSettings\.value && settingsRef\.value[\s\S]*?settingsRef\.value\.requestNavigation\(proceed\)[\s\S]*?showProjectView\.value && projectSettingsRef\.value[\s\S]*?projectSettingsRef\.value\.requestNavigation\(proceed\)/)
 
     // 所有整版页面共用一层路由壳：一个 ref 决定当前页，页面按 key 懒加载。
-    expect(appSource).toMatch(/<CoreAppPage v-else-if="fullAreaView" :page="fullAreaView" :bindings="pageBindings" \/>/)
+    expect(appSource).toContain('<CoreSplitPluginPage v-if="fullAreaView === \'plugin\' && mainPluginTab"')
+    expect(appSource).toContain('<CoreAppPage v-else-if="fullAreaView" :page="fullAreaView" :bindings="primaryPageBindings" />')
+    expect(appSource).toMatch(/const primaryPageBindings = computed\([\s\S]*?const bindings = pageBindings\.value[\s\S]*?return bindings/)
     const pageShell = read('src/components/CoreAppPage.vue')
-    for (const page of ['library', 'settings', 'superagent', 'arrange', 'search', 'plugins', 'account', 'project']) {
-      expect(pageShell, `CoreAppPage 少了 ${page} 页面`).toContain(`  ${page}: defineAsyncComponent(`)
-    }
+    const registered = [...pageShell.matchAll(/^\s*'?([\w-]+)'?: defineAsyncComponent\(/gm)].map(match => match[1])
+    expect(registered.sort()).toEqual(pages.sort())
     // 返回路径由绑定统一下发：整版页面的回退都指向 closeFullArea。
     expect(read('src/app/useCorePageBindings.ts')).toMatch(/'onBack': unref\(closeFullArea\)/)
 
@@ -39,18 +47,48 @@ describe('full-area views (搜索 / 资料库 / 定时任务)', () => {
     expect(shellCss).toMatch(/\.full-area-view \{[\s\S]*?overflow-y: auto;/)
   })
 
-  it('routes the app rail and the mobile entries to the three openers', () => {
-    // 最左竖栏：主页回聊天，四个分区走同一族整版界面，账号进账号页。
-    expect(appSource).toMatch(/#app-rail[\s\S]*?<AppRail[\s\S]*?@open="onRailOpen"/)
-    expect(appSource).toMatch(/function onRailOpen\(view: AppRailView\): void \{[\s\S]*?closeFullArea\(\)[\s\S]*?openAccount\(\)[\s\S]*?openFullArea\(view\)/)
-    expect(appSource).toMatch(/const railActiveView = computed<AppRailView>\(\(\) => \{/)
+  it('keeps the desktop utility buttons separate from the browser workspace shortcuts', async () => {
+    expect(appSource).toMatch(/#root-utilities>[\s\S]*?<AppRail\s[^>]*utilities-only[^>]*@open="openRemoteDesktopFromRail"/)
+    const rail = mount(AppRail, { props: { utilitiesOnly: true, updateAvailable: true } })
+    expect(rail.findAll('[data-rail-entry]').map(item => item.attributes('data-rail-entry'))).toEqual(['account'])
+    await rail.get('[data-rail-entry="account"]').trigger('click')
+    await rail.get('[data-rail-update]').trigger('click')
+    expect(rail.emitted('open')).toEqual([['account']])
+    expect(rail.emitted('update')).toHaveLength(1)
+    expect(appSource).toMatch(/function openRemoteDesktopFromRail\(\)[\s\S]*?commandShellPlatform === 'windows'\) openBrowserAppPage\('remote-desktop'\)\s+else openAccount\(\)/)
+    expect(appSource).toContain("openFullArea(appRuntime.platform === 'desktop' ? 'remote-desktop' : 'account')")
+    expect(appSource).toContain("if (appRuntime.platform !== 'mobile' && isBrowserAppPage(view))")
+    expect(appSource).toMatch(/function openBrowserAppPage\([\s\S]*?requestSettingsNavigation\([\s\S]*?changeDesktopWorkspace\('browser'[\s\S]*?fullAreaView\.value = null\s+workspace\.openBrowserTab\('page', view, t\(browserPageTitles\[view\]\)\)/)
+    const shortcuts = appSource.slice(appSource.indexOf('const browserHomeShortcuts'), appSource.indexOf('const browserWorkspaceMenu'))
+    for (const page of ['arrange', 'settings', 'plugins', 'library']) {
+      expect(shortcuts).toContain("{ id: '" + page + "', icon:")
+    }
+    expect(shortcuts).toContain('action: () => openBrowserAppPage(id)')
+  })
 
+  it('routes the mobile entries to the full-area openers', () => {
     // user:“一级入口收敛为四项，底部常驻”+(手机的工作区入口改由底部导航触发 openLibrary)。
     expect(appSource).toMatch(/function onMobileNavSelect[\s\S]*?key === 'workspace'[\s\S]*?openLibrary\(\)/)
-    // 设置 / 插件 / 账号也走同一族整版界面。
-    expect(appSource).toMatch(/function openSettings\(section\?: string\): void \{[\s\S]*?settingsRef\.value\?\.requestSection\(section\)[\s\S]*?requestSettingsNavigation\(\(\) => \{[\s\S]*?fullAreaView\.value = fullAreaView\.value === 'settings' \? null : 'settings'/)
+    expect(appSource).toContain("if (key === 'task') { if (fullAreaView.value !== 'arrange') openArrange(); return }")
+    expect(appSource).toContain("if (fullAreaView.value !== 'settings') openSettings()")
+    expect(appSource).toMatch(/function openSettings\(section\?: string, pairOnOpen = false\): void \{[\s\S]*?settingsRef\.value\?\.requestSection\(section\)[\s\S]*?requestSettingsNavigation\(\(\) => \{[\s\S]*?fullAreaView\.value = fullAreaView\.value === 'settings' \? null : 'settings'/)
     expect(appSource).toMatch(/function openPlugins\(section\?: string\): void \{[\s\S]*?openFullArea\('plugins'\)/)
-    expect(appSource).toMatch(/function openAccount\(\): void \{[\s\S]*?openFullArea\('account'\)/)
+  })
+
+  it('switches the page shell without leaving the previous page mounted or closing its parent', async () => {
+    const onBack = vi.fn()
+    const requestRpc = async () => ({ jobs: [] })
+    const page = mount(CoreAppPage, { props: {
+      page: 'arrange', auxiliary: true, browserTab: true,
+      bindings: { arrange: { requestRpc, onBack }, search: { requestRpc, sessions: [], onJump: vi.fn(), onClose: onBack } },
+    } })
+    await vi.waitFor(() => expect(page.find('.arrange-view').exists()).toBe(true))
+    await page.setProps({ page: 'search' })
+    await vi.waitFor(() => expect(page.find('.search-view').exists()).toBe(true))
+    expect(page.find('.arrange-view').exists()).toBe(false)
+    await page.get('.search-back').trigger('click')
+    expect(page.emitted('close')).toHaveLength(1)
+    expect(onBack).not.toHaveBeenCalled()
   })
 
   it('imports every icon the rail and the dock render', () => {
@@ -144,7 +182,8 @@ describe('full-area views (搜索 / 资料库 / 定时任务)', () => {
 describe('settings/plugins/project borrow the session drawer as their left nav', () => {
   it('keeps the drawer open for settings/plugins/project and hosts the vertical section nav there', () => {
     // 会话栏只在搜索/资料库/定时任务/账号时收起；这三个页面让给它当侧栏。
-    expect(appSource).toContain(':collapse-left-sidebar="Boolean(fullAreaView && !sidebarNavView)"')
+    expect(appSource).toContain(':collapse-left-sidebar="appRuntime.platform === \'mobile\' || Boolean(fullAreaView && !sidebarNavView)"')
+    expect(appSource).toContain(':require-left-sidebar="Boolean(sidebarNavView)"')
     expect(appSource).toMatch(/const sidebarNavView = computed<'settings' \| 'plugins' \| 'project' \| null>\(\(\) => \{[\s\S]*?return null[\s\S]*?\}\)/)
     // 页名顶替模式下拉的位置；搜索入口与新建项目行同时让位。
     expect(appSource).toMatch(/data-sidebar-nav-title[\s\S]*?>\{\{ sidebarNavTitle \}\}<\/span>/)
@@ -152,7 +191,7 @@ describe('settings/plugins/project borrow the session drawer as their left nav',
     expect(appSource).toMatch(/v-if="!sidebarNavView && appRuntime.platform !== 'mobile'"[\s\S]*?class="core-sidebar-search-entry"/)
     expect(appSource).toContain('<div v-if="!sidebarNavView" class="core-project-primary-row">')
     // 会话栏主体换成竖排分区导航（同一份分区清单，不带描述小字）。
-    expect(appSource).toMatch(/<FullAreaSidebarNav[\s\S]*?v-if="sidebarNavView === 'settings'"[\s\S]*?:sections="CORE_SETTINGS_SECTIONS"[\s\S]*?:active-id="settingsSection"[\s\S]*?@select="settingsRef\?\.requestSection\(\$event\)"/)
+    expect(appSource).toMatch(/<FullAreaSidebarNav[\s\S]*?v-if="sidebarNavView === 'settings'"[\s\S]*?:sections="coreSettingsSectionsForPlatform\(commandShellPlatform\)"[\s\S]*?:active-id="settingsSection"[\s\S]*?@select="settingsRef\?\.requestSection\(\$event\)"/)
     expect(appSource).toMatch(/<FullAreaSidebarNav[\s\S]*?v-else-if="sidebarNavView === 'plugins'"[\s\S]*?:sections="PLUGIN_SHELL_SECTIONS"[\s\S]*?:active-id="pluginsSection"/)
     expect(appSource).toMatch(/<FullAreaSidebarNav[\s\S]*?v-else-if="sidebarNavView === 'project'"[\s\S]*?:sections="PROJECT_SETTINGS_SECTIONS"[\s\S]*?:active-id="projectSettingsSection"[\s\S]*?@select="projectSettingsRef\?\.requestSection\(\$event\)"/)
   })
@@ -168,16 +207,22 @@ describe('settings/plugins/project borrow the session drawer as their left nav',
     expect(registrySource).toMatch(/export const PLUGIN_SHELL_SECTIONS: SettingsSection\[\]/)
     expect(registrySource).toMatch(/export const PROJECT_SETTINGS_SECTIONS: SettingsSection\[\]/)
     // 设置页仍以同一份清单为底；手机宿主给了插件入口时才多出一节（桌面不变）。
-    expect(settingsSource).toContain('...CORE_SETTINGS_SECTIONS')
+    expect(settingsSource).toContain('coreSettingsSectionsForPlatform(props.commandShellPlatform)')
+    expect(settingsSource).toContain('...visibleSections.value')
+    const windows = coreSettingsSectionsForPlatform('windows').map(section => section.id)
+    const mobile = coreSettingsSectionsForPlatform('mobile').map(section => section.id)
+    expect(windows).toEqual(expect.arrayContaining(['speech', 'pet', 'account']))
+    expect(mobile).toEqual(windows.filter(id => id !== 'speech' && id !== 'pet'))
     expect(settingsSource).toContain('props.onOpenPlugins')
-    expect(settingsSource).toContain('function openPluginsPage(section: string): void')
+    expect(settingsSource).toContain("draftGuard.requestNavigation(() => props.onOpenPlugins?.('plugins')")
     expect(pluginsSource).toContain('const sections = PLUGIN_SHELL_SECTIONS')
     expect(projectSource).toContain('const sections = PROJECT_SETTINGS_SECTIONS')
     // 桌面上内置导航退场，分区状态与宿主会话栏双向同步。
     expect(shellSource).toMatch(/<aside v-if="!props.hideNav" class="settings-sidebar">/)
     expect(shellSource).toMatch(/watch\(\(\) => props\.activeSection, \(id\) => \{[\s\S]*?activeSection\.value = id/)
     expect(shellSource).toMatch(/if \(activeSection\.value\) emit\('section-change', activeSection\.value\)/)
-    for (const pageSource of [settingsSource, pluginsSource, projectSource]) {
+    expect(settingsSource).toContain(':hide-nav="isMobileSettings || props.hideNav"')
+    for (const pageSource of [pluginsSource, projectSource]) {
       expect(pageSource).toContain(':hide-nav="props.hideNav"')
     }
     expect(pluginsSource).toContain("@section-change=\"$emit('section-change', $event)\"")
@@ -212,7 +257,9 @@ describe('settings/plugins/project borrow the session drawer as their left nav',
     expect(read('src/components/CoreAppPage.vue')).toContain("project: defineAsyncComponent(() => import('./CoreProjectSettings.vue'))")
     expect(appSource).not.toContain('showProjectSettings')
     expect(appSource).toMatch(/function openProjectActions\(projectId: string\) \{\s*requestSettingsNavigation\(\(\) => \{[\s\S]*?selectedProjectId\.value = project\.id[\s\S]*?fullAreaView\.value = 'project'/)
-    // 项目设置是聊天项目的内页：竖栏仍停在聊天区。
-    expect(appSource).toMatch(/view === 'project' \|\| view === 'plugin'\) return 'chat'/)
+    // 项目设置是聊天项目的内页，返回操作只关闭当前项目设置。
+    expect(appSource).toContain(":active=\"fullAreaView === 'account' || fullAreaView === 'remote-desktop' ? 'account' : undefined\"")
+    expect(read('src/app/useCorePageBindings.ts')).toContain("'onClose': unref(closeProjectSettings)")
+    expect(appSource).toMatch(/function closeProjectSettings\(\) \{\s*if \(fullAreaView\.value === 'project'\) closeFullArea\(\)/)
   })
 })
