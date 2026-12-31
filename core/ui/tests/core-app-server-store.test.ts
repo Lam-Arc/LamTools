@@ -15,9 +15,105 @@ import {
   type CoreSyncChangeNotification,
 } from '../src/appServer'
 import { TransportRpcError } from '../src/transport'
+import { mergeCoreNewestSnapshot } from '../src/appServer/store'
 import { pendingKey, pendingWritesFor, rememberPendingWrite, settlePendingWrite } from '../src/appServer/pendingWrites'
 
 describe('core appServer runtime store', () => {
+  it('keeps the older history cursor when a newest notification overlaps loaded history', () => {
+    const page = (first: number, last: number): CoreAppSnapshot => {
+      const base = snapshot(1, 'running')
+      const items: NonNullable<NonNullable<CoreAppSnapshot['core']>['items']> = {}
+      const order = Array.from({ length: last - first + 1 }, (_, index) => `item-${first + index}`)
+      for (let index = first; index <= last; index++) {
+        items[`item-${index}`] = { item_id: `item-${index}`, seq: index }
+      }
+      return {
+        ...base,
+        history_page: { char_limit: 100, character_count: 0, item_count: order.length, total_items: 50,
+          has_more: true, next_before_item_id: order[0], next_before_seq: first },
+        core: { ...base.core!, items, item_order: order },
+      }
+    }
+    const merged = mergeCoreNewestSnapshot(page(1, 30), page(22, 31))
+    expect(merged.history_page?.next_before_seq).toBe(1)
+    expect(merged.history_page?.next_before_item_id).toBe('item-1')
+    expect(merged.core?.item_order).toHaveLength(31)
+    // An old cache with no more history says nothing about a later gap.
+    const complete = page(1, 10)
+    complete.history_page!.has_more = false
+    expect(mergeCoreNewestSnapshot(complete, page(8, 17)).history_page?.has_more).toBe(false)
+    const distant = page(41, 50)
+    expect(mergeCoreNewestSnapshot(complete, distant).history_page).toEqual(distant.history_page)
+    expect(mergeCoreNewestSnapshot(page(5, 10), distant).history_page).toEqual(distant.history_page)
+  })
+
+  it.each([
+    { firstFrame: true, ids: ['e1', 'e2'], deltas: ['A', 'B'] },
+    { firstFrame: false, ids: ['e1', 'e1', 'e2'], deltas: ['A', 'A', 'B'] },
+    { firstFrame: false, ids: ['e1', 'e2'], deltas: ['A', 'A'] },
+  ])('deduplicates individual stream chunks while preserving distinct ids: $ids', async ({ firstFrame, ids, deltas }) => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: (callbacks) => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async (method) => method === 'thread/resume' ? { snapshot: snapshot(1, 'running') } : {})
+      },
+      scheduleFrame: (callback) => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    if (firstFrame) {
+      onEvent?.(runItemDelta('e1', 'A'))
+      frames.shift()!()
+    }
+    ids.forEach((id, index) => onEvent?.(runItemDelta(id, deltas[index])))
+    frames.shift()!()
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe(deltas[1] === 'A' && ids.length === 2 ? 'AA' : 'AB')
+  })
+
+  it('keeps a live delta after an older persisted replay in the same frame', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async method => method === 'thread/resume' ? { snapshot: snapshot(1, 'running') } : {})
+      },
+      scheduleFrame: callback => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    onEvent?.(runItemEvent('e1', 2, 2, 'A'))
+    frames.shift()!()
+    onEvent?.(runItemEvent('e3', 3, 3, 'C'))
+    frames.shift()!()
+    onEvent?.(runItemEvent('e1', 2, 2, 'A'))
+    onEvent?.(runItemDelta('e2', 'B'))
+    frames.shift()!()
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe('ACB')
+  })
+
+  it('preserves a status change between consecutive stream chunks', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async method => method === 'thread/resume' ? { snapshot: snapshot(1, 'running') } : {})
+      },
+      scheduleFrame: callback => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    onEvent?.(runItemDelta('e1', 'A'))
+    const final = runItemDelta('e2', 'B')
+    onEvent?.({ ...final, payload: { ...final.payload, status: 'completed' } })
+    frames.shift()!()
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe('AB')
+    expect(runtime.state?.core?.items?.['response-1']?.status).toBe('completed')
+  })
+
   it.each([false, true])('updates the submitted question without rebuilding existing messages (paged: %s)', async (paged) => {
     const runtime = createCoreAppServerRuntimeState()
     let pushSnapshot!: (value: CoreAppSnapshot) => void
