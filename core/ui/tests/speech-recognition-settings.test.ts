@@ -19,7 +19,7 @@ function press(key: string, code: string, extra: KeyboardEventInit = {}, target:
 beforeEach(() => {
   localStorage.clear()
   vi.resetAllMocks()
-  vi.mocked(capturePcm).mockResolvedValue({ stop: vi.fn() })
+  vi.mocked(capturePcm).mockResolvedValue({ stop: vi.fn(), setMuted: vi.fn() })
   vi.mocked(splitNative).mockImplementation(async (_name, args) => {
     const { kind } = args.request as { kind: string }
     if (kind === 'finish') return { busy: false, text: '读出来的内容' }
@@ -154,7 +154,7 @@ it('keeps the last download progress visibly stale and automatically recovers af
     await vi.advanceTimersByTimeAsync(550)
     await flushPromises()
     expect(view.get('[data-stt-status-stale]').text()).toContain('fixture status timed out')
-    expect(view.get('[data-stt-refresh]').exists()).toBe(true)
+    expect(view.find('[data-stt-refresh]').exists()).toBe(true)
     expect(view.get('[data-stt-download] progress').attributes('value')).toBe('42')
     expect(view.get('[data-stt-cancel]').attributes('disabled')).toBeDefined()
     await vi.advanceTimersByTimeAsync(1500)

@@ -1239,23 +1239,10 @@ const emit = defineEmits<{
   'question-skip': [payload: { partId: string; groupId: string }]
 }>()
 
-function questionParts(msg: CoreMessage): MessagePart[] {
-  // 同一问组被重复投影时只留一张卡：用组 id 去重，避免"已回答的那张 + 又冒出一张未回答的"。
-  const seen = new Set<string>()
-  const result: MessagePart[] = []
-  for (const part of msg.parts || []) {
-    if (part.partType !== 'questionGroup') continue
-    const key = questionGroupId(part) || part.id
-    if (seen.has(key)) continue
-    seen.add(key)
-    result.push(part)
-  }
-  return result
-}
-
 /** 卡片的稳定身份：问组 id 优先，换了分片 id 也不会被当成新卡重新挂载。 */
 function questionGroupKey(part: MessagePart): string {
-  return questionGroupId(part) || part.id
+  const group = questionGroupId(part)
+  return group ? 'group:' + group : 'part:' + part.id
 }
 
 /**
@@ -1273,10 +1260,19 @@ function questionPartsSplit(msg: CoreMessage): { before: MessagePart[]; after: M
   const seamIndex = answerIndex >= 0 ? answerIndex : -1
   const before: MessagePart[] = []
   const after: MessagePart[] = []
+  // user:“优化现有的，但是不加新功能”+(正文两侧共用一个问组索引，保留首次出现的位置和后端已关闭的状态)。
+  const seen = new Map<string, { list: MessagePart[]; index: number }>()
   parts.forEach((part, index) => {
     if (part.partType !== 'questionGroup') return
-    if (index < seamIndex) before.push(part)
-    else after.push(part)
+    const key = questionGroupKey(part)
+    const previous = seen.get(key)
+    if (previous) {
+      if (part.metadata?.closed_reason) previous.list[previous.index] = part
+      return
+    }
+    const list = index < seamIndex ? before : after
+    seen.set(key, { list, index: list.length })
+    list.push(part)
   })
   return { before, after }
 }

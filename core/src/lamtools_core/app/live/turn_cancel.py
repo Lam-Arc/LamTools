@@ -27,7 +27,7 @@ async def handle_turn_cancel_operation(
     wait_for_settle: bool = False,
 ) -> CoreLiveOperationOutcome:
     from .background import _spawn_live_background
-    from .params import _expected_revision
+    from .params import _expected_revision, _idle_control_turn
     thread_id = str(params.get("thread_id") or params.get("threadId") or params.get("session_id") or "").strip()
     if not thread_id:
         return CoreLiveOperationOutcome(
@@ -54,6 +54,21 @@ async def handle_turn_cancel_operation(
         if wait_for_settle:
             await asyncio.shield(existing)
         return CoreLiveOperationOutcome(response=rpc_result(request_id, {"status": "cancelling", "event": None}))
+    members_only = False
+    if requested_turn_id and not live_turn_id:
+        current, members_only = await _idle_control_turn(context, thread_id)
+        if (requested_turn_id != current or registry.active_run_id(thread_id)
+                or (generation is not None and registry.control_generation(thread_id) != generation)):
+            return CoreLiveOperationOutcome(response=rpc_result(request_id, {
+                "status": "stale_target", "current_turn_id": current, "event": None,
+            }))
+        # The metadata read yielded; another identical request may have
+        # scheduled its finalizer while we were reading.
+        existing = _CANCEL_FINALIZERS.get(key)
+        if existing is not None and not existing.done():
+            if wait_for_settle:
+                await asyncio.shield(existing)
+            return CoreLiveOperationOutcome(response=rpc_result(request_id, {"status": "cancelling", "event": None}))
     # Interrupt provider I/O before any persistence work.  Previously the
     # task was cancelled only after append_batch/load completed, which made
     # Stop appear inert for several seconds under write contention.
@@ -94,6 +109,7 @@ async def handle_turn_cancel_operation(
             preempted_live_task=preempted_live_task,
             terminate=terminate,
             generation=generation,
+            members_only=members_only,
         ),
         label="turn-cancel-finalizer",
         thread_id=thread_id,
@@ -141,6 +157,7 @@ async def _turn_cancel_finalizer(
     preempted_live_task: bool,
     terminate: bool = False,
     generation: int | None = None,
+    members_only: bool = False,
 ) -> None:
     """Settle a turn interrupt off the RPC critical path.
 
@@ -192,7 +209,7 @@ async def _turn_cancel_finalizer(
         turn_id = recorded_turn_id or requested_turn_id
         if not owns_generation():
             return
-        if turn_id and (not had_live_task or task is None or task.done()):
+        if not members_only and turn_id and (not had_live_task or task is None or task.done()):
             await attempt("terminal state", _persist_cancelled_terminal(
                 context=context, thread_id=thread_id, turn_id=turn_id,
             ))
@@ -208,7 +225,7 @@ async def _turn_cancel_finalizer(
             reason="turn_terminated" if terminate else "turn_cancelled",
             include_member_cards=True, turn_id=turn_id or None,
         ))
-        if owns_generation() and turn_id and not errors:
+        if not members_only and owns_generation() and turn_id and not errors:
             await attempt("mirror status", _mirror_turn_status(
                 context=context, thread_id=thread_id, turn_id=turn_id, status="cancelled",
             ))
@@ -219,6 +236,7 @@ async def _turn_cancel_finalizer(
         member_cleanup = attempt("members", _interrupt_session_members(
             context=context, thread_id=thread_id, include_paused=terminate,
             final_status="terminated" if terminate else None,
+            control_guard=owns_generation,
         ))
         if task is not None and not task.done():
             await asyncio.gather(_escalate_and_wait_cancel(thread_id, task), member_cleanup)
@@ -245,6 +263,7 @@ async def _interrupt_session_members(
     thread_id: str,
     include_paused: bool = False,
     final_status: str | None = None,
+    control_guard: Any = None,
 ) -> None:
     """Interrupt every active member of a session after a user Stop.
 
@@ -261,7 +280,7 @@ async def _interrupt_session_members(
         # user:“修 问题严重的话 就重新设计”+(终止也必须覆盖重启后只存在于持久记录中的成员)。
         operation = "sub_agent.terminate" if include_paused else "sub_agent.interrupt"
         if context.operations.has(operation):
-            await context.operations.execute(operation, {"thread_id": thread_id})
+            await context.operations.execute(operation, {"thread_id": thread_id}, metadata={"control_guard": control_guard})
         return
     try:
         # user:“终止不能复用可恢复的 interrupted”+会话终止与普通停止必须落
@@ -269,6 +288,7 @@ async def _interrupt_session_members(
         victims = await supervisor.interrupt_active(
             include_paused=include_paused,
             final_status=final_status,
+            control_guard=control_guard,
         )
     except BaseException:
         _logger.exception("[live:cancel] member interruption failed thread_id=%s", thread_id)

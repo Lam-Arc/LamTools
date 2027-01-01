@@ -20,6 +20,8 @@
       :model-options="modelOptions"
       :model-loading="modelLoading"
       :allow-model-create="allowModelCreate"
+      :local-model-ref="localModelRef"
+      @manage-local-model="$emit('manage-local-model')"
       @add-model="$emit('add-model', $event)"
       :catalog-view="catalogView"
       :thinking-mode="thinkingMode"
@@ -57,6 +59,7 @@ const props = withDefaults(defineProps<{
   /** 模型清单还没读到过：菜单要区分「正在加载」和「真的没有」。 */
   modelLoading?: boolean
   allowModelCreate?: boolean
+  localModelRef?: string
   catalogView?: CoreModelCatalogView
   thinkingMode: CoreThinkingMode | string
   thinkingModeOptions: CoreThinkingModeOption[]
@@ -93,6 +96,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'add-model': [providerId?: string]
+  'manage-local-model': []
   'update:modelValue': [value: string]
   'update:catalogView': [value: CoreModelCatalogView]
   'update:thinkingMode': [value: string]

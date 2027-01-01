@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { createLamToolsRuntime } from '@/index.ts'
 import { createIpcTransport } from '@/transport/ipcTransport.ts'
 import { createRemoteTransport } from '@/transport/remoteTransport.ts'
-import { ensureRemote, readKeepAlivePref, readTicket, readResumeTicket, remoteStatus, ticketDeviceId, isRuntimeDeviceChanging } from '../../android/app/remoteSession.ts'
+import { ensureRemote, readKeepAlivePref, readTicket, readResumeTicket, remoteStatus, ticketDeviceId, isRuntimeDeviceChanging } from '@/app/remoteSession.ts'
 import { isUsable } from '@/app/remoteReconnect.ts'
 import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
 import { gateAndroidCoreTransport } from './androidCoreStartup.ts'
@@ -128,17 +128,16 @@ function startCoreOnce(): Promise<unknown> {
  *  预算就再也没人切了，于是隧道已经连着，界面还停在本机、空着。这里改成听宿主的连接
  *  事件——只要有配对的票据、还没切过、用户也没主动选本机，就连上即切)。
  */
-function switchToRemote(peer: string, alreadyRemote: () => boolean): void {
-  if (!peer || isRuntimeDeviceChanging() || desktopWorkbenchOwnership.blocksAutomaticSwitch()) return
-  if (alreadyRemote()) return
-  if (!readTicket() || ticketDeviceId(readResumeTicket() || readTicket()) !== peer) return
-  try {
-    if (sessionStorage.getItem('sunday.p2p.switched') === peer) return
-    sessionStorage.setItem('sunday.p2p.switched', peer)
-  } catch {
-    return
-  }
+// A reload request is single-flight for this renderer, not for the lifetime of
+// sessionStorage. A reload can boot locally if the link drops in between.
+let automaticSwitchPending = false
+function switchToRemote(peer: string, alreadyRemote: () => boolean): boolean {
+  if (!peer || isRuntimeDeviceChanging() || desktopWorkbenchOwnership.blocksAutomaticSwitch() || alreadyRemote()) return false
+  if (!readTicket() || ticketDeviceId(readResumeTicket() || readTicket()) !== peer) return false
+  if (automaticSwitchPending) return true
+  automaticSwitchPending = true
   window.location.reload()
+  return true
 }
 
 /** 连不上就过一会儿再试，直到连上或用户自己选回本机。
@@ -163,14 +162,14 @@ async function keepRemoteAlive(alreadyRemote: () => boolean): Promise<void> {
         // 说明：(隧道通了但电脑上的 Core 没起来时，
         // 继续留在本机，不能为了「看起来连上了」把界面切过去)。
         const status = await remoteStatus()
-        if (isUsable(status)) {
+        if (isUsable(status) && status?.peer === peer) {
           if (!alreadyRemote()) {
-            switchToRemote(peer, alreadyRemote)
-            return
+            if (switchToRemote(peer, alreadyRemote)) return
+          } else {
+            delay = 3_000
+            await new Promise((resolve) => window.setTimeout(resolve, 15_000))
+            continue
           }
-          delay = 3_000
-          await new Promise((resolve) => window.setTimeout(resolve, 15_000))
-          continue
         }
       }
       await new Promise((resolve) => window.setTimeout(resolve, delay))
@@ -264,7 +263,7 @@ async function boot(): Promise<void> {
     void remoteAttempt.then(async (late) => {
       if (!late || usingRemote) return
       const status = await remoteStatus()
-      if (isUsable(status)) switchToRemote(late, () => usingRemote)
+      if (isUsable(status) && status?.peer === late) switchToRemote(late, () => usingRemote)
     })
     void keepRemoteAlive(() => usingRemote)
     const activeTransport = peer === null ? gateAndroidCoreTransport(transport, coreReady) : createRemoteTransport(peer)

@@ -1,8 +1,8 @@
 <template>
-  <section class="mobile-chat-list" data-mobile-chat-list aria-label="聊天">
+  <section class="mobile-chat-list" data-mobile-chat-list :aria-label="t('会话')">
     <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(从运行环境、主操作到项目列表依次展开)。 -->
     <header class="mobile-chat-list__head">
-      <h1 class="mobile-chat-list__title">{{ t('聊天') }}</h1>
+      <h1 class="mobile-chat-list__title">{{ t('会话') }}</h1>
       <slot name="tools" />
     </header>
 
@@ -18,10 +18,6 @@
       <span class="mobile-chat-list__env">{{ props.environmentName || t('本机 Android') }}</span>
       <ChevronDown :size="13" :stroke-width="2" aria-hidden="true" />
     </button>
-
-    <div v-if="protagonist" class="mobile-chat-list__home">
-      <SundayProtagonistEntry v-if="protagonist" :session="protagonist" :active="props.activeSessionId === protagonist.id" @open="emit('open', protagonist.id)" />
-    </div>
 
     <div v-if="props.groups.length" class="mobile-chat-list__actions">
       <div class="mobile-chat-list__search">
@@ -226,7 +222,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayProtagonistEntry from '@/components/SundayProtagonistEntry.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
@@ -256,9 +251,9 @@ interface GroupLike {
 
 const props = defineProps<{
   groups: GroupLike[]
+  preserveOrder?: boolean
   startupPending?: boolean
   startupError?: string
-    protagonist?: { id: string; title?: string; status?: string }
   activeSessionId?: string
   /** 当前项目：只在它的分组标题上标「当前」，切换项目靠打开该项目的会话。 */
   activeProjectId?: string
@@ -379,7 +374,7 @@ const allEntries = computed<Entry[]>(() => {
       })
     }
   }
-  return list.sort((a, b) => (b.time > a.time ? 1 : -1))
+  return props.preserveOrder ? list : list.sort((a, b) => (b.time > a.time ? 1 : -1))
 })
 
 function matches(entry: Entry): boolean {
@@ -457,7 +452,10 @@ onBeforeUnmount(cancelGroupPress)
   /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(标题、搜索、项目沿同一阅读栏排列；手机保持满幅)。 */
   --mobile-gutter: max(clamp(16px, 5%, 32px), calc((100% - 880px) / 2));
   position: fixed;
-  inset: var(--mobile-header-offset, var(--native-safe-area-top, 0px)) 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px) 0;
+  /* Paint the status-bar inset too; only the content is inset. */
+  inset: 0 0 calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px) 0;
+  box-sizing: border-box;
+  padding-top: var(--mobile-header-offset, max(var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px)));
   z-index: var(--z-main-surface);
   display: flex;
   flex-direction: column;
@@ -573,8 +571,6 @@ onBeforeUnmount(cancelGroupPress)
   font-size: 14px;
 }
 
-.mobile-chat-list__home { flex: none; padding: 0 var(--mobile-gutter); }
-.mobile-chat-list__home :deep(.sunday-home-entry) { width: 100%; margin: 10px 0 12px; min-height: 62px; }
 
 .mobile-chat-list__scroll {
   flex: 1;

@@ -189,9 +189,8 @@ const collapsing = ref(false)
  * 同一组再发一次事件），状态就丢了，回到未回答。这里按问组 id 记在模块级，
  * 同一次会话里重新挂上来仍然是「已回答」，并回填当时的答案。)
  */
-// 记录放在模块级（helpers/questionGroupAnswered.ts）：<script setup> 顶层是每个实例
-// 各一份，卡片重新挂载就留不住，这里必须用模块级的。
-const restoredGroupIds = new Set<string>()
+// 旧问组的提交回执和动画不能落到切换后的另一张卡片上。
+let groupGeneration = 0
 
 /** 后端把答案写在题目上（question.answer）：这是比本地记录更权威的来源。 */
 function answersFromPart(): Record<string, string> {
@@ -208,28 +207,6 @@ function answersFromPart(): Record<string, string> {
     }
   }
   return result
-}
-
-function applyStoredAnswers(groupKey: string): void {
-  if (!groupKey || restoredGroupIds.has(groupKey)) return
-  const stored = answeredGroupAnswers(groupKey)
-  // 后端已把关闭原因写进分片，或把答案写在题目上：以数据为准。
-  const closedByBackend = Boolean(metadata.value.closed_reason)
-  if (!stored && !closedByBackend) return
-  restoredGroupIds.add(groupKey)
-  if (stored) {
-    for (const [questionId, answer] of Object.entries(stored)) {
-      const question = questions.value.find(item => item.id === questionId)
-      if (!question) continue
-      const options = question.options.map(option => option.label)
-      if (options.includes(answer)) selections[questionId] = [answer]
-      else if (options.length > 0 && answer.split('、').every(part => options.includes(part))) {
-        selections[questionId] = answer.split('、').filter(Boolean)
-      } else custom[questionId] = answer
-    }
-  }
-  submitted.value = true
-  collapsed.value = true
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -349,11 +326,6 @@ async function copyCard(): Promise<void> {
 
 onBeforeUnmount(() => { if (copyTimer !== undefined) window.clearTimeout(copyTimer) })
 
-// 挂载即回填：同一次会话里这张卡重新挂上来时，仍然是「已回答」并带回当时的答案。
-watch([groupId, questions], () => {
-  applyStoredAnswers(groupId.value)
-}, { immediate: true })
-
 /* ── 输入框：胶囊内自动换行，最高 84px，再多内部滚动 ─────────────── */
 const entries: Record<string, HTMLTextAreaElement | null> = {}
 
@@ -450,18 +422,53 @@ function takeSnapshot() {
   return { selections: nextSelections, custom: nextCustom }
 }
 
+function clearAnswers() {
+  Object.keys(selections).forEach(key => { delete selections[key] })
+  Object.keys(custom).forEach(key => { delete custom[key] })
+}
+
 function restoreSnapshot() {
   const saved = snapshot
   if (!saved) return
-  Object.keys(selections).forEach(key => { delete selections[key] })
-  Object.keys(custom).forEach(key => { delete custom[key] })
+  clearAnswers()
   Object.keys(saved.selections).forEach(key => { selections[key] = [...saved.selections[key]] })
   Object.keys(saved.custom).forEach(key => { custom[key] = saved.custom[key] })
   nextTick(growAll)
 }
 
+// user:“优化现有的，但是不加新功能”+(后端已关组时以题目答案为准，跳过也不能从缓存补造答案。
+// 同一批数据重复投影不覆盖正在编辑的草稿；收到补答才更新历史卡。)
+const cardKey = computed(() => groupId.value ? 'group:' + groupId.value : 'part:' + props.part.id)
+const historyKey = computed(() => JSON.stringify([metadata.value.closed_reason, backendAnswers.value]))
+watch([cardKey, historyKey], ([key], [previous]) => {
+  if (key !== previous) {
+    groupGeneration++
+    clearAnswers()
+    snapshot = null
+    submitted.value = collapsed.value = confirming.value = collapsing.value = false
+    submittingAnswer.value = false
+    submitError.value = ''
+  }
+  const hasHistory = metadata.value.closed_reason || Object.keys(backendAnswers.value).length
+  const saved = hasHistory ? backendAnswers.value : answeredGroupAnswers(groupId.value)
+  if (!saved) return
+  clearAnswers()
+  for (const question of questions.value) {
+    const answer = saved[question.id]
+    if (typeof answer !== 'string' || !answer.trim()) continue
+    const options = question.options.map(option => option.label)
+    if (options.includes(answer)) selections[question.id] = [answer]
+    else if (question.type === 'multiple' && answer.split('、').every(label => options.includes(label))) {
+      selections[question.id] = answer.split('、')
+    } else custom[question.id] = answer
+  }
+  snapshot = takeSnapshot()
+  submitted.value = true
+  collapsed.value = true
+}, { immediate: true })
+
 async function submit() {
-  if (!canSubmit.value || disabled.value || confirming.value) return
+  if (!canSubmit.value || disabled.value || confirming.value || collapsing.value || collapsed.value) return
   const answers: Record<string, string> = {}
   const lines: string[] = []
   questions.value.forEach((question, index) => {
@@ -473,12 +480,18 @@ async function submit() {
   if (lines.length === 0) return
 
   const payload = { partId: props.part.id, groupId: groupId.value, text: lines.join('\n'), answers }
+  const generation = groupGeneration
   submitError.value = ''
   if (props.personal && submitPersonal) {
     submittingAnswer.value = true
     try { await submitPersonal(payload) }
-    catch (error) { submitError.value = error instanceof Error ? error.message : String(error); return }
-    finally { submittingAnswer.value = false }
+    catch (error) {
+      if (generation === groupGeneration) submitError.value = error instanceof Error ? error.message : String(error)
+      return
+    } finally {
+      if (generation === groupGeneration) submittingAnswer.value = false
+    }
+    if (generation !== groupGeneration) return
   }
   snapshot = takeSnapshot()
   const answeredKey = groupId.value
@@ -486,16 +499,17 @@ async function submit() {
     // user:“已回答过的卡展开之后再补充回答”+(补答要合并进已有记录，覆盖会让先前的答案
     // 从摘要与回填里消失。)
     rememberAnsweredGroup(answeredKey, { ...(answeredGroupAnswers(answeredKey) || {}), ...answers })
-    restoredGroupIds.add(answeredKey)
   }
   submitted.value = true
   confirming.value = true
 
   // 先画对勾（300ms），再整卡收起（500ms），最后只剩摘要胶囊
   window.setTimeout(() => {
+    if (generation !== groupGeneration) return
     confirming.value = false
     collapsing.value = true
     window.setTimeout(() => {
+      if (generation !== groupGeneration) return
       collapsing.value = false
       collapsed.value = true
     }, 500)
@@ -525,6 +539,7 @@ function cancel() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (collapsing.value || collapsed.value) return
   if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     if (!canSubmit.value || disabled.value) return
     event.preventDefault()
@@ -544,6 +559,8 @@ nextTick(growAll)
 /* 卡片外形：2px 边；「等你处理」时边框本身是流光，不叠加实色边。 */
 .question-group {
   --text: var(--theme-main-text, currentColor);
+  /* user:“优化现有的，但是不加新功能”+(说明与输入提示在深浅底色上都可读，保留题目和已选项的主色。) */
+  --question-secondary: color-mix(in srgb, var(--text) 72%, transparent);
   --hairline: color-mix(in srgb, var(--text) 10%, transparent);
   position: relative;
   margin: var(--space-2, 8px) 0;
@@ -625,7 +642,7 @@ nextTick(growAll)
   border-radius: 999px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
-  color: color-mix(in srgb, var(--text) 65%, transparent);
+  color: var(--question-secondary);
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
@@ -648,7 +665,7 @@ nextTick(growAll)
 }
 
 .question-group__pill-chev {
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: var(--question-secondary);
   font-size: 10px;
 }
 
@@ -660,7 +677,7 @@ nextTick(growAll)
 .question-group__empty {
   margin: 0;
   font-size: 12px;
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: var(--question-secondary);
 }
 
 /* 分组：必答在前、可选在后 */
@@ -727,15 +744,15 @@ nextTick(growAll)
 
 .question-group__ghead b {
   font-weight: 620;
-  color: color-mix(in srgb, var(--text) 65%, transparent);
+  color: var(--question-secondary);
 }
 
 .question-group__ghead b.is-required {
-  color: color-mix(in srgb, var(--decision-attention, #b49a60) 88%, var(--text));
+  color: color-mix(in srgb, var(--decision-attention, #b49a60) 55%, var(--text));
 }
 
 .question-group__ghead span {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
 }
 
 .question-group__item {
@@ -762,13 +779,13 @@ nextTick(growAll)
   border-radius: 4px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: color-mix(in srgb, var(--text) 6%, transparent);
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: var(--question-secondary);
   font-size: 10px;
   line-height: 15px;
 }
 
 .question-group__desc {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
   font-size: 11px;
 }
 
@@ -792,7 +809,7 @@ nextTick(growAll)
   border-radius: var(--radius-sm, 6px);
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   background: transparent;
-  color: color-mix(in srgb, var(--text) 65%, transparent);
+  color: var(--question-secondary);
   font: inherit;
   font-size: 12.5px;
   text-align: left;
@@ -897,7 +914,7 @@ nextTick(growAll)
 }
 
 .question-group__od {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -934,7 +951,7 @@ nextTick(growAll)
 }
 
 .question-group__entry::placeholder {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
 }
 
 .question-group__entry:focus,
@@ -1014,7 +1031,7 @@ nextTick(growAll)
   padding: 0;
   border: 0;
   background: none;
-  color: color-mix(in srgb, var(--text) 45%, transparent);
+  color: var(--question-secondary);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -1027,13 +1044,13 @@ nextTick(growAll)
 }
 
 .question-group__hint {
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
   font-size: 11px;
 }
 
 .question-group__keys {
   margin-left: auto;
-  color: color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--question-secondary);
   font-size: 11px;
 }
 
@@ -1070,7 +1087,6 @@ nextTick(growAll)
 .question-group--personal .question-group__qrow { padding-right:24px; }
 .question-group--personal .question-group__choice { border:1px solid color-mix(in srgb,var(--text) 8%,transparent); color:var(--text); background:color-mix(in srgb,var(--text) 2%,transparent); }
 .question-group--personal .question-group__choice[aria-pressed=true] { border-color:color-mix(in srgb,var(--text) 45%,transparent); background:color-mix(in srgb,var(--text) 8%,transparent); }
-.question-group--personal .question-group__od { color:color-mix(in srgb,var(--text) 65%,transparent); }
 .question-group--personal .question-group__foot { border:0; padding-top:0; }
 .question-group__submit-error { color:var(--red); font-size:12px; overflow-wrap:anywhere; margin:8px 0 0; }
 .question-group--personal .question-group__title { font-size:15px; line-height:1.5; overflow-wrap:anywhere; }

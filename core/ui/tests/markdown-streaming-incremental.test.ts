@@ -1,7 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import MarkdownRenderer from '../src/components/MarkdownRenderer.vue'
-import { REVEAL_TOTAL_MS } from '../src/components/streamingTextFade.ts'
 
 // Mermaid is lazy-loaded only when a ```mermaid block reaches the finished
 // (heavy) render; stub it so jsdom never runs the real renderer.

@@ -155,6 +155,18 @@
   }
 }
 
+/* Chat ink is paired with its actual fill, including Markdown descendants. */
+.message-bubble.message-surface--chat {
+  --theme-main-text: var(--message-surface-chat-ink, #24252a);
+}
+.message-bubble.message-surface--chat > .message-surface__body {
+  background-color: var(--message-surface-fill, var(--message-surface-chat-face, #f3f1ed));
+}
+.message-bubble.message-surface--chat.message-surface--glass > .message-surface__body {
+  background-color: var(--message-surface-fill,
+    color-mix(in srgb, var(--message-surface-chat-face, #f3f1ed) 94%, transparent));
+}
+
 /* 只替换正文。远控浮栏、键盘、统计面板也复用 CoreMessageSurface，
    但没有 message-bubble 标记，继续使用各自的材质与半径。 */
 .message-bubble.message-surface {

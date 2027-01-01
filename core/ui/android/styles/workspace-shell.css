@@ -1432,6 +1432,7 @@ body.sidebar-is-resizing .floating-composer {
   .workspace-shell--mobile-chat-detail {
     --mobile-bottom-nav-height: 0px;
   }
+.workspace-shell--mobile-chat-detail.workspace-shell--mobile-primary-assistant { --mobile-bottom-nav-height: 56px; }
   .edge { display: none; }
   .workspace-drawer {
     z-index: var(--z-popover, 60);

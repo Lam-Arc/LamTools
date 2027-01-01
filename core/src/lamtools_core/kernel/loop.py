@@ -2932,13 +2932,15 @@ class CoreLoopKernel:
                 repair_setting = event_metadata.get("folded_tool_call_repair")
                 if isinstance(repair_setting, bool):
                     repair_folded_arguments = repair_setting
-                if event.kind == "content_delta" and event.content:
-                    accumulated += event.content
+                delta_text = (event.refusal if event.kind == "refusal_delta"
+                              else event.content if event.kind == "content_delta" else "")
+                if delta_text:
+                    accumulated += delta_text
                     await self.event_sink.emit(CoreEvent(
                         name="runtime.reply_delta",
                         category="message",
                         payload={
-                            "content": event.content,
+                            "content": delta_text,
                             "part_id": f"{state.run_id}:response-{response_index}:text",
                             "response_index": response_index,
                         },
@@ -2991,18 +2993,6 @@ class CoreLoopKernel:
                             transient=True,
                         )
                         emitted_thinking = thinking
-                elif event.kind == "refusal_delta" and event.refusal:
-                    await self.event_sink.emit(CoreEvent(
-                        name="runtime.reply_delta",
-                        category="message",
-                        payload={
-                            "content": "",
-                            "refusal": event.refusal,
-                        },
-                        session_id=state.session_id,
-                        run_id=state.run_id,
-                        tags=["reply", "refusal"],
-                    ))
                 elif event.kind == "tool_call_delta":
                     if receipt_reply is not None:
                         continue  # Do not render an unsolicited tool preview.

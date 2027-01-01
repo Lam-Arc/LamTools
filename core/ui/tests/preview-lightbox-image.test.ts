@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import PreviewLightbox, { type PreviewResolver } from '../src/preview/PreviewLightbox.vue'
-import { PREVIEW_COMPOSER_KEY } from '../src/preview/composerBridge'
+import { PREVIEW_COMPOSER_KEY, type PreviewComposerBridge } from '../src/preview/composerBridge'
 import { openInLightbox, resetPreviewLightbox, usePreviewLightbox } from '../src/preview/usePreviewLightbox'
 import { filePreviewTarget } from '../src/preview/target'
 import type { LamToolsTransport } from '../src/transport'
@@ -32,7 +32,8 @@ const resolveImage: PreviewResolver = async () => ({
 const wrappers: VueWrapper[] = []
 
 function mountLightbox(options: { transport?: LamToolsTransport; provide?: boolean } = {}) {
-  const attach = vi.fn(async () => undefined)
+  // user:“优化现有的，但是不加新功能”+(按真实图片引用通道核对传入路径和名称。)
+  const attach = vi.fn<PreviewComposerBridge['attach']>(async () => undefined)
   const provide = options.provide === false
     ? {}
     : { [PREVIEW_COMPOSER_KEY as unknown as string]: { attach, canAttach: () => true } }
@@ -100,7 +101,7 @@ describe('lightbox image presentation', () => {
     expect(attach).toHaveBeenCalledTimes(1)
     // user:“现在本身就是存路径，可以直接把路径上传上去，走路径那条链路”+
     // (未标注的原图只交绝对路径，输入框按路径登记，不读字节也不复制文件)。
-    const items = attach.mock.calls[0][0] as unknown as { path: string; name: string }[]
+    const items = attach.mock.calls[0][0]
     expect(items).toEqual([{ path: 'E:/p/a.png', name: 'a.png' }])
     expect(usePreviewLightbox().open.value).toBe(false)
   })
@@ -144,9 +145,8 @@ it('discards a late media read after switching the lightbox target', async () =>
     static revokeObjectURL = vi.fn()
   })
   mountLightbox({ transport: { request } as unknown as LamToolsTransport })
-  await wrappers.at(-1)!.setProps({
-    resolver: async (target, transport) => ({ ...await resolveImage(target, transport), url: '/api/core/file' }),
-  })
+  const resolver: PreviewResolver = async (target, transport) => ({ ...await resolveImage(target, transport), url: '/api/core/file' })
+  await wrappers.at(-1)!.setProps({ resolver })
   await openAndSettle('E:/p/a.png')
   await openAndSettle('E:/p/b.png')
   expect(releases.has('E:/p/a.png')).toBe(true)

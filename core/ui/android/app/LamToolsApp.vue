@@ -31,6 +31,7 @@
     :class="{
       'workspace-shell--desktop-chat': appRuntime.platform === 'desktop' && !activePluginMode,
       'workspace-shell--mobile-chat-detail': mobileChatHeaderOpen,
+      'workspace-shell--mobile-primary-assistant': mobileSundayOpen,
       'workspace-shell--split': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible,
       'workspace-shell--main-replaced': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible && Boolean(workspace.state.mainTab),
       'workspace-shell--browser-live': splitEnabled && !workspace.state.hidden && desktopWorkspaceVisible && (workspace.tabs.value.some(e => e.tab.kind === 'browser' && Boolean(e.tab.resource)) || workspace.floats.value.some(f => f.tab.kind === 'browser' && Boolean(f.tab.resource))),
@@ -222,6 +223,8 @@
       <SessionSidebar
         v-else
         :project-groups="sidebarGroups"
+        :shared-order="activePluginMode ? undefined : sharedSidebarOrder"
+        @order-change="saveSharedSidebarOrder"
         :protagonist="activePluginMode ? undefined : protagonistSession"
         :has-projects="sidebarHasProjects"
         :project-session-limit="8"
@@ -268,7 +271,7 @@
         @more="openMobileChatMenu"
       >
         <template v-if="isProtagonistSession(activeSessionId || '') && !mobilePageTitle" #personal-status>
-          <SundayPersonalStatusCard :status="latestStatus" :remote-offline="remoteLinkDown" :awaiting-sub-agents="awaitingSubAgents" :typing="personalAssistantTyping" :tasks="delegatedTasks" :active-tasks="activeDelegatedTasks" :ledger-error="delegationError" :has-more="Boolean(delegationNext)" @refresh="refreshDelegations()" @more="moreDelegations()" @open="selectSession" />
+          <SundayPersonalStatusCard :request-rpc="appRuntime.requestRpc" :history-thread-id="activeSessionId || ''" :transport="transport" :project-id="activeProjectId" :work-root="activeProject?.workRoot" platform="mobile" @history="openSundayHistory(activeSessionId || '', $event)" :status="latestStatus" :remote-offline="remoteLinkDown" :awaiting-sub-agents="awaitingSubAgents" :typing="personalAssistantTyping" :tasks="delegatedTasks" :active-tasks="activeDelegatedTasks" :ledger-error="delegationError" :has-more="Boolean(delegationNext)" @refresh="refreshDelegations()" @more="moreDelegations()" @open="selectSession" />
         </template>
       </MobileChatHeader>
       <!-- 整版界面：顶部标题跟着切换，返回键就放在标题原来的位置。
@@ -300,7 +303,7 @@
       </template>
       <div v-else-if="appRuntime.platform !== 'mobile' && activePluginMode" class="workspace-plugin-header" data-plugin-header></div>
       <div v-else-if="appRuntime.platform !== 'mobile' && isProtagonistSession(activeSessionId || '')" class="core-personal-status-band">
-        <SundayPersonalStatusCard :status="latestStatus" :remote-offline="remoteLinkDown" :awaiting-sub-agents="awaitingSubAgents" :typing="personalAssistantTyping" :tasks="delegatedTasks" :active-tasks="activeDelegatedTasks" :ledger-error="delegationError" :has-more="Boolean(delegationNext)" @refresh="refreshDelegations()" @more="moreDelegations()" @open="selectSession" />
+        <SundayPersonalStatusCard :request-rpc="appRuntime.requestRpc" :history-thread-id="activeSessionId || ''" :transport="transport" :project-id="activeProjectId" :work-root="activeProject?.workRoot" platform="mobile" @history="openSundayHistory(activeSessionId || '', $event)" :status="latestStatus" :remote-offline="remoteLinkDown" :awaiting-sub-agents="awaitingSubAgents" :typing="personalAssistantTyping" :tasks="delegatedTasks" :active-tasks="activeDelegatedTasks" :ledger-error="delegationError" :has-more="Boolean(delegationNext)" @refresh="refreshDelegations()" @more="moreDelegations()" @open="selectSession" />
       </div>
       <div
         v-else-if="appRuntime.platform !== 'mobile' && activeSessionId"
@@ -335,8 +338,8 @@
            当前项目只做标记；长按项目标题进项目菜单，新建项目在列表底部)。 -->
       <MobileChatList
         v-if="mobileChatListOpen"
-        :groups="coreProjectGroups"
-        :protagonist="protagonistSession"
+        :groups="mobileOrderedProjectGroups"
+        preserve-order
         :startup-pending="!startupLoad.projects || !startupLoad.sessions"
         :startup-error="loadError || undefined"
         @retry-startup="retryMobileStartup"
@@ -395,7 +398,7 @@
           class="thread"
           :inert="mobileChatListOpen || undefined"
           :data-source-session-id="activeSessionId || undefined"
-          :class="{ 'thread--empty-session': isEmptySession }"
+          :class="{ 'thread--empty-session': isEmptySession, 'thread--behind-mobile-list': mobileChatListOpen }"
           @scroll.passive="handleThreadScroll"
           @wheel="handleThreadWheel"
         >
@@ -446,6 +449,7 @@
           :assistant-model-labels="assistantModelLabels"
           :personal-assistant="isProtagonistSession(activeSessionId || '')"
           :delegations="delegatedTasks" :recent-outcomes="recentDelegationOutcomes"
+          :history-started-at="snapshot?.sunday_history_started_at"
           @open-delegation="selectSession"
           :process-expanded-ids="processExpandedIds"
 
@@ -772,11 +776,11 @@
 
   <!-- user:“一级入口收敛为四项，底部常驻”+(手机底部导航：对话 / 工作区 / 任务 / 设置；
        插件与远程连接收进设置，抽屉页脚不再重复摆一份)。 -->
-  <!-- user:“会话内不需要下面的导航栏”+(列表页保留四项导航；进到会话详情后它整条隐藏，
-       输入栏直接贴到底部，不再为导航留一条空档)。 -->
+  <!-- Personal assistant is a root destination; project conversation details hide the root navigation. -->
   <MobileBottomNav
-    v-if="appRuntime.platform === 'mobile' && !mobileChatHeaderOpen"
+    v-if="appRuntime.platform === 'mobile' && (!mobileChatHeaderOpen || mobileSundayOpen)"
     :active="mobileNavActive"
+    :sunday-available="Boolean(protagonistSession)"
     :sessions="coreSessions"
     @select="onMobileNavSelect"
   />
@@ -836,6 +840,11 @@
   <!-- user：“灯箱：浮层盖在会话上，看完即关，不打断对话”+
        (预览器宕位挂在应用层：任何界面里点了媒体文件都能盖上来，切界面也不丢。) -->
   <PreviewLightbox :transport="transport" />
+  <SundayHistoryPanel :mode="sundayHistoryMode" :thread-id="sundayHistoryThread"
+    :request-rpc="appRuntime.requestRpc" :transport="transport"
+    :project-id="activeProjectId" :work-root="activeProject?.workRoot"
+    @close="sundayHistoryMode = null" @reset="refreshPersonalHistory" />
+
   <!-- user:“我只要切换界面，编辑就自动取消了，那它不是永远不可能编辑到主界面吗”+
        (编辑器挂在应用层：从设置页点开后切到任何界面都不卸载，贴着当前界面继续编辑。) -->
   <ThemeStudio v-if="themeStudioOpen" />
@@ -877,6 +886,7 @@
 </template>
 
 <script setup lang="ts">
+import { projectGroupsInSharedOrder, useSidebarOrderSync, type SidebarOrder } from '@/composables/useSidebarOrderSync.ts'
 import { loadedCompletion, useCompletionReminders } from '@/composables/useCompletionReminders'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import RemoteControlConsent from '@/components/RemoteControlConsent.vue'
@@ -997,6 +1007,7 @@ import MobileBottomNav, { type MobileNavKey } from '@/components/MobileBottomNav
 import MobileChatList from '@/components/MobileChatList.vue'
 import { runtimeDeviceName } from '@/app/remoteSession.ts'
 import MobileContextPicker from '@/components/MobileContextPicker.vue'
+import { topSundayDialog } from '@/composables/sundayDialogStack'
 import SundayPersonalStatusCard from "@/components/SundayPersonalStatusCard.vue"
 import { useSundayDelegations } from "@/composables/useSundayDelegations"
 import MobileChatHeader from '@/components/MobileChatHeader.vue'
@@ -1021,6 +1032,7 @@ import ComposerDictation from '@/components/ComposerDictation.vue'
 import CoreRunModeCapsule from '@/components/CoreRunModeCapsule.vue'
 import CoreQueuedInputTray from '@/components/CoreQueuedInputTray.vue'
 import CoreConfirmDialog from '@/components/CoreConfirmDialog.vue'
+import SundayHistoryPanel from '@/components/SundayHistoryPanel.vue'
 import CorePendingDecisionPanel from '@/components/CorePendingDecisionPanel.vue'
 import HistoryLoadingIndicator from '@/components/HistoryLoadingIndicator.vue'
 import CoreProjectCreate from '@/components/CoreProjectCreate.vue'
@@ -1184,6 +1196,7 @@ const emit = defineEmits<{
 
 // user:“点远程连接后看起来没反应”+(手机上的图标排开的是整版界面，打开后先把抽屉收起)。
 function onLeftDrawerChange(value: boolean): void {
+  if (value && appRuntime.platform !== 'mobile') void sidebarOrderSync.refresh()
   emit('left-drawer-change', value)
 }
 const appRuntime = props.runtime
@@ -1428,9 +1441,10 @@ function handleSystemBack(event: Event): void {
   if (event.defaultPrevented || props.mobileDialogOpen) return
   // This listener may have been registered before a settings child. Handle
   // app-owned top-layer decisions before navigating the underlying page.
-  const decision = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[data-sunday-app-dialog][open]')).at(-1)
+  const decision = topSundayDialog()
   if (decision) {
     event.preventDefault()
+    event.stopImmediatePropagation()
     decision.dispatchEvent(new Event('cancel', { cancelable: true }))
     return
   }
@@ -1811,6 +1825,13 @@ const fullAreaHeading = computed<{ title: string; subtitle: string }>(() => {
   }
 })
 // 整版界面的返回键：定时任务 / 资料库内部先回上一层，其余直接退出整版视图。
+const mobileMoreChild = ref<'library' | 'arrange' | null>(null)
+function openFromMobileMore(page: 'library' | 'arrange'): void {
+  requestSettingsNavigation(() => {
+    mobileMoreChild.value = page
+    fullAreaView.value = page
+  })
+}
 function onFullAreaBack(): void {
   // user:“插件与远程收进设置”+(从设置里打开插件页，返回还回设置，不把人丢回聊天)。
   if (showPlugins.value && pluginsBackToSettings.value) {
@@ -1828,7 +1849,7 @@ function openFullArea(view: FullAreaViewId): void {
     openBrowserAppPage(view)
     return
   }
-  requestSettingsNavigation(() => { fullAreaView.value = fullAreaView.value === view ? null : view })
+  requestSettingsNavigation(() => { mobileMoreChild.value = null; fullAreaView.value = fullAreaView.value === view ? null : view })
 }
 
 // user:“我想要将定时任务/设置/插件/插件页面/库 全部都变成browser统一为browser的标签页”+(所有桌面普通入口走同一个工作区动作)。
@@ -1923,7 +1944,17 @@ const browserWorkspaceMenu = computed<ContextMenuEntry[]>(() => {
   return items
 })
 function closeFullArea(): void {
-  requestSettingsNavigation(() => { fullAreaView.value = null })
+  requestSettingsNavigation(() => {
+    if (appRuntime.platform === 'mobile' && mobileMoreChild.value && fullAreaView.value === mobileMoreChild.value) {
+      mobileMoreChild.value = null
+      settingsSection.value = undefined
+      settingsPairOnOpen.value = false
+      fullAreaView.value = 'settings'
+      return
+    }
+    mobileMoreChild.value = null
+    fullAreaView.value = null
+  })
 }
 function requestSettingsNavigation(proceed: () => void): void {
   if (showSettings.value && settingsRef.value) settingsRef.value.requestNavigation(proceed)
@@ -2829,6 +2860,35 @@ watch([activeTurnRunning, latestActivityIndicator], syncLatestActivityMotion, { 
 const protagonistSession = computed(() => coreSessions.value.find(s => isProtagonistSession(s.id)))
 const ordinaryProjects = computed(() => projects.value.filter(p => !isProtagonistProject(p.id)))
 const coreProjectGroups = computed(() => buildCoreProjectGroups(ordinaryProjects.value, coreSessions.value.filter(s => !isProtagonistSession(s.id))))
+// user:手机端和桌面端的会话和项目排序同步（访问时）
+const sidebarOrderSync = useSidebarOrderSync(appRuntime.requestRpc, coreProjectGroups, appRuntime.platform === 'desktop')
+const sharedSidebarOrder = sidebarOrderSync.order
+const mobileOrderedProjectGroups = computed(() => {
+  const order = sharedSidebarOrder.value || {}
+  const pinned = new Set(order.pinnedProjects || [])
+  const ordered = projectGroupsInSharedOrder(coreProjectGroups.value, order)
+  return [...ordered.filter(group => pinned.has(group.id)), ...ordered.filter(group => !pinned.has(group.id))]
+})
+function saveSharedSidebarOrder(patch: SidebarOrder): void {
+  if (!activePluginMode.value) void sidebarOrderSync.save(patch).then(saved => {
+    if (!saved && workbench.connectionState.value === 'open') setLoadError('排序同步失败，请重新打开列表后重试。')
+  })
+}
+watch(workbench.connectionState, state => {
+  if (state === 'open') void sidebarOrderSync.refresh()
+  else sidebarOrderSync.reset()
+})
+if (appRuntime.workspaceControl) watch(appRuntime.workspaceControl.activeId, () => {
+  sidebarOrderSync.reset()
+  if (workbench.connectionState.value === 'open') void sidebarOrderSync.refresh()
+})
+function refreshSidebarOrderOnFocus(): void {
+  if (workbench.connectionState.value === 'open') void sidebarOrderSync.refresh()
+}
+watch(sharedSidebarOrder, value => {
+  if (value) pinnedSessionIds.value = [...(value.pinnedSessions || [])]
+})
+
 const showCoreStartPage = computed(() => !activePluginMode.value && !activeSessionId.value)
 /**
  * user:“聊天优先：用户首先看到会话”+
@@ -2878,6 +2938,7 @@ function toggleMobileSessionPin(sessionId: string): void {
     ? pinnedSessionIds.value.filter((id) => id !== sessionId)
     : [...pinnedSessionIds.value, sessionId]
   persistPinnedSessionIds()
+  saveSharedSidebarOrder({ pinnedSessions: pinnedSessionIds.value })
 }
 const mobileSessionRecord = computed(() => sessions.value.find((session) => session.id === activeSessionId.value) || null)
 const mobileSessionPinned = computed(() => Boolean(activeSessionId.value && pinnedSessionIds.value.includes(activeSessionId.value)))
@@ -3057,11 +3118,12 @@ const mobileChatListOpen = computed(() => (
   && !fullAreaView.value
   && !activePluginMode.value
 ))
+watch(mobileChatListOpen, visible => { if (visible) void sidebarOrderSync.refresh() })
+const mobileSundayOpen = computed(() => mobileChatHeaderOpen.value
+  && isProtagonistSession(activeSessionId.value || '') && !mobilePageId.value)
 const mobileNavActive = computed<MobileNavKey>(() => {
-  if (fullAreaView.value === 'arrange') return 'task'
-  if (fullAreaView.value === 'settings' || fullAreaView.value === 'account' || fullAreaView.value === 'plugins' || activePluginMode.value) return 'settings'
-  if (fullAreaView.value === 'library' || fullAreaView.value === 'search') return 'workspace'
-  return 'chat'
+  if (fullAreaView.value || activePluginMode.value) return 'settings'
+  return mobileSundayOpen.value ? 'sunday' : 'chat'
 })
 function openMobileSession(id: string): void {
   void selectSession(id)
@@ -3135,6 +3197,15 @@ function openMobileSessionMenu(sessionId: string, event: Event): void {
   })
 }
 // user:“顶部 `···` 更多菜单”+(会话信息、导出、删除；搜索聊天记录/任务记录/文件与资源要后端聚合，先不摆空按钮)。
+const sundayHistoryMode = ref<'reset' | 'archives' | null>(null)
+const sundayHistoryThread = ref('')
+function openSundayHistory(threadId: string, mode: 'reset' | 'archives') {
+  sundayHistoryThread.value = threadId
+  sundayHistoryMode.value = mode
+}
+function refreshPersonalHistory(threadId: string) {
+  if (activeSessionId.value === threadId) void selectSession(threadId)
+}
 function openMobileChatMenu(event: Event): void {
   const sessionId = activeSessionId.value
   if (!sessionId) return
@@ -3146,7 +3217,7 @@ function openMobileChatMenu(event: Event): void {
       event: event as MouseEvent,
       anchor: rect ? { type: 'rect', left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom } : undefined,
       ariaLabel: 'Sunday',
-      items: [{ label: t(mobileComposerOptionsOpen.value ? '收起输入设置' : '输入设置'), action: () => { mobileComposerOptionsOpen.value = !mobileComposerOptionsOpen.value } }, { label: t('导出会话（Markdown）'), action: () => { void exportSession(sessionId, 'markdown') } }],
+      items: [{ label: t(mobileComposerOptionsOpen.value ? '收起输入设置' : '输入设置'), action: () => { mobileComposerOptionsOpen.value = !mobileComposerOptionsOpen.value } }, { label: t('导出会话（Markdown）'), action: () => { void exportSession(sessionId, 'markdown') } }, { label: t('sundayHistoryReset'), action: () => openSundayHistory(sessionId, 'reset') }, { label: t('sundayHistoryArchives'), action: () => openSundayHistory(sessionId, 'archives') }],
     })
     return
   }
@@ -3197,20 +3268,44 @@ async function submitMobileRename(): Promise<void> {
     mobileRenameBusy.value = false
   }
 }
+let mobileNavRevision = 0
 function onMobileNavSelect(key: MobileNavKey): void {
-  mobileContextOpen.value = false
-  mobileSessionSettingsOpen.value = false
-  mobileRenameSessionId.value = null
-  if (key === 'chat') {
-    if (showSettings.value) closeFullArea()
-    else if (fullAreaView.value) onFullAreaBack()
-    mobileChatSurface.value = 'list'
+  if (key === 'sunday' && !protagonistSession.value) return
+  if (key === 'settings' && fullAreaView.value === 'settings') {
+    settingsRef.value?.handleMobileBack()
     return
   }
-  // user:“底部四入口常驻”+(已经在目标入口时再点一次不该退出这一页，底栏不是开关)。
-  if (key === 'workspace') { if (fullAreaView.value !== 'library') openLibrary(); return }
-  if (key === 'task') { if (fullAreaView.value !== 'arrange') openArrange(); return }
-  if (fullAreaView.value !== 'settings') openSettings()
+  // The draft guard owns the whole transition.
+  requestSettingsNavigation(() => {
+    const revision = ++mobileNavRevision
+    mobileContextOpen.value = false
+    mobileSessionSettingsOpen.value = false
+    mobileRenameSessionId.value = null
+    if (mobilePageId.value) leaveMobilePage()
+    mobileTabsOpen.value = false
+    mobileMoreChild.value = null
+    if (key === 'settings') {
+      settingsSection.value = undefined
+      settingsPairOnOpen.value = false
+      fullAreaView.value = 'settings'
+      return
+    }
+    const finish = () => {
+      if (revision !== mobileNavRevision) return
+      fullAreaView.value = null
+      if (key === 'chat') {
+        backToMobileChatList()
+        return
+      }
+      const target = protagonistSession.value
+      if (!target) return
+      mobileChatSurface.value = 'detail'
+      if (activeSessionId.value !== target.id) void selectSession(target.id)
+    }
+    if (activePluginMode.value) {
+      void selectAppMode(coreAppMode).then(finish).catch(error => { composerErrorText.value = messageFromError(error) })
+    } else finish()
+  })
 }
 const shouldHideComposer = computed(() => Boolean(fullAreaView.value) || showCoreStartPage.value || mobileChatListOpen.value || readPluginSurface(activePluginSurface.value?.hideComposer, false) || Boolean(splitEnabled.value && !workspace.state.hidden && workspace.state.mainTab) || Boolean(appRuntime.platform === 'mobile' && mobilePageId.value))
 const recentCoreProjects = computed<CoreRecentProject[]>(() => {
@@ -3920,6 +4015,7 @@ async function refreshProjects() {
 
 function handleProjectsSynced(): void {
   void refreshProjects()
+  void sidebarOrderSync.refresh()
 }
 
 async function refreshSessions() {
@@ -6219,9 +6315,11 @@ const primaryPageBindings = computed(() => {
   const request = composerModelCreate.value
   const bindings = pageBindings.value
   const reopenLocalModel = requestedLocalModelView.value
-  if (!request && !reopenLocalModel) return bindings
+  const more = appRuntime.platform === 'mobile' ? { onOpenMobileMore: openFromMobileMore } : {}
+  if (!request && !reopenLocalModel) return { ...bindings, settings: { ...bindings.settings, ...more } }
   return { ...bindings, settings: {
     ...bindings.settings,
+    ...more,
     modelCreateRequest: request,
     reopenLocalModel,
     onLocalModelViewHandled: () => { requestedLocalModelView.value = false },
@@ -6283,7 +6381,8 @@ onMounted(() => {
     threadScroll.reset()
     void threadScroll.scrollToBottom(true)
   }, { immediate: true })
-  void loadInitialData()
+  window.addEventListener('focus', refreshSidebarOrderOnFocus)
+  void loadInitialData().then(() => sidebarOrderSync.refresh())
   // user:“类似的时序问题不要再犯，检查”+(手机从后台回来时隧道可能已经断了、数据可能
   // 还是启动前那份：给没读到的启动数据一次立刻补齐的机会，而不是等用户重开应用)。
   document.addEventListener('visibilitychange', () => {
@@ -6292,6 +6391,7 @@ onMounted(() => {
     scheduleStartupReconcile(true)
     // 回到前台先对一次会话列表：期间可能有别的设备动过它。
     void refreshSessions().catch(() => undefined)
+    void sidebarOrderSync.refresh()
   })
   startSessionListPolling()
   // External config edits and model substitutions must reach the user even
@@ -6335,6 +6435,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('focus', refreshSidebarOrderOnFocus)
+  sidebarOrderSync.reset()
   window.removeEventListener('dragover', handleWindowDragOver)
   window.removeEventListener('dragleave', handleWindowDragLeave)
   window.removeEventListener('drop', handleWindowDrop)

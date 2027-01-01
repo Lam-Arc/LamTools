@@ -3026,13 +3026,14 @@ def create_core_agent_operations(
     from lamtools_core.app.wiki_library import read_wiki_article, scan_wiki, wiki_tree
 
     async def library_wiki_list(request: OperationRequest) -> OperationResult:
-        articles = scan_wiki()
-        return OperationResult(name=request.name, payload={"articles": articles, "navigation": wiki_tree(articles)})
+        articles = await asyncio.to_thread(scan_wiki)
+        navigation = await asyncio.to_thread(wiki_tree, articles)
+        return OperationResult(name=request.name, payload={"articles": articles, "navigation": navigation})
 
     async def library_wiki_read(request: OperationRequest) -> OperationResult:
         payload = request.payload if isinstance(request.payload, dict) else {}
         try:
-            article = read_wiki_article(str(payload.get("slug") or ""))
+            article = await asyncio.to_thread(read_wiki_article, str(payload.get("slug") or ""))
         except ValueError as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(name=request.name, payload=article)

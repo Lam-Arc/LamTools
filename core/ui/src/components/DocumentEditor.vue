@@ -177,20 +177,23 @@ function trackSelection(): void {
 }
 
 /** 用一次 replaceRange 落地，并把光标放回可继续输入的位置。 */
-function replaceRange(start: number, end: number, text: string, caret = text.length): void {
+function replaceRange(start: number, end: number, text: string, caret = text.length, selectionEnd = caret): void {
   const element = current()
   if (!element) return
+  const direction = element.selectionDirection
   const next = props.modelValue.slice(0, start) + text + props.modelValue.slice(end)
   emit('update:modelValue', next)
   void nextTick(() => {
+    if (element !== current()) return
     element.focus()
-    element.setSelectionRange(start + caret, start + caret)
+    element.setSelectionRange(start + caret, start + selectionEnd, direction)
   })
 }
 
 function lineBounds(value: string, start: number, end: number): { from: number; to: number } {
-  const from = value.lastIndexOf('\n', Math.max(0, start - 1)) + 1
-  const nextBreak = value.indexOf('\n', end)
+  const from = start === 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1
+  // Selection ends are exclusive. A trailing newline does not select the next line.
+  const nextBreak = value.indexOf('\n', end > start ? end - 1 : end)
   return { from, to: nextBreak === -1 ? value.length : nextBreak }
 }
 
@@ -221,6 +224,8 @@ function apply(action: ToolAction): void {
 
 /** 回车续列表、Tab 缩进：都是写结构化文档时手最自然的动作。 */
 function onKeydown(event: KeyboardEvent): void {
+  // user:“优化现有的，但是不加新功能”+(输入法选字时，回车、缩进和快捷键都留给输入法处理。)
+  if (event.isComposing || event.keyCode === 229) return
   const element = current()
   if (!element) return
 
@@ -251,20 +256,26 @@ function onKeydown(event: KeyboardEvent): void {
     return
   }
 
-  if (event.key === 'Tab' && !event.shiftKey) {
+  if (event.key === 'Tab') {
     event.preventDefault()
     const start = element.selectionStart
-    replaceRange(start, element.selectionEnd, '  ', 2)
-    return
-  }
-  if (event.key === 'Tab' && event.shiftKey) {
-    event.preventDefault()
-    const value = props.modelValue
-    const start = element.selectionStart
-    const { from } = lineBounds(value, start, start)
-    if (value.slice(from, from + 2) === '  ') {
-      replaceRange(from, from + 2, '', 0)
+    const end = element.selectionEnd
+    if (start === end && !event.shiftKey) {
+      replaceRange(start, end, '  ')
+      return
     }
+    // user:“优化现有的，但是不加新功能”+(选中文本后缩进不能覆写原文，反向缩进保留选区。)
+    const value = props.modelValue
+    const { from, to } = lineBounds(value, start, end)
+    const block = value.slice(from, to)
+    const unindent = event.shiftKey
+    const next = unindent ? block.replace(/^  /gm, '') : block.replace(/^/gm, '  ')
+    if (next === block) return
+    const firstShift = unindent ? (block.startsWith('  ') ? -2 : 0) : 2
+    const begin = Math.max(0, start - from + firstShift)
+    const lastLine = next.lastIndexOf('\n') + 1
+    const finish = Math.max(lastLine, end - from + next.length - block.length)
+    replaceRange(from, to, next, begin, finish)
     return
   }
 

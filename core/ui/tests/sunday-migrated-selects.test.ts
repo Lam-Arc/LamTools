@@ -4,7 +4,7 @@ import RemoteSessionControls from '@/components/RemoteSessionControls.vue'
 import ReceiveToLibrary from '@/file-library/ReceiveToLibrary.vue'
 
 enableAutoUnmount(afterEach)
-async function choose(trigger: DOMWrapper<Element>, label: string) {
+async function choose(trigger: Pick<DOMWrapper<Element>, 'trigger'>, label: string) {
   await trigger.trigger('click')
   await flushPromises()
   const item = Array.from(document.querySelectorAll<HTMLButtonElement>('.ui-select-menu:not([inert]) button.ui-select-option'))

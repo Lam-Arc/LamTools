@@ -23,6 +23,7 @@ from lamtools_core.tool.optional_arguments import optional_string
 from lamtools_core.tool.outside_access import outside_access_granted
 from lamtools_core.tool.command_runner import (
     _BackgroundHttpProbe,
+    CommandShell,
     _cleanup_background_http_probe,
     _extract_local_server_port,
     _is_local_tcp_port_listening,
@@ -87,6 +88,46 @@ def split_command_for_path_validation(command: str, *, shell_kind: str = "bash")
     if token:
         tokens.append("".join(token))
     return tokens
+
+
+def _posix_compound_command(command: str) -> bool:
+    """Detect unquoted control operators, not literal argv text.
+
+    Every operator accepted here already raises the original command to
+    approval level 3. Keep simple commands on the existing direct argv path.
+    This is routing, not a security parser or a change to approval policy.
+    """
+    quote = ""
+    escaped = False
+    compound = False
+    previous_redirect = False
+    index = 0
+    while index < len(command):
+        char = command[index]
+        redirect = False
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "&":
+            if command[index:index + 2] == "&&":
+                compound = True
+                index += 1
+            elif previous_redirect:
+                compound = True  # file descriptor duplication (2>&1)
+            else:
+                raise ValueError("Use background=true for a tracked background process, not shell '&'")
+        elif char in ";|<>\n":
+            compound = True
+            redirect = char in "<>"
+        previous_redirect = redirect
+        index += 1
+    return compound
 
 
 def _invalid_command_syntax_error(exc: ValueError) -> str:
@@ -184,8 +225,8 @@ class CommandToolHandlers:
     async def run_command(self, call: ToolCall) -> ToolResult:
         """Execute a shell command inside *work_root*.
 
-        On Unix (Linux/macOS): commands are split via ``shlex.split`` and
-        executed without shell expansion.
+        On POSIX: simple commands use direct argv; approved compound commands
+        use the system shell for real control-operator semantics.
 
         On Windows: use the persisted shell preference, or automatically prefer
         WSL, then Git Bash, then Windows PowerShell 5.1.
@@ -273,6 +314,12 @@ class CommandToolHandlers:
                 status="failed", error=f"Invalid timeout value: {timeout}",
             )
 
+        # Choose the execution mode from the original, approved command,
+        # never from rewritten skill paths that were not part of approval.
+        try:
+            posix_compound = sys.platform != "win32" and _posix_compound_command(command)
+        except ValueError as exc:
+            return ToolResult(call_id=call.id, name=call.name, status="failed", error=str(exc))
         command = _resolve_skill_script_paths(command, work_root, self._loaded_skill_roots)
 
         command_shell = resolve_command_shell()
@@ -300,6 +347,13 @@ class CommandToolHandlers:
             subprocess_env = network_subprocess_env()
             try:
                 argv = shlex.split(command)
+                if posix_compound:
+                    # Android exposes its system shell at /system/bin/sh.
+                    shell_path = "/bin/sh" if os.path.isfile("/bin/sh") else "/system/bin/sh"
+                    if not os.path.isfile(shell_path):
+                        raise ValueError("POSIX system shell unavailable; use separate command calls")
+                    command_shell = CommandShell("POSIX shell", shell_path, "posix-shell")
+                    argv = [shell_path, "-c", command]
             except ValueError as exc:
                 return ToolResult(
                     call_id=call.id, name=call.name,

@@ -65,9 +65,11 @@ def prerelease_update_allowed() -> bool:
         "on",
     }
 
+_ASSET_VERSION = r"(?P<version>\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)"
+
 #: Repository-owned Inno installer asset name (e.g. Sunday_0.3.2_x64-setup.exe).
 SETUP_ASSET_PATTERN = re.compile(
-    r"^Sunday_\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?_x64-setup\.exe$",
+    rf"^Sunday_{_ASSET_VERSION}_x64-setup\.exe$",
     re.IGNORECASE,
 )
 
@@ -75,11 +77,11 @@ SETUP_ASSET_PATTERN = re.compile(
 # Sunday_0.3.5_amd64.deb). AppImage is preferred below because it is portable
 # across distributions; the Debian package remains a useful native fallback.
 LINUX_APPIMAGE_ASSET_PATTERN = re.compile(
-    r"^Sunday_\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?_(?:amd64|x86_64)\.AppImage$",
+    rf"^Sunday_{_ASSET_VERSION}_(?:amd64|x86_64)\.AppImage$",
     re.IGNORECASE,
 )
 LINUX_DEB_ASSET_PATTERN = re.compile(
-    r"^Sunday_\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?_(?:amd64|x86_64)\.deb$",
+    rf"^Sunday_{_ASSET_VERSION}_(?:amd64|x86_64)\.deb$",
     re.IGNORECASE,
 )
 
@@ -232,26 +234,6 @@ class SourceUnavailable(Exception):
         self.latest_version = latest_version
 
 
-def _setup_asset(release: dict[str, Any]) -> str:
-    """Return the browser_download_url of the ``*-setup.exe`` asset, or empty."""
-    for asset in release.get("assets") or []:
-        name = str(asset.get("name") or "")
-        if SETUP_ASSET_PATTERN.search(name):
-            return str(asset.get("browser_download_url") or "")
-    return ""
-
-
-def _matching_asset(release: dict[str, Any], pattern: re.Pattern[str]) -> str:
-    """Return the first non-empty download URL matching ``pattern``."""
-    for asset in release.get("assets") or []:
-        name = str(asset.get("name") or "")
-        if pattern.search(name):
-            url = str(asset.get("browser_download_url") or "")
-            if url:
-                return url
-    return ""
-
-
 def _runtime_platform() -> str:
     """Return the supported update target for this process.
 
@@ -268,19 +250,22 @@ def _runtime_platform() -> str:
     return "unsupported"
 
 
-def _runtime_asset(release: dict[str, Any]) -> str:
-    """Return the download URL suitable for this runtime, or empty."""
-    target = _runtime_platform()
-    if target == "windows-x64":
-        return _setup_asset(release)
-    if target == "linux-x64":
-        appimage = _matching_asset(release, LINUX_APPIMAGE_ASSET_PATTERN)
-        if appimage:
-            return appimage
-        deb = _matching_asset(release, LINUX_DEB_ASSET_PATTERN)
-        if deb:
-            return deb
-    return ""
+def _runtime_asset(release: dict[str, Any], version: str) -> dict[str, Any] | None:
+    """Select one complete record so the URL, size and digest stay together."""
+    # user:“优化现有的，但是不加新功能”+(安装包须与发布标签完全对应，保留平台和格式优先级。)
+    patterns = {
+        "windows-x64": (SETUP_ASSET_PATTERN,),
+        "linux-x64": (LINUX_APPIMAGE_ASSET_PATTERN, LINUX_DEB_ASSET_PATTERN),
+    }.get(_runtime_platform(), ())
+    for pattern in patterns:
+        for asset in release.get("assets") or []:
+            if not isinstance(asset, dict):
+                continue
+            match = pattern.fullmatch(str(asset.get("name") or ""))
+            url = asset.get("browser_download_url")
+            if match and match["version"] == version and isinstance(url, str) and url.strip():
+                return asset
+    return None
 
 
 def _site_candidate() -> dict[str, Any]:
@@ -322,26 +307,21 @@ def _site_candidate() -> dict[str, Any]:
 def _github_candidate() -> dict[str, Any]:
     """Read the newest GitHub release, raising when it carries no usable asset."""
     release = _http_get_json(RELEASES_LATEST_URL)
-    version = str(release.get("tag_name") or "").lstrip("v").strip()
-    download_url = _runtime_asset(release)
+    version = str(release.get("tag_name") or "").strip().lstrip("vV")
     if not version:
         raise ValueError("release has no tag")
-    if not download_url:
+    asset = _runtime_asset(release, version)
+    if asset is None:
         raise SourceUnavailable(
             f"release {version} has no installer for {_runtime_platform()}", version
         )
     notes = str(release.get("body") or "").strip()
     if len(notes) > NOTES_MAX_CHARS:
         notes = notes[:NOTES_MAX_CHARS].rstrip() + "…"
-    asset = next(
-        (item for item in release.get("assets") or []
-         if item.get("browser_download_url") == download_url),
-        {},
-    )
     digest = str(asset.get("digest") or "").removeprefix("sha256:").lower()
     return {
         "version": version,
-        "download_url": download_url,
+        "download_url": asset["browser_download_url"].strip(),
         "release_url": RELEASES_PAGE_URL,
         "release_notes": notes,
         "published_at": str(release.get("published_at") or ""),

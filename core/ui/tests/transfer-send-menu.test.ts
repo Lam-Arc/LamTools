@@ -21,7 +21,7 @@ function seedDevices(): void {
   ]))
 }
 
-function host(invoke: ReturnType<typeof vi.fn>) {
+function host(invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>) {
   return mount(SendToDeviceMenu, {
     props: { path: 'C:/work/报告.pdf', name: '报告.pdf', size: 2048, invoke },
   })

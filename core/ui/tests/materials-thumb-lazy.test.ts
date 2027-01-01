@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import MaterialsView from '../src/components/MaterialsView.vue'
+import type { TransportHttpRequest, TransportHttpResponse } from '../src/transport'
 
 /**
  * user:“把这个做成按需加载”+(资料库只给滚进视野的卡片取封面)。
@@ -49,7 +50,8 @@ function imageArtifacts(count: number) {
 }
 
 function setup(artifacts = imageArtifacts(6)) {
-  const request = vi.fn(async () => ({
+  // user:“优化现有的，但是不加新功能”+(缩略图参数与延迟回包均按实际传输接口检查。)
+  const request = vi.fn(async (_input: TransportHttpRequest): Promise<TransportHttpResponse> => ({
     status: 200,
     headers: { 'content-type': 'image/jpeg' },
     body: new Uint8Array([1, 2, 3]),
@@ -90,7 +92,7 @@ describe('MaterialsView lazy thumbnails', () => {
     await settle()
 
     expect(request).toHaveBeenCalledTimes(1)
-    const sent = request.mock.calls[0][0] as unknown as { path: string }
+    const sent = request.mock.calls[0][0]
     expect(sent.path).toContain('thumb=1')
     expect(sent.path).toContain('a2')
 
@@ -151,7 +153,7 @@ describe('MaterialsView lazy thumbnails', () => {
       observer.emit(revised[0].element, true)
       await settle()
       expect(request).toHaveBeenCalledTimes(3)
-      const sent = request.mock.calls[2][0] as unknown as { path: string; cache: string }
+      const sent = request.mock.calls[2][0]
       expect(sent.path).toContain('a0')
       expect(sent.cache).toBe('no-cache')
     } finally { wrapper.unmount() }
@@ -164,7 +166,7 @@ describe('MaterialsView lazy thumbnails', () => {
     const artifacts = imageArtifacts(1)
     Object.assign(artifacts[0], { updated_at: 'before' })
     const { wrapper, request } = setup(artifacts)
-    let finishOld!: (value: { status: number; headers: Record<string, string>; body: Uint8Array }) => void
+    let finishOld!: (value: TransportHttpResponse) => void
     request.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
     try {
       await settle()

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import stat
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -59,7 +60,7 @@ async def handle_process_list_operation(
             response=rpc_error(request_id, code=INVALID_REQUEST, message="thread_id is required")
         )
     registry = _background_process_registry_of(context)
-    statuses = registry.list_status(session_id=thread_id)
+    statuses = await asyncio.to_thread(registry.list_status, session_id=thread_id)
     return CoreLiveOperationOutcome(
         response=rpc_result(request_id, {"processes": [status_to_dict(status) for status in statuses]})
     )
@@ -131,7 +132,7 @@ async def handle_process_forget_operation(
     if pid <= 0:
         return _invalid_pid_response(request_id, params.get("pid"))
     registry = _background_process_registry_of(context)
-    removed = registry.forget(thread_id, pid)
+    removed = await asyncio.to_thread(registry.forget, thread_id, pid)
     if removed:
         await _publish_process_changed(context, thread_id, pid, "forgotten")
     return CoreLiveOperationOutcome(response=rpc_result(request_id, {"pid": pid, "removed": removed}))
@@ -167,8 +168,9 @@ async def handle_process_log_operation(
         max_bytes = 8192
     max_bytes = max(256, min(max_bytes, 262144))
     registry = _background_process_registry_of(context)
+    statuses = await asyncio.to_thread(registry.list_status, session_id=thread_id)
     status = next(
-        (item for item in registry.list_status(session_id=thread_id) if item.record.pid == pid),
+        (item for item in statuses if item.record.pid == pid),
         None,
     )
     if status is None:
@@ -181,35 +183,43 @@ async def handle_process_log_operation(
             )
         )
     path_text = status.record.stdout_log if stream == "stdout" else status.record.stderr_log
-    path = Path(path_text) if path_text else None
-    if path is None or not path.is_file():
-        return CoreLiveOperationOutcome(
-            response=rpc_result(request_id, {
-                "pid": pid,
-                "stream": stream,
-                "path": path_text,
-                "content": "",
-                "truncated": False,
-                "missing": True,
-            })
-        )
-    size = path.stat().st_size
-    truncated = size > max_bytes
-    with path.open("rb") as handle:
-        if truncated:
-            handle.seek(-max_bytes, os.SEEK_END)
-        content = handle.read(max_bytes).decode("utf-8", errors="replace")
+    try:
+        result = await asyncio.to_thread(_read_process_log, path_text, max_bytes)
+    except OSError as exc:
+        return CoreLiveOperationOutcome(response=rpc_error(
+            request_id, code=INVALID_REQUEST, message=f"Unable to read process {stream} log: {exc}",
+            data={"code": "PROCESS_LOG_READ_FAILED", "pid": pid, "stream": stream},
+        ))
+    return CoreLiveOperationOutcome(response=rpc_result(request_id, {
+        "pid": pid, "stream": stream, **result,
+    }))
+
+
+def _read_process_log(path_text: str, max_bytes: int) -> dict[str, Any]:
+    missing = {"path": path_text, "content": "", "truncated": False, "missing": True}
+    if not path_text:
+        return missing
+    path = Path(path_text)
+    try:
+        # Avoid trying to read directories or other non-regular paths.
+        if not stat.S_ISREG(path.stat().st_mode):
+            return missing
+        with path.open("rb") as handle:
+            # A live log may rotate or truncate between the metadata check
+            # and open. Use the actual opened file, not stale path metadata.
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                return missing
+            truncated = info.st_size > max_bytes
+            if truncated:
+                # Absolute offset avoids invalid negative seeks if the writer
+                # truncates the log before this read.
+                handle.seek(info.st_size - max_bytes)
+            content = handle.read(max_bytes).decode("utf-8", errors="replace")
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return missing
     if truncated:
         newline = content.find("\n")
         if 0 <= newline < len(content) - 1:
             content = content[newline + 1:]
-    return CoreLiveOperationOutcome(
-        response=rpc_result(request_id, {
-            "pid": pid,
-            "stream": stream,
-            "path": str(path),
-            "content": content,
-            "truncated": truncated,
-            "missing": False,
-        })
-    )
+    return {"path": str(path), "content": content, "truncated": truncated, "missing": False}

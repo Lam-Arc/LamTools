@@ -769,7 +769,6 @@ watch(
         border: '2px dashed color-mix(in srgb, var(--blue, #3b82f6) 88%, transparent)',
         boxSizing: 'border-box',
         borderRadius: 'var(--radius)',
-        cornerShape: 'var(--sunday-g2-corner, superellipse(2))',
         pointerEvents: 'none',
         zIndex: 'calc(var(--z-composer, 40) + 2)',
       }"
@@ -791,7 +790,6 @@ watch(
         border: '2px dashed color-mix(in srgb, var(--theme-main-text) 55%, transparent)',
         boxSizing: 'border-box',
         borderRadius: 'var(--radius)',
-        cornerShape: 'var(--sunday-g2-corner, superellipse(2))',
         pointerEvents: 'none',
         zIndex: 50,
       }"
@@ -800,3 +798,11 @@ watch(
 
   </div>
 </template>
+
+<style scoped>
+/* user:“优化现有的，但是不加新功能”+(预览沿用原有圆角形状，由样式表提供以保持类型兼容)。 */
+.ws2-pin-preview,
+.ws2-drop-preview {
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
+</style>

@@ -13,8 +13,8 @@
 # word while the app had already quit. That is the 0.3.38 update failure.
 #
 # Who may be ended, and who may not:
-#   * executed from the install directory        -> Sunday's own program, ended
-#   * has a module loaded from the install dir   -> running our code, ended
+#   * executes one of the program files          -> Sunday's own program, ended
+#   * has a program module loaded                -> running our code, ended
 #   * legacy uninstaller by name + command line  -> it is uninstalling us, ended
 #   * anything else, even holding a data file   -> reported only, never killed
 # The last rule is what keeps an unrelated editor, agent process or scanner that
@@ -40,6 +40,9 @@ param(
     # Compiled when the installer is built: runtime compilation (Add-Type) needs
     # csc.exe, which locked-down machines block - including the reporting one.
     [string]$AssemblyPath = '',
+    [switch]$CrossDesk,
+    [switch]$CrossDeskPolicy,
+    [switch]$OfficeNotice,
     [int]$GraceSeconds = 6,
     [int]$ForceWaitSeconds = 8,
     [int]$MaxEntries = 12
@@ -62,10 +65,40 @@ function Normalize-Path([string]$path) {
     try { return [System.IO.Path]::GetFullPath($path).TrimEnd('\') } catch { return $path.TrimEnd('\') }
 }
 
-# Compare on a "directory + backslash" prefix so P:\AI\Lam cannot match P:\AI\LamCore.
-function Test-Under([string]$candidate, [string]$prefix) {
-    if ([string]::IsNullOrWhiteSpace($candidate)) { return $false }
-    return $candidate.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)
+# Only the files replaced or retired by Sunday.iss are program files. A
+# portable installation keeps projects and user data next to the executable.
+function Get-ProgramFiles([string]$root) {
+    $names = @('Sunday.exe', 'sunday-p2p.exe', 'lamcore.exe', 'THIRD-PARTY-NOTICES.txt',
+               'cleanup-constant-db.ps1', 'cleanup_constant_db.py')
+    if ($CrossDesk) {
+        $names += 'wgc_plugin.dll'
+        $runtime = Get-Item -LiteralPath (Join-Path $root 'crossdesk-runtime') -Force -ErrorAction SilentlyContinue
+        if ($runtime -and -not ($runtime.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            $names += @('crossdesk-runtime\sunday_crossdesk_host.dll', 'crossdesk-runtime\slint_cpp.dll')
+        }
+    }
+    if ($CrossDeskPolicy) { $names += 'crossdesk-official-deployment.json' }
+    if ($OfficeNotice) { $names += 'LibreOffice-NOTICE.txt' }
+    foreach ($name in $names) {
+        $file = Get-Item -LiteralPath (Join-Path $root $name) -Force -ErrorAction SilentlyContinue
+        if ($file -and -not $file.PSIsContainer -and -not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            $file
+        }
+    }
+    $pending = New-Object 'System.Collections.Generic.Stack[string]'
+    foreach ($name in @('sunday-backend', 'lamcore-backend', 'LamCore')) {
+        $tree = Get-Item -LiteralPath (Join-Path $root $name) -Force -ErrorAction SilentlyContinue
+        if ($tree -and $tree.PSIsContainer -and -not ($tree.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            $pending.Push($tree.FullName)
+        }
+    }
+    while ($pending.Count) {
+        foreach ($item in Get-ChildItem -LiteralPath ($pending.Pop()) -Force -ErrorAction SilentlyContinue) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            if ($item.PSIsContainer) { $pending.Push($item.FullName) }
+            else { $item }
+        }
+    }
 }
 
 function Escape-Cell([string]$value) {
@@ -153,7 +186,7 @@ function Find-ModuleHolders([string[]]$paths) {
                 foreach ($module in @($target.Modules)) {
                     $fileName = ''
                     try { $fileName = [string]$module.FileName } catch { continue }
-                    if ($fileName -and (Test-Under $fileName $prefix)) {
+                    if ($fileName -and $programFiles.ContainsKey($fileName)) {
                         $found[$candidate] = [pscustomobject]@{
                             Id = $candidate; Name = $target.ProcessName; Exe = ''; Source = 'module'; Ours = $true
                         }
@@ -173,7 +206,6 @@ try {
         Write-Report 3 | Out-Null
         exit 3
     }
-    $prefix = $dir + '\'
 
     Add-Report 'VERSION' @($version)
     Add-Report 'STAGE' @($Stage)
@@ -182,7 +214,8 @@ try {
     Add-Report 'PS_VERSION' @($PSVersionTable.PSVersion.ToString())
 
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue)
+    $files = @(Get-ProgramFiles $dir)
+    $programFiles = @{}
     Add-Report 'FILES' @([string]$files.Count)
 
     # --- 1. what does the installer actually need from each file? ------------
@@ -190,6 +223,7 @@ try {
     $readable = New-Object 'System.Collections.Generic.List[string]'
     $attributeFixed = 0
     foreach ($file in $files) {
+        $programFiles[$file.FullName] = $true
         $state = Test-FileAccess $file
         if ($state.Kind -eq 'clear') {
             $readable.Add($file.FullName)
@@ -252,6 +286,7 @@ try {
     # _unins.tmp and waits for the old app to exit. It may hold nothing of ours
     # while it waits, so it is also matched by name plus command line.
     $legacyNames = @('unins000.exe', 'unins001.exe', '_unins.tmp')
+    $legacyPattern = '(?:^|["=\s])' + [regex]::Escape($dir + '\') + 'unins[0-9]{3}\.exe(?:["\s]|$)'
     foreach ($legacyName in $legacyNames) {
         $candidates = @(Get-CimInstance Win32_Process -Filter ("Name='" + $legacyName + "'") -ErrorAction SilentlyContinue)
         foreach ($candidate in $candidates) {
@@ -259,8 +294,7 @@ try {
             if ($processId -le 8 -or $processId -eq $PID -or $holders.ContainsKey($processId)) { continue }
             $commandLine = ''
             if ($candidate.CommandLine) { $commandLine = [string]$candidate.CommandLine }
-            if (-not $commandLine -or
-                $commandLine.IndexOf($dir, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+            if ($commandLine -notmatch $legacyPattern) { continue }
             $exe = ''
             if ($candidate.ExecutablePath) { $exe = [string]$candidate.ExecutablePath }
             $holders[$processId] = [pscustomobject]@{
@@ -280,14 +314,14 @@ try {
         }
         $holder.Exe = $exe
         $ours = $holder.Ours
-        if (-not $ours -and $exe -and (Test-Under $exe $prefix)) { $ours = $true }
+        if (-not $ours -and $exe -and $programFiles.ContainsKey($exe)) { $ours = $true }
         if (-not $ours) {
             try {
                 $target = Get-Process -Id $holder.Id -ErrorAction Stop
                 foreach ($module in @($target.Modules)) {
                     $fileName = ''
                     try { $fileName = [string]$module.FileName } catch { continue }
-                    if ($fileName -and (Test-Under $fileName $prefix)) { $ours = $true; break }
+                    if ($fileName -and $programFiles.ContainsKey($fileName)) { $ours = $true; break }
                 }
             } catch { }
         }

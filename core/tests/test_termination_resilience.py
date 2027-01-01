@@ -77,6 +77,8 @@ async def test_repeated_termination_has_only_one_finalizer(monkeypatch):
         await release.wait()
 
     monkeypatch.setattr(turn_cancel, "_turn_cancel_finalizer", finalize)
+    from lamtools_core.app.live import params
+    monkeypatch.setattr(params, "_idle_control_turn", AsyncMock(return_value=("turn-1", False)))
     ctx = context(registry)
     try:
         await turn_cancel.handle_turn_terminate_operation(request_id=1,
@@ -123,24 +125,34 @@ async def test_database_failure_does_not_skip_members_or_other_cleanup(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_cancel_before_kernel_trace_initialization_preserves_cancellation(monkeypatch):
+@pytest.mark.parametrize("identity_known", [False, True])
+async def test_cancel_before_kernel_trace_initialization_preserves_cancellation(monkeypatch, identity_known):
     kernel = CoreLoopKernel(kit=None, llm_client=None, state_store=None, event_sink=None)
     entered = asyncio.Event()
+    identity = ("thread", "run", "turn")
 
     async def setup(self, turn_input):
+        if identity_known:
+            self._execution_identity = identity
         entered.set()
         await asyncio.Event().wait()
 
     monkeypatch.setattr(CoreLoopKernel, "_run", setup)
     persist = AsyncMock()
-    monkeypatch.setattr(CoreLoopKernel, "_persist_external_cancellation", persist)
-    task = asyncio.create_task(kernel.run(SimpleNamespace()))
+    monkeypatch.setattr(CoreLoopKernel, "_persist_detached_terminal", persist)
+    task = asyncio.create_task(kernel.run(SimpleNamespace(metadata={})))
     await entered.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    await asyncio.gather(*kernel._background_finalizers)
-    persist.assert_awaited_once()
+    await kernel.await_background_persistence()
+    if identity_known:
+        persist.assert_awaited_once_with(
+            identity, paused=False, tail=[], history_seq=None, run_span=None
+        )
+    else:
+        # Never write a terminal row against an execution we have not acquired.
+        persist.assert_not_awaited()
 
 
 @pytest.mark.asyncio

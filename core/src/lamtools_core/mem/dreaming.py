@@ -526,7 +526,13 @@ def _apply_core_document(
     merged = memory_library.merge_core_document(expected, text)
     if merged == expected:
         return False
-    memory_library.write_core_document(scope, work_root, merged, expected=expected)
+    try:
+        memory_library.write_core_document(scope, work_root, merged, expected=expected)
+    except memory_library.CoreDocumentChangedError:
+        # A manual edit/clear superseded this draft. Do not retry its historic
+        # turns or discard unrelated valid output. A busy write lock, I/O error,
+        # or other conflict must still propagate so genuine failures can retry.
+        return False
     return True
 
 

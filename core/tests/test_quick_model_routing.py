@@ -104,3 +104,93 @@ def test_ping_never_redirects_unavailable_selected_model(tmp_path, monkeypatch, 
         response = http.post("/api/core/quick/ask", json={"text": "test", "image_url": "data:image/png;base64,AA=="})
         assert response.status_code == 422, response.text
         assert calls == []
+
+
+@pytest.mark.parametrize("events,expected_text,expected_error", [
+    ([LLMStreamEvent(kind="content_delta", content="partial"),
+      LLMStreamEvent(kind="finish", finish_reason="length"),
+      LLMStreamEvent(kind="done")], "partial", "输出长度"),
+    ([LLMStreamEvent(kind="content_delta", content="partial", finish_reason="max_tokens"),
+      LLMStreamEvent(kind="done", metadata={"finish_reason": "stop"})], "partial", "输出长度"),
+    ([LLMStreamEvent(kind="content_delta", content="partial"),
+      LLMStreamEvent(kind="done", metadata={"finish_reason": "length"})], "partial", "输出长度"),
+    ([LLMStreamEvent(kind="refusal_delta", refusal="无法回答"),
+      LLMStreamEvent(kind="finish", finish_reason="content_filter"),
+      LLMStreamEvent(kind="done")], "无法回答", "内容限制"),
+    ([LLMStreamEvent(kind="content_delta", content="partial"),
+      LLMStreamEvent(kind="tool_call_delta"),
+      LLMStreamEvent(kind="finish", finish_reason="stop")], "partial", "工具"),
+    ([LLMStreamEvent(kind="content_delta", content="partial"),
+      LLMStreamEvent(kind="finish", finish_reason="pause_turn")], "partial", "未正常结束"),
+    ([LLMStreamEvent(kind="refusal_delta", refusal="无法回答"),
+      LLMStreamEvent(kind="finish", finish_reason="stop")], "无法回答", ""),
+    ([LLMStreamEvent(kind="content_delta", content="complete"),
+      LLMStreamEvent(kind="finish", finish_reason="end_turn")], "complete", ""),
+    ([LLMStreamEvent(kind="content_delta", content="complete"),
+      LLMStreamEvent(kind="done")], "complete", ""),
+    ([LLMStreamEvent(kind="content_delta", content="partial")], "partial", "提前结束"),
+], ids=["length", "anthropic-length-delta", "done-metadata", "filtered-refusal",
+        "unsolicited-tool", "pause-turn", "normal-refusal", "anthropic-stop",
+        "legacy-done", "disconnect"])
+def test_ping_distinguishes_terminal_state(tmp_path, monkeypatch, isolated_config_root,
+                                          events, expected_text, expected_error):
+    write_config(isolated_config_root, "text")
+    closed = []
+
+    async def stream(self, request):
+        try:
+            assert not request.tools
+            for event in events:
+                yield event
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", stream)
+    app = create_core_agent_http_app(model_id="chosen", core_db=tmp_path/"core.db",
+        data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+    with TestClient(app) as http:
+        remember_scene_model(SCENE_CHAT, "chosen")
+        before = http.get("/api/core/sessions").json()
+        response = http.post("/api/core/quick/ask", json={"text": "test"})
+        assert response.status_code == 200
+        records = [json.loads(line) for line in response.text.splitlines()]
+        assert "".join(record.get("delta", "") for record in records) == expected_text
+        if expected_error:
+            assert expected_error in records[-1].get("error", "")
+            assert not any(record.get("done") for record in records)
+        else:
+            assert records[-1] == {"done": True}
+            assert not any(record.get("error") for record in records)
+        assert closed == [True]
+        assert http.get("/api/core/sessions").json() == before
+
+
+@pytest.mark.parametrize("status,reason,expected", [
+    ("incomplete", "max_output_tokens", "输出长度"),
+    ("incomplete", "content_filter", "内容限制"),
+    ("completed", None, ""),
+])
+def test_ping_responses_wire_terminal_status(monkeypatch, status, reason, expected):
+    # Exercise the actual Core HTTP client and SSE normalizer with a mock
+    # provider transport, then consume the same NDJSON route the UI uses.
+    from fastapi import FastAPI
+    from lamtools_core.app.quick_tools import quick_tool_router
+    from test_responses_terminal_status import make_client
+
+    owner, calls, recorded = make_client(monkeypatch, status, reason, done=True)
+    records = [{"model_record_id": "record", "output_type": "text",
+                "capability": "text", "has_api_key": True}]
+    app = FastAPI()
+    app.include_router(quick_tool_router(owner, lambda: records, lambda: "record"), prefix="/api/core")
+    with TestClient(app) as http:
+        response = http.post("/api/core/quick/ask", json={"text": "test"})
+    assert response.status_code == 200
+    frames = [json.loads(line) for line in response.text.splitlines()]
+    assert frames[0] == {"delta": "Partial"}
+    if expected:
+        assert expected in frames[-1]["error"]
+        assert not any(frame.get("done") for frame in frames)
+    else:
+        assert frames[-1] == {"done": True}
+    assert calls == [True]
+    assert len(recorded) == 1 and recorded[0].total_tokens == 16

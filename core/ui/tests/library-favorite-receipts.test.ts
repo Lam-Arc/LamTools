@@ -9,7 +9,8 @@ async function fixture(count: number, failAt?: number, nullReceipt = false) {
   const saved = new Set<string>()
   const requests: string[] = []
   let failed = false
-  const requestRpc = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
+  // user:“不要改别人要实现的功能”+(模拟真实请求允许预览和收藏返回不同结构。)
+  const requestRpc = vi.fn(async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
     if (method === 'libraryfs.browse') {
       const offset = Number(params.offset ?? 0), limit = Number(params.limit ?? 200)
       return { path: root, entries: rows.slice(offset, offset + limit), total: count, truncated: offset + limit < count }
@@ -100,13 +101,14 @@ it('does not report a single preview favorite saved when the asset receipt is nu
 
 it('does not restart a favorite batch while the first write is pending', async () => {
   const f = await fixture(1)
-  let release!: (value: { asset: { asset_id: string; favorite: boolean } }) => void
+  type Receipt = { asset: { asset_id: string; favorite: boolean } }
+  let release!: (value: Receipt) => void
   try {
     // Open selection before intercepting the first mutation (preview also uses RPC).
     f.requestRpc.mockReset()
     f.requestRpc.mockImplementation(async (method: string) => {
       if (method === 'libraryfs.preview') return { path: f.rows[0].path, name: f.rows[0].name, text: 'fixture' }
-      if (method === 'libraryfs.asset.update') return await new Promise(resolve => { release = resolve })
+      if (method === 'libraryfs.asset.update') return new Promise<Receipt>(resolve => { release = resolve })
       return {}
     })
     await f.selectAll()

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { remoteDiagnosticError, remoteExpected } from '@/helpers/remoteConnectionFeedback'
 import RemoteConnectionProgress from './RemoteConnectionProgress.vue'
 import { ArrowLeft, Keyboard, Monitor, MousePointer2, PlugZap, Settings2, X } from 'lucide-vue-next'
 import CoreMessageSurface from './CoreMessageSurface.vue'
@@ -29,6 +30,7 @@ import '@/styles/remote-message-surface.css'
 type RemoteDesktopTransport = (request: TransportHttpRequest) => Promise<TransportHttpResponse>
 const props = defineProps<{
   paired: boolean
+  connectionDiagnostic?: string
   diagnosticContext?: object
   createDetachedDiagnosticSender?: (peer:string, session:string) => OriginalDiagnosticSender | undefined
   requireOriginal?: boolean
@@ -43,6 +45,11 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const status = ref<'idle' | 'requesting' | 'pending' | 'active' | 'error'>('idle')
 const message = ref('')
+const connectionFeedback = ref('')
+let feedbackStartedAt = 0
+let feedbackRequestStarted = false
+let feedbackRequestReceipt = ''
+let feedbackRequestError = ''
 type OpenFailure = 'permission' | 'busy' | 'unavailable' | 'viewer' | 'reauthorize'
 const openFailure = ref<OpenFailure>()
 const openFailures = {
@@ -1218,6 +1225,19 @@ watch([startupStage, startupEpoch], ([stage], _, onCleanup) => {
 })
 function disconnect(reason = '', failure?: OpenFailure, diagnosticReason: ViewerDiagnosticReason = reason ? 'failed' : 'closed',
   ownedRecoveryStop?: Promise<TransportHttpResponse | undefined>) {
+  if (reason) {
+    const stages = feedbackRequestStarted ? originalTrace.map(row => '+' + row.ms + 'ms ' + row.stage).join('\n') : ''
+    connectionFeedback.value = [
+      props.connectionDiagnostic,
+      'Viewer failure: ' + (failure ?? diagnosticReason),
+      'Viewer stage: ' + (startupStage.value ?? status.value),
+      'Elapsed: ' + Math.max(0, Math.round(performance.now() - feedbackStartedAt)) + 'ms',
+      'Native viewer available: ' + Boolean(props.nativeMedia?.port.crossDesk),
+      feedbackRequestReceipt,
+      feedbackRequestError,
+      stages,
+    ].filter(Boolean).join('\n')
+  }
   ++task
   clearTimeout(timer)
   clearInterval(diagnosticsTimer)
@@ -1347,6 +1367,9 @@ async function start(replace?: OriginalReplacement) {
   if (!props.paired || status.value === 'requesting') return
   const current = ++task
   ++startupEpoch.value
+  feedbackStartedAt = performance.now()
+  feedbackRequestStarted = false
+  feedbackRequestReceipt = feedbackRequestError = connectionFeedback.value = ''
   if (!replace) hasOpenedPicture.value = false
   status.value = 'requesting'
   message.value = ''
@@ -1385,6 +1408,7 @@ async function start(replace?: OriginalReplacement) {
     if (originalCandidate && selected) beginOriginalField(selected.peer,sessionTransport)
     const requested = performance.now()
     requestUnresolved = true
+    feedbackRequestStarted = originalCandidate
     if (originalCandidate) ownedOriginalStamp('request-start', Boolean(replace))
     const response = await call('/request', 'POST')
     requestUnresolved = false
@@ -1393,6 +1417,9 @@ async function start(replace?: OriginalReplacement) {
     // A late response to an abandoned start must not terminate the user's
     // current connection. The server expires unattended sessions itself.
     if (current !== task || disposed) return
+    feedbackRequestReceipt = 'Desktop request HTTP ' + response.status +
+      '; state=' + (['pending','active','ended'].includes(reply.state) ? reply.state : 'unrecognized') +
+      '; engine=' + (['sunday-native','crossdesk'].includes(reply.engine) ? reply.engine : 'unrecognized')
     // user:“用户不应该感觉自己在两个应用来回切换”+(只接收已有 P2P 能直接建立的会话，不回退到第二套凭据或应用)。
     if (reply.engine !== undefined && reply.engine !== 'sunday-native' && reply.engine !== 'crossdesk') {
       return disconnect('电脑返回了当前 Sunday 未启用的远控引擎。')
@@ -1462,7 +1489,8 @@ async function start(replace?: OriginalReplacement) {
     connectedAt = performance.now()
     status.value = reply.state
     later(current, 0)
-  } catch {
+  } catch (error) {
+    if (current === task && !disposed) feedbackRequestError = 'Desktop request error: ' + remoteDiagnosticError(error)
     if (requestUnresolved && originalCandidate && current === task && !disposed) {
       ownedOriginalStamp('request-failed', Boolean(replace))
     }
@@ -2301,7 +2329,7 @@ onBeforeUnmount(() => {
       <RemoteConnectionProgress v-else
         :title="status === 'error' ? (openFailure ? openFailures[openFailure].title : '未能连接电脑') : startupTitle"
         :detail="status === 'error' ? message : startupDetail"
-        :failed="status === 'error'" :retry="!openFailure || openFailures[openFailure].retry"
+        :failed="status === 'error'" :retry="!openFailure || openFailures[openFailure].retry" :diagnostics="connectionFeedback" steps="Remote Desktop > open selected paired computer > request and display desktop" :expected="remoteExpected"
         @cancel="close" @retry="retry"
       />
     </div>

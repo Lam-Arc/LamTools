@@ -286,50 +286,69 @@ function resolveOutputPort(definition: WorkflowDef, portIds: Map<string, string>
   return { nodeId, portId: portIds.get(`${node.id}:out:${port.name}`) || port.id || port.name, name: port.name || 'result', type: port.type || 'any' }
 }
 
+type CanvasBucket = 'groups' | 'reroutes' | 'annotations'
+
+// user:“优化现有的，但是不加新功能”+(可选字段以编辑结果为准，清空后不能从旧记录或其别名恢复。)
+const OPTIONAL_CANVAS_FIELDS = [
+  'parent_id', 'parentId', 'parent', 'group_id', 'groupId', 'color', 'collapsed', 'z_index', 'zIndex',
+]
+
+function projectCanvasRecord(bucket: CanvasBucket, item: Record<string, unknown>, index: number) {
+  const kind = bucket === 'reroutes' ? 'reroute' : item.kind || (bucket === 'groups' ? 'group' : 'note')
+  return normalizeCanvasElement({ ...item, kind }, `${bucket.slice(0, -1)}-${index + 1}`)
+}
+
 function canvasFromElements(elements: WorkflowCanvasElement[] | undefined, base: WorkflowDocumentCanvas): WorkflowDocumentCanvas {
-  if (!elements?.length) return base
-  const groups = [...base.groups]
-  const reroutes = [...base.reroutes]
-  const annotations = [...base.annotations]
-  const upsert = (target: Array<Record<string, unknown>>, element: WorkflowCanvasElement, fallbackKind: string): void => {
-    const value: Record<string, unknown> = {
+  // user:“优化现有的，但是不加新功能”+(缺少画布投影时沿用原文档，显式空数组则删除所有可编辑元素。)
+  if (!Array.isArray(elements)) return base
+  const pending: Record<CanvasBucket, Map<string, Record<string, unknown>>> = {
+    groups: new Map(), reroutes: new Map(), annotations: new Map(),
+  }
+  for (const element of elements) {
+    const bucket = element.kind === 'group' || element.kind === 'frame' ? 'groups'
+      : element.kind === 'reroute' ? 'reroutes' : 'annotations'
+    pending[bucket].set(element.id, {
       id: element.id,
       title: element.title,
       text: element.text,
       position: { ...element.position },
       width: element.width,
       height: element.height,
-      ...(fallbackKind === 'reroute' ? {} : { kind: element.kind }),
+      ...(bucket === 'reroutes' ? {} : { kind: element.kind }),
       ...(element.color ? { color: element.color } : {}),
       ...(element.parent_id ? { parent_id: element.parent_id } : {}),
       ...(element.collapsed !== undefined ? { collapsed: element.collapsed } : {}),
       ...(element.z_index !== undefined ? { z_index: element.z_index } : {}),
       ...(element.data ? { data: cloneRecord(element.data) } : {}),
-    }
-    const index = target.findIndex((item, itemIndex) => (
-      normalizeCanvasElement({ ...item, kind: item.kind || fallbackKind }, `${fallbackKind}-${itemIndex + 1}`)?.id === element.id
-    ))
-    if (index >= 0) target[index] = { ...target[index], ...value }
-    else target.push(value)
+    })
   }
-  for (const element of elements) {
-    if (element.kind === 'group' || element.kind === 'frame') upsert(groups, element, 'group')
-    else if (element.kind === 'reroute') upsert(reroutes, element, 'reroute')
-    else upsert(annotations, element, 'annotation')
+  function reconcile(bucket: CanvasBucket) {
+    const updates = pending[bucket]
+    // Match legacy positional ids before removing rows. An entry the editor
+    // cannot project is opaque, so its absence does not signal a deletion.
+    const retained = base[bucket].flatMap((item, index) => {
+      const projected = projectCanvasRecord(bucket, item, index)
+      if (!projected) return [item]
+      const update = updates.get(projected.id)
+      if (!update) return []
+      updates.delete(projected.id)
+      const merged = { ...item, ...update }
+      for (const field of OPTIONAL_CANVAS_FIELDS) {
+        if (!Object.prototype.hasOwnProperty.call(update, field)) delete merged[field]
+      }
+      return [merged]
+    })
+    return [...retained, ...updates.values()]
   }
-  return { ...base, groups, reroutes, annotations }
+  return { ...base, groups: reconcile('groups'), reroutes: reconcile('reroutes'), annotations: reconcile('annotations') }
 }
 
 function canvasElementsFromDocument(canvas: WorkflowDocumentCanvas): WorkflowCanvasElement[] {
-  const raw: Array<[Record<string, unknown>, string]> = [
-    ...(canvas.groups || []).map((item, index) => [{ ...item, kind: item.kind || 'group' }, `group-${index + 1}`] as [Record<string, unknown>, string]),
-    ...(canvas.reroutes || []).map((item, index) => [{ ...item, kind: 'reroute' }, `reroute-${index + 1}`] as [Record<string, unknown>, string]),
-    ...(canvas.annotations || []).map((item, index) => [{ ...item, kind: item.kind || 'note' }, `annotation-${index + 1}`] as [Record<string, unknown>, string]),
-  ]
-  return raw.flatMap(([item, key]) => {
-    const normalized = normalizeCanvasElement(item, key)
+  const buckets: CanvasBucket[] = ['groups', 'reroutes', 'annotations']
+  return buckets.flatMap(bucket => (canvas[bucket] || []).flatMap((item, index) => {
+    const normalized = projectCanvasRecord(bucket, item, index)
     return normalized ? [normalized] : []
-  })
+  }))
 }
 
 function emptyCanvas(): WorkflowDocumentCanvas {
@@ -337,12 +356,14 @@ function emptyCanvas(): WorkflowDocumentCanvas {
 }
 
 function cloneCanvas(value: WorkflowDocumentCanvas): WorkflowDocumentCanvas {
+  const { viewport, node_views, groups, reroutes, annotations, ...extensions } = value || emptyCanvas()
   return {
-    viewport: { x: numberAt(value?.viewport, 'x'), y: numberAt(value?.viewport, 'y'), zoom: numberAt(value?.viewport, 'zoom', 1) },
-    node_views: cloneRecord(value?.node_views),
-    groups: Array.isArray(value?.groups) ? value.groups.map((item) => cloneRecord(item)) : [],
-    reroutes: Array.isArray(value?.reroutes) ? value.reroutes.map((item) => cloneRecord(item)) : [],
-    annotations: Array.isArray(value?.annotations) ? value.annotations.map((item) => cloneRecord(item)) : [],
+    ...cloneRecord(extensions),
+    viewport: { ...cloneRecord(viewport), x: numberAt(viewport, 'x'), y: numberAt(viewport, 'y'), zoom: numberAt(viewport, 'zoom', 1) },
+    node_views: cloneRecord(node_views),
+    groups: Array.isArray(groups) ? groups.map((item) => cloneRecord(item)) : [],
+    reroutes: Array.isArray(reroutes) ? reroutes.map((item) => cloneRecord(item)) : [],
+    annotations: Array.isArray(annotations) ? annotations.map((item) => cloneRecord(item)) : [],
   }
 }
 
@@ -438,7 +459,7 @@ export interface WorkflowDocumentController {
   update(definition: WorkflowDef, options?: WorkflowDocumentUpdateOptions): boolean
   undo(): WorkflowDef | null
   redo(): WorkflowDef | null
-  markSaved(definition?: WorkflowDef, revision?: WorkflowRevision): void
+  markSaved(definition?: WorkflowDef, revision?: WorkflowRevision, submitted?: WorkflowDef): void
   markSaveError(error: unknown, retryable?: boolean): void
   clearSaveError(): void
   markConflict(remote: WorkflowDef, message?: string): void
@@ -562,9 +583,41 @@ export function createWorkflowDocument(initial: WorkflowDef): WorkflowDocumentCo
     return cloneWorkflowDefinition(current)
   }
 
-  function markSaved(definition = current, nextRevision = revisionOf(definition)): void {
-    current = cloneWorkflowDefinition(definition)
-    savedFingerprint = workflowDefinitionFingerprint(current)
+  function markSaved(definition = current, nextRevision = revisionOf(definition), submitted = current): void {
+    // user:“优化现有的，但是不加新功能”+(保存只确认提交时的内容，后续编辑与撤销仍使用最新的版本号。)
+    const accepted = cloneWorkflowDefinition(definition)
+    if (nextRevision.value !== undefined) accepted.revision = nextRevision.value
+    if (nextRevision.updatedAt !== undefined) accepted.updated_at = nextRevision.updatedAt
+    const unchanged = current === submitted
+      || workflowDefinitionFingerprint(current) === workflowDefinitionFingerprint(submitted)
+    const savedCanvasIds = new Set(accepted.canvas_elements?.map(item => item.id))
+    // Undo/redo are graph edits. They must not undo the server's CAS revision,
+    // a rename or an exposure change that occurred outside the command stack.
+    function rebase(draft: WorkflowDef) {
+      if (accepted.revision === undefined) delete draft.revision
+      else draft.revision = accepted.revision
+      draft.updated_at = accepted.updated_at
+      if (submitted.name !== accepted.name) draft.name = accepted.name
+      if (submitted.exposed !== accepted.exposed) draft.exposed = accepted.exposed
+      if (submitted.tool_name !== accepted.tool_name) draft.tool_name = accepted.tool_name
+      if (accepted.document) {
+        // An undo may restore an element deleted by this save. Its original
+        // record carries vendor fields that the editor projection cannot place.
+        const previous = draft.document?.canvas
+        draft.document = previous && draft.canvas_elements?.some(item => !savedCanvasIds.has(item.id))
+          ? { ...accepted.document, canvas: previous }
+          : accepted.document
+      }
+    }
+    for (const stack of [undoStack, redoStack]) {
+      for (const command of stack) {
+        rebase(command.before)
+        rebase(command.after)
+      }
+    }
+    if (unchanged) current = accepted
+    else rebase(current)
+    savedFingerprint = workflowDefinitionFingerprint(accepted)
     revision = { ...nextRevision }
     saveError = null
     conflict = null

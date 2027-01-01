@@ -2378,6 +2378,8 @@ function modelUpdatePayload(model: CoreSettingsModel, enabled: boolean): CoreSet
     temperature: model.temperature ?? 0.2,
     thinking_supported: model.thinking_supported === true,
     thinking_budget: model.thinking_budget ?? 0,
+    // user:“不要改别人要实现的功能”+(启停只改变启用状态，保留原输出类型。)
+    output_type: model.output_type ?? 'text',
     capability: model.capability || '',
     notes: model.notes || '',
     enabled,

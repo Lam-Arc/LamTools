@@ -8,6 +8,7 @@ import DeviceFiles from './DeviceFiles.vue'
 import { deviceFileTransfer, type TransferDirection } from './device-transfer'
 
 const props = defineProps<{
+  embedded?: boolean
   peer: string
   name: string
   invoke: FileHostInvoke
@@ -39,13 +40,13 @@ function announceHeading() {
 
 onMounted(() => {
   // The panel lives inside the workbench, but the modal is in the browser's top layer.
-  dialog.value?.showModal()
+  if (!props.embedded) dialog.value?.showModal()
   closeButton.value?.focus()
 })
 onUnmounted(() => {
   lifetime.abort()
   current?.abort()
-  dialog.value?.close()
+  if (!props.embedded) dialog.value?.close()
 })
 
 function navigateBack() {
@@ -54,6 +55,7 @@ function navigateBack() {
   back()
 }
 
+defineExpose({navigateBack})
 function close() {
   lifetime.abort()
   current?.abort()
@@ -194,8 +196,8 @@ async function transferMany(items: Selection[]): Promise<string[]> {
 </script>
 
 <template>
-  <dialog ref="dialog" :class="['device-file-sheet', { 'device-file-sheet--full': mode }]" :aria-label="title"
-    @cancel.prevent="navigateBack" @click.self="close">
+  <component :is="embedded ? 'section' : 'dialog'" ref="dialog" :class="['device-file-sheet', { 'device-file-sheet--full': mode, 'device-file-sheet--inline':embedded }]" :aria-label="title"
+    @cancel.prevent="navigateBack" @click.self="!embedded && close()">
     <div class="device-file-sheet__content">
       <header v-if="!mode" class="device-file-sheet__header">
         <div class="device-file-sheet__title">
@@ -230,7 +232,7 @@ async function transferMany(items: Selection[]): Promise<string[]> {
           @pick-system="sendPicked" @back="back" />
       </div>
     </div>
-  </dialog>
+  </component>
 </template>
 
 <style scoped>
@@ -299,4 +301,6 @@ async function transferMany(items: Selection[]): Promise<string[]> {
 .device-file-sheet--full .device-file-sheet__header { margin: 0; padding: 0 14px 8px; }
 .device-file-sheet--full .device-file-sheet__body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .device-file-sheet--full .device-file-sheet__hint, .device-file-sheet--full .device-file-sheet__info, .device-file-sheet--full .device-file-sheet__error { margin: 0 18px; }
+.device-file-sheet.device-file-sheet--inline{position:static!important;inset:auto!important;margin:0!important;width:100%!important;max-width:none!important;max-height:none!important;height:auto!important;border:0;border-radius:0;box-shadow:none;background:transparent;overflow:visible;}
+.device-file-sheet--inline .device-file-sheet__content{padding:0;}
 </style>

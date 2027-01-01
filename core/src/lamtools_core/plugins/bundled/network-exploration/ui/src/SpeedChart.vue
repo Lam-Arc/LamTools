@@ -3,9 +3,11 @@
 import { computed, useId } from "vue";
 import { ArrowDown, ArrowUp, Activity } from "lucide-vue-next";
 import { rate, bytes } from "./session.mjs";
+// user:“优化现有的，但是不加新功能”+(空样本和有数据时共用同一条速率记录契约。)
+/** @typedef {{download: number, upload: number}} Sample */
 const props = defineProps({
-  history: { default: () => [] },
-  traffic: { default: null },
+  history: { type: /** @type {import('vue').PropType<Sample[]>} */ (Array), default: () => [] },
+  traffic: { type: /** @type {import('vue').PropType<Sample | null>} */ (Object), default: null },
   compact: Boolean,
 });
 const gradient = `nx-speed-${useId().replace(/:/g, "")}`;

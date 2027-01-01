@@ -213,7 +213,7 @@ def test_session_outline_cli_parser_and_human_output(monkeypatch, capsys) -> Non
             }],
         }
 
-    monkeypatch.setattr("lamtools_core.cli._invoke_live", fake_invoke)
+    monkeypatch.setattr("lamtools_core.cli_commands.connection._invoke_live", fake_invoke)
     args.raw = False
     assert asyncio.run(cmd_session_outline(args)) == 0
     output = capsys.readouterr().out

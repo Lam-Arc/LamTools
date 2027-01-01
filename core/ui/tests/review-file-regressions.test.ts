@@ -4,7 +4,7 @@ import { splitNative } from '../src/split/native'
 import { createDesktopFilePicker } from '../src/app/desktopFilePicker'
 import { flushPromises, mount } from '@vue/test-utils'
 import CoreSplitTextEditor from '../src/components/CoreSplitTextEditor.vue'
-import type { WorkspaceController } from '../src/workspace/context'
+import type { WorkspaceController } from '../src/workspace/types'
 
 vi.mock('../src/split/native', () => ({ splitNative: vi.fn() }))
 const stores: Array<ReturnType<typeof createSplitDocuments>> = []
@@ -26,7 +26,9 @@ afterEach(() => {
 // user:“修”+(复现审查中的桌面上传失效、另存为映射错配和重开旧内容，保护未保存草稿)。
 describe('reviewed file regressions', () => {
   it('returns selected file bytes for desktop library uploads', async () => {
-    const pending = createDesktopFilePicker(vi.fn()).pick({ multiple: true, source: 'file' })
+    const picker = createDesktopFilePicker(vi.fn())
+    if (!picker.pick) throw new Error('Desktop file picker missing')
+    const pending = picker.pick({ multiple: true, source: 'file' })
     const input = document.querySelector<HTMLInputElement>('input[type=file]')!
     expect(input).not.toBeNull()
     const file = new File(['library input'], 'note.txt', { type: 'text/plain' })
@@ -38,9 +40,11 @@ describe('reviewed file regressions', () => {
 
   it('keeps native path selection for chat attachments and handles cancellation', async () => {
     const pickPaths = vi.fn().mockResolvedValueOnce(['E:/project/a.md'])
-    expect(await createDesktopFilePicker(pickPaths).pickPaths!()).toEqual(['E:/project/a.md'])
+    const picker = createDesktopFilePicker(pickPaths)
+    if (!picker.pick || !picker.pickPaths) throw new Error('Desktop file picker missing')
+    expect(await picker.pickPaths()).toEqual(['E:/project/a.md'])
     expect(pickPaths).toHaveBeenCalledTimes(1)
-    const pending = createDesktopFilePicker(pickPaths).pick()
+    const pending = picker.pick()
     document.querySelector('input')!.dispatchEvent(new Event('cancel'))
     expect(await pending).toBeNull()
   })

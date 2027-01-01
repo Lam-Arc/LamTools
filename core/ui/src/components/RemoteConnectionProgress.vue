@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { remoteDiagnosticError } from '@/helpers/remoteConnectionFeedback'
 import ErrorFeedback from '@/components/ErrorFeedback.vue'
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import { nextTick, ref, watch } from 'vue'
@@ -10,6 +11,9 @@ const props = defineProps<{
   failed?: boolean
   retry?: boolean
   cancelLabel?: string
+  diagnostics?: string
+  steps?: string
+  expected?: string
 }>()
 defineEmits<{ cancel: []; retry: [] }>()
 
@@ -35,7 +39,7 @@ watch(() => Boolean(props.failed && props.retry), retryVisible => {
     <div class="remote-connection-progress__message" :role="failed ? 'alert' : 'status'" aria-atomic="true">
       <h3>{{ title }}</h3>
       <p v-if="detail">{{ detail }}</p>
-      <ErrorFeedback v-if="failed" area="Remote connection" :error="detail || title" />
+      <ErrorFeedback v-if="failed" area="Remote connection" :error="remoteDiagnosticError(detail || title)" :diagnostics="diagnostics" :steps="steps" :expected="expected" />
     </div>
     <div class="remote-connection-progress__actions">
       <button v-if="failed && retry" ref="retryButton" class="remote-connection-progress__retry" type="button" @click="$emit('retry')">重试</button>

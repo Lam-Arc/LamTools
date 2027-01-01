@@ -10,6 +10,10 @@ from pathlib import Path
 from typing import Awaitable, Callable, TypedDict
 from weakref import WeakValueDictionary
 
+import httpx
+
+from . import hf_download
+
 
 log=logging.getLogger(__name__)
 
@@ -29,6 +33,10 @@ class TransferRemoved(ValueError):
     """The user explicitly ended this transfer from the Download Center."""
 
 
+class CompletedAssetInvalid(ValueError):
+    """The completed file no longer matches its immutable download identity."""
+
+
 class PinnedTransfers:
     def __init__(self, call, *, resolve=None, poll_seconds: float = .35):
         self._call = call
@@ -41,6 +49,8 @@ class PinnedTransfers:
         self._pump_task: asyncio.Task | None = None
         self._controls: WeakValueDictionary = WeakValueDictionary()
         self._waiters: dict[asyncio.Task, PinnedSpec] = {}
+        self._waiter_errors: dict[asyncio.Task, tuple[str, int, hf_download.Limited]] = {}
+        self.sources = hf_download.Sources()
 
     @staticmethod
     def _fingerprint(path: Path):
@@ -53,17 +63,21 @@ class PinnedTransfers:
 
     async def _completed(self, target: Path, row) -> Path:
         if not target.is_file():
-            raise ValueError("已完成下载的本机文件不再可用。")
+            raise CompletedAssetInvalid("已完成下载的本机文件不再可用。")
         receipt = self._fingerprint(target)
         if receipt is not None and row.get("fingerprint") == receipt:
             return target
         def actual_sha():
             with target.open("rb") as file:
                 return hashlib.file_digest(file,"sha256").hexdigest()
-        if (target.stat().st_size > int(row["max_bytes"])
-                or await asyncio.to_thread(actual_sha) != row["sha256"]
-                or (receipt is not None and self._fingerprint(target) != receipt)):
+        size = target.stat().st_size
+        invalid = (size > int(row["max_bytes"])
+                   or (row.get("expected_bytes") is not None and size != row["expected_bytes"])
+                   or await asyncio.to_thread(actual_sha) != row["sha256"])
+        if receipt is not None and self._fingerprint(target) != receipt:
             raise ValueError("资源校验未通过。")
+        if invalid:
+            raise CompletedAssetInvalid("资源校验未通过。")
         return target
 
     def start(self) -> None:
@@ -111,8 +125,13 @@ class PinnedTransfers:
 
     async def cancel_waiter(self, task: asyncio.Task) -> bool:
         """Explicit model Stop can cancel its own current download, not other tasks."""
-        spec = self._waiters.get(task)
-        return await self.cancel(spec) if spec is not None else False
+        stopped = False
+        while (spec := self._waiters.get(task)) is not None:
+            stopped = await self.cancel(spec) or stopped
+            # user:“优化现有的，但是不加新功能”+(查询期间启动流程进入下一文件时，继续停止该文件。)
+            if self._waiters.get(task) is spec:
+                break
+        return stopped
 
     async def _accept(self, metadata: dict, target: Path) -> dict:
         row = await self._call("asset.reserve", dict(metadata, filename=target.name, directory=str(target.parent)))
@@ -123,10 +142,12 @@ class PinnedTransfers:
             await self._call("transfer.action", {"gid":row["gid"],"action":"retry"})
         return row
 
-    async def enqueue(self, spec: PinnedSpec, run) -> dict:
+    async def enqueue(self, spec: PinnedSpec, run, *, repair_generation: int | None = None) -> dict:
         """Reserve one real row and hand its writer to the existing queue."""
         target = Path(spec["destination"]).absolute()
         metadata = {k: v for k,v in spec.items() if k != "destination"}
+        if repair_generation is not None:
+            metadata["repair_generation"] = repair_generation
         # Bind before reserve: the already-running pump can claim the row as
         # soon as that RPC is drained, before this waiter resumes.
         key = self._key(spec, target)
@@ -163,16 +184,30 @@ class PinnedTransfers:
             return await self._wait(spec, run, on_progress, on_task)
         finally:
             self._waiters.pop(waiter, None)
+            self._waiter_errors.pop(waiter, None)
 
     async def _wait(self, spec, run, on_progress, on_task) -> Path:
         target = Path(spec["destination"]).absolute()
         row = await self.enqueue(spec, run)
         gid, status = row["gid"], row["status"]
         if status == "complete":
-            path = await self._completed(target, row)
-            if on_progress is not None:
-                on_progress(path.stat().st_size)
-            return path
+            try:
+                path = await self._completed(target, row)
+            except CompletedAssetInvalid:
+                # An explicit reacquisition can repair invalid managed bytes.
+                # Reopen only the exact completion verified above; a newer
+                # transfer must never be reset by a stale checksum failure.
+                # The existing recipe owns safe staged publication, not us.
+                row = await self.enqueue(spec, run, repair_generation=int(row["generation"]))
+                gid, status = row["gid"], row["status"]
+                if status == "complete":
+                    path = await self._completed(target, row)
+                else:
+                    path = None
+            if path is not None:
+                if on_progress is not None:
+                    on_progress(path.stat().st_size)
+                return path
         # Only an explicit acquisition enters here. Mere status reads must use
         # transfer.list and never resume a previously paused row.
         last = None
@@ -192,6 +227,9 @@ class PinnedTransfers:
             if status == "removed":
                 raise TransferRemoved("下载已取消。")
             if status == "error":
+                limited = self._waiter_errors.get(asyncio.current_task())
+                if limited is not None and limited[:2] == (gid, row.get("generation")):
+                    raise limited[2]
                 raise ValueError(row.get("errorText") or "下载未完成，请到「下载」查看。")
             # Waiting also covers paused and recoverable. The real row can be
             # resumed from the Download Center without restarting this workflow.
@@ -278,7 +316,14 @@ class PinnedTransfers:
             count = n
 
         worker = None
+        recipe = row.get("recipe") or {}
+        route = recipe.get("origin_route") or ""
+        mirror = True if route.startswith("hf-mirror:") else False if route.startswith("hf:") else None
         try:
+            # user:“优化现有的，但是不加新功能”+(同一来源仍在冷却时，返回剩余时长并释放下载名额。)
+            if mirror is not None and (delay := self.sources.wait(mirror)):
+                # Return the remaining cooldown without occupying a download slot.
+                raise hf_download.Limited(httpx.Response(429, headers={"Retry-After": str(delay)}))
             worker = asyncio.create_task(run(report))
             while not worker.done():
                 if seen != count:
@@ -302,6 +347,16 @@ class PinnedTransfers:
             await self._report_terminal(dict(base,event="complete",bytes=path.stat().st_size,
                                              sha256=row["sha256"],fingerprint=self._fingerprint(path)))
             self._recipes.pop(self._key(row,target),None)
+        except hf_download.Limited as error:
+            if mirror is not None:
+                self.sources.pause(mirror, error.delay)
+            # Keep the original Retry-After for the callers already waiting on
+            # this exact asset; the controller's error receipt remains unchanged.
+            key = self._key(row, target)
+            for waiter, spec in self._waiters.items():
+                if self._key(spec, Path(spec["destination"])) == key:
+                    self._waiter_errors[waiter] = (row["gid"], row["generation"], error)
+            await self._report_terminal(dict(base, event="error", bytes=count, code="network"))
         except Exception as error:
             # An unexpected worker exception is a real failure, not an active
             # download. Log the exact exception locally and complete this lease

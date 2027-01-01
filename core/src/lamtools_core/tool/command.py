@@ -6,6 +6,8 @@ import codecs
 import io
 import json
 import logging
+import os
+import signal
 import re
 import shlex
 import subprocess
@@ -135,7 +137,16 @@ def terminate_process_tree(
             if result.returncode:
                 return False
         else:
-            process.kill()
+            # Only a process we spawned into its own session is a safe
+            # process-group target. Other callers retain direct termination.
+            if getattr(process, "_sunday_owned_posix_group", False):
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    if process.poll() is None:
+                        process.kill()
+            else:
+                process.kill()
         if deadline is not None:
             process.wait(timeout=max(0.01, deadline - time.monotonic()))
         return True
@@ -509,7 +520,10 @@ def run_subprocess_streaming_blocking(
             stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
             creationflags=creationflags,
+            start_new_session=sys.platform != "win32",
         )
+        if sys.platform != "win32":
+            process._sunday_owned_posix_group = True
         threads = [
             threading.Thread(target=_reader, args=(process.stdout, stdout_parts), daemon=True),
             threading.Thread(target=_reader, args=(process.stderr, stderr_parts), daemon=True),

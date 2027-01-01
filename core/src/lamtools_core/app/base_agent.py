@@ -609,6 +609,8 @@ class CoreBaseAgentKit:
         self.plugin_agents = list(plugin_agents or [])
         self._custom_prompt_turn: tuple[str, str] | None = None
         self._turn_custom_prompt: str | None = None
+        self._personal_prompt_turn: tuple[str, str] | None = None
+        self._turn_personal_prompt = ""
         self.plugin_context_files = list(plugin_context_files or [])
         # user:“system-prompt waterfall（系统提示词流水线）都是宿主缺失，去补”
         # +(宿主提供插件可注册的提示词流水线；这里保存注册表引用)。
@@ -913,6 +915,17 @@ class CoreBaseAgentKit:
             role_prompt = PROTAGONIST_INSTRUCTIONS if is_protagonist_session(state.session_id) else PROJECT_INSTRUCTIONS
             push(role_prompt, blank_before=True)
             record("conversation_role", "conversation role", role_prompt)
+            if is_protagonist_session(state.session_id):
+                turn = (state.session_id, str(metadata.get("turn_id") or state.run_id or ""))
+                if self._personal_prompt_turn != turn:
+                    from lamtools_core.config.settings_store import get_setting
+                    value = get_setting("core.sundayPersonal")
+                    prompt = value.get("prompt") if isinstance(value, dict) else ""
+                    self._turn_personal_prompt = prompt[:16000] if isinstance(prompt, str) else ""
+                    self._personal_prompt_turn = turn
+                if self._turn_personal_prompt.strip():
+                    push(self._turn_personal_prompt, blank_before=True)
+                    record("sunday_personal_prompt", "Sunday personal instructions", self._turn_personal_prompt)
 
         guide = "" if study_mode else self._cached_subagent_guide()
         role_assignments = "" if study_mode else self._cached_subagent_roles()

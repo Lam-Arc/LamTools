@@ -97,7 +97,7 @@ describe('SessionSidebar sections', () => {
         sessions: group.sessions.map(session => ({ ...session, status: 'running' })),
       })) })
       expect(wrapper.get('[data-session-row="s1"] .session-status').classes()).toContain('running')
-      expect(bounds.mock.contexts.filter(el => el.matches('.project-block, [data-session-row]'))).toHaveLength(0)
+      expect(bounds.mock.contexts.filter(el => el instanceof HTMLElement && el.matches('.project-block, [data-session-row]'))).toHaveLength(0)
     } finally {
       bounds.mockRestore()
       wrapper.unmount()
@@ -492,7 +492,9 @@ describe('SessionSidebar sections', () => {
       expect(document.body.querySelector('[data-project-menu="recent-new"]')).not.toBeNull()
       action!.click()
       await nextTick()
-      if (event) expect(wrapper.emitted(event)?.at(-1)).toEqual(['recent-new'])
+      if (event === 'delete-project') {
+        expect(wrapper.emitted(event)?.at(-1)).toEqual(['recent-new', undefined, 'Recent new'])
+      } else if (event) expect(wrapper.emitted(event)?.at(-1)).toEqual(['recent-new'])
     }
   })
 
@@ -561,10 +563,10 @@ describe('SessionSidebar sections', () => {
     expect(css).toMatch(/\.project-row,[\s\S]*?\.session-row \{[\s\S]*?background: transparent;/)
     expect(css).not.toMatch(/\.project-row:hover\s*\{[\s\S]*?background:/)
     expect(css).not.toMatch(/\.project-block\.active\s*\{[\s\S]*?background:/)
-    expect(css).toMatch(/\.conversation\.active::before \{[\s\S]*?linear-gradient\([\s\S]*?var\(--sidebar-selected-fill\)/)
+    expect(css).toMatch(/\.conversation\.active:has\([^{}]*\) \{[^{}]*&::before \{[^{}]*background: color-mix\(in srgb, currentColor 10%, transparent\)/)
     expect(css).toMatch(/\.conversation strong \{[\s\S]*?font-weight: 400;/)
-    expect(css).toMatch(/\.project-name strong \{[\s\S]*?font-size: var\(--sidebar-text-size\);/)
-    expect(css).toMatch(/\.conversation strong \{[\s\S]*?font-size: var\(--sidebar-text-size\);/)
+    expect(css).toMatch(/\.project-name strong \{[^{}]*font-size: var\(--sidebar-font\);/)
+    expect(css).toMatch(/\.conversation strong \{[^{}]*font-size: var\(--sidebar-font\);/)
     expect(css).not.toMatch(/\.session-row\.is-active \.session-title\s*\{[\s\S]*?font-weight:/)
     expect(css).toMatch(/\.project-row\.is-dragging,[\s\S]*?\.conversation\.is-dragging\s*\{[\s\S]*?opacity: 1;/)
     expect(css).not.toMatch(/\.is-drag-over::after/)
@@ -770,7 +772,7 @@ describe('SessionSidebar sections', () => {
       .toEqual(['first', 'second'])
   })
 
-  it('shows status indicators only for active or failed sessions', () => {
+  it('shows status for active, failed and unread completed sessions until read', async () => {
     const wrapper = mount(SessionSidebar, {
       props: {
         projectGroups: [{
@@ -788,9 +790,10 @@ describe('SessionSidebar sections', () => {
       },
     })
 
-    for (const id of ['running', 'waiting', 'failed']) {
+    for (const id of ['running', 'waiting', 'failed', 'completed']) {
       expect(wrapper.find(`[data-session-row="${id}"] .session-status`).exists()).toBe(true)
     }
+    await wrapper.setProps({unreadCompletionIds:new Set<string>()})
     for (const id of ['completed', 'cancelled', 'idle']) {
       expect(wrapper.find(`[data-session-row="${id}"] .session-status`).exists()).toBe(false)
     }

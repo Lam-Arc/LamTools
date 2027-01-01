@@ -33,7 +33,7 @@ async def test_parent_context_is_fresh_and_additional_information_is_separate():
     assert "Selected passage" in payload
     assert "[Additional information]" in payload
     assert first["text"] == original["text"]
-    assert first["active_mode"] == "consider"
+    assert first["active_mode"] == "chat"
     assert first["active_tier"] == "read_only"
     assert first["runtime_snapshot"]["auxiliary_read_only"] is True
     assert original["active_mode"] == "execute"
@@ -58,7 +58,7 @@ async def test_ordinary_chat_is_untouched_and_empty_source_stays_read_only():
     assert await prepare_auxiliary_runtime(ctx, ordinary) == ordinary
     sessions["aux"].metadata["parent_session_id"] = ""
     isolated = await prepare_auxiliary_runtime(ctx, {"thread_id": "aux", "text": "hello"})
-    assert isolated["active_mode"] == "consider"
+    assert isolated["active_mode"] == "chat"
 
 
 @pytest.mark.asyncio
@@ -66,7 +66,7 @@ async def test_client_and_global_full_access_cannot_override_auxiliary_mode():
     ctx, sessions, _ = context()
     sessions["aux"].metadata["runtime_preferences"] = {"permission_preset": "full_access", "base_tier": "full_edit", "base_allow_access_outside_workdir": True}
     result = await _resolve_turn_approval_policy(context=ctx, params={"thread_id": "aux", "active_mode": "execute", "permission_preset": "full_access", "active_tier": "full_edit"})
-    assert result["active_mode"] == "consider"
+    assert result["active_mode"] == "chat"
     assert result["active_tier"] == "read_only"
     assert result["runtime_snapshot"]["auxiliary_read_only"] is True
 

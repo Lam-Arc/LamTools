@@ -119,6 +119,10 @@ class MemoryConflictError(MemoryError):
     code = "conflict"
 
 
+class CoreDocumentChangedError(MemoryConflictError):
+    """A compare-and-swap rejected a rewrite based on an obsolete document."""
+
+
 @dataclass
 class MemoryEntry:
     path: str
@@ -546,7 +550,7 @@ def write_core_document(
     except (OSError, UnicodeDecodeError) as exc:
         raise MemoryError(f"could not read core memory before replacement: {exc}") from exc
     if expected is not None and previous != expected:
-        raise MemoryConflictError(
+        raise CoreDocumentChangedError(
             "core memory changed while it was being updated; retry from the latest content"
         )
     text = str(content or "")

@@ -15,6 +15,8 @@ const ACTIVE_SESSION_ID = 'website-session-active'
 const DEMO_MODEL_ID = 'website-demo-model'
 const DEMO_PROVIDER_ID = 'website-demo-provider'
 const DEMO_TIME = '2026-09-17T08:00:00.000Z'
+// user:“优化现有的，但是不加新功能”+(预览中的服务状态和更新结果与页面标注使用同一个版本。)
+const PREVIEW_VERSION = import.meta.env.VITE_SUNDAY_PREVIEW_VERSION
 
 export interface WebsiteMockRequestLogEntry {
   kind: 'http' | 'rpc'
@@ -241,7 +243,7 @@ async function handleRpcRequest(
   if (method === 'initialize') {
     return {
       protocolVersion: 'core.app_server.v1',
-      serverInfo: { name: 'Sunday website preview', version: '0.3.20' },
+      serverInfo: { name: 'Sunday website preview', version: PREVIEW_VERSION },
     }
   }
 
@@ -302,8 +304,8 @@ async function handleRpcRequest(
   if (method === 'artifact.list') return { artifacts: [] }
   if (method === 'update.check') return {
     status: 'up_to_date',
-    current_version: '0.3.20',
-    latest_version: '0.3.20',
+    current_version: PREVIEW_VERSION,
+    latest_version: PREVIEW_VERSION,
     source: 'github',
   }
 

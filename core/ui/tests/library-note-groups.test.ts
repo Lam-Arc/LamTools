@@ -17,7 +17,8 @@ afterEach(() => {
 it('adds a folder from the native picker and preserves existing groups across visits', async () => {
   localStorage.setItem(legacyKey, 'E:/原目录')
   vi.mocked(pickDirectory).mockResolvedValueOnce('E:\\新目录').mockResolvedValueOnce(null).mockResolvedValueOnce('e:/新目录/')
-  const requestRpc = vi.fn(async (method: string, params: Record<string, unknown>) => {
+  // user:“优化现有的，但是不加新功能”+(与现有接口一致，允许请求不带参数。)
+  const requestRpc = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
     if (method === 'libraryfs.notes.list') return {
       root: params.root, notes: [{ path: '清单.md', name: '清单' }], folders: [],
     }

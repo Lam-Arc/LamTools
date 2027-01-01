@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import inspect
 import json
 import logging
 import os
 import re
+import stat
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -1041,17 +1043,35 @@ def create_core_router(
             raise HTTPException(status_code=400, detail="Path is not a directory")
         entries = []
         try:
-            for item in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-                if item.is_dir() and item.name in _IGNORED_DIRS:
+            for item in target.iterdir():
+                # One metadata snapshot per entry keeps type and size consistent
+                # even while an agent is writing, replacing or removing files.
+                try:
+                    info = item.stat()
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except OSError as exc:
+                    if exc.errno == errno.ELOOP or getattr(exc, "winerror", None) == 1921:
+                        continue
+                    raise
+                is_directory = stat.S_ISDIR(info.st_mode)
+                if is_directory and item.name in _IGNORED_DIRS:
+                    continue
+                if not is_directory and not stat.S_ISREG(info.st_mode):
                     continue
                 entries.append({
                     "name": item.name,
-                    "type": "directory" if item.is_dir() else "file",
-                    "size": item.stat().st_size if item.is_file() else 0,
-                    "ext": item.suffix.lower().lstrip(".") if item.is_file() else "",
+                    "type": "directory" if is_directory else "file",
+                    "size": 0 if is_directory else info.st_size,
+                    "ext": "" if is_directory else item.suffix.lower().lstrip("."),
                 })
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="Path not found") from None
+        except NotADirectoryError:
+            raise HTTPException(status_code=400, detail="Path is not a directory") from None
         except PermissionError:
-            raise HTTPException(status_code=403, detail="Permission denied")
+            raise HTTPException(status_code=403, detail="Permission denied") from None
+        entries.sort(key=lambda row: (row["type"] != "directory", row["name"].lower()))
         return {"entries": entries, "path": path}
 
     @router.get("/projects/{project_id}/files/exists")
@@ -1174,7 +1194,8 @@ def create_core_router(
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
         try:
-            entry = create_plan(
+            entry = await asyncio.to_thread(
+                create_plan,
                 project.work_root,
                 str(body.get("name") or ""),
                 folder=str(body.get("folder") or ""),
@@ -1195,7 +1216,7 @@ def create_core_router(
             raise HTTPException(status_code=404, detail="Project not found")
         try:
             # path 是库内相对目录：`归档` 就是一级，`归档/这一期` 再深一层。
-            folder = create_folder(project.work_root, str(body.get("path") or ""))
+            folder = await asyncio.to_thread(create_folder, project.work_root, str(body.get("path") or ""))
         except PlanLibraryConflict as cause:
             raise project_text_error(cause) from None
         except PlanLibraryError as cause:
@@ -1209,7 +1230,7 @@ def create_core_router(
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
         try:
-            delete_folder(project.work_root, path)
+            await asyncio.to_thread(delete_folder, project.work_root, path)
         except PlanLibraryConflict as cause:
             raise project_text_error(cause) from None
         except PlanLibraryError as cause:
@@ -1223,7 +1244,7 @@ def create_core_router(
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
         try:
-            entry = rename_plan(project.work_root, str(body.get("path") or ""), str(body.get("name") or ""))
+            entry = await asyncio.to_thread(rename_plan, project.work_root, str(body.get("path") or ""), str(body.get("name") or ""))
         except PlanLibraryConflict as cause:
             raise HTTPException(status_code=409, detail=str(cause)) from cause
         except PlanLibraryError as cause:
@@ -1237,7 +1258,7 @@ def create_core_router(
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
         try:
-            entry = move_plan(project.work_root, str(body.get("path") or ""), folder=str(body.get("folder") or ""))
+            entry = await asyncio.to_thread(move_plan, project.work_root, str(body.get("path") or ""), folder=str(body.get("folder") or ""))
         except PlanLibraryConflict as cause:
             raise HTTPException(status_code=409, detail=str(cause)) from cause
         except PlanLibraryError as cause:
@@ -1251,7 +1272,7 @@ def create_core_router(
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
         try:
-            entry = set_plan_favorite(project.work_root, str(body.get("path") or ""), favorite=bool(body.get("favorite")))
+            entry = await asyncio.to_thread(set_plan_favorite, project.work_root, str(body.get("path") or ""), favorite=bool(body.get("favorite")))
         except PlanLibraryConflict as cause:
             raise HTTPException(status_code=409, detail=str(cause)) from cause
         except PlanLibraryError as cause:
@@ -1266,7 +1287,8 @@ def create_core_router(
             raise HTTPException(status_code=404, detail="Project not found")
         related = body.get("related_sessions")
         try:
-            entry = set_plan_meta(
+            entry = await asyncio.to_thread(
+                set_plan_meta,
                 project.work_root,
                 str(body.get("path") or ""),
                 plan_type=body.get("type"),
@@ -1289,7 +1311,8 @@ def create_core_router(
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
         try:
-            entry = import_plan(
+            entry = await asyncio.to_thread(
+                import_plan,
                 project.work_root,
                 str(body.get("path") or ""),
                 folder=str(body.get("folder") or ""),
@@ -1308,7 +1331,10 @@ def create_core_router(
         project = await store.get(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        root = Path(project.work_root).resolve()
+        return await asyncio.to_thread(_delete_plan_file, project.work_root, path)
+
+    def _delete_plan_file(work_root: str, path: str) -> dict[str, Any]:
+        root = Path(work_root).resolve()
         library_root = (root / PLAN_LIBRARY_DIRNAME).resolve()
         target = (root / path).resolve()
         try:
@@ -1320,7 +1346,9 @@ def create_core_router(
         if not target.is_file():
             raise HTTPException(status_code=404, detail="File not found")
         try:
-            with plan_mutation_lease(project.work_root):
+            with plan_mutation_lease(work_root):
+                if not target.is_file():
+                    raise HTTPException(status_code=404, detail="File not found")
                 target.unlink()
         except PlanLibraryConflict as cause:
             raise HTTPException(status_code=409, detail=str(cause)) from cause

@@ -94,7 +94,15 @@ class AttachmentService:
             with _CONTENT_LOCK:
                 folder = session.storage_root / digest
                 folder.mkdir(parents=True, exist_ok=True)
-                existing = next((p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".writing-")), None)
+                # The extension is part of the file's identity for OS open
+                # and document parsers. Do not reuse, for example, a .bin
+                # storage path for a later .pdf upload of the same bytes.
+                suffix = Path(safe_name).suffix.casefold()
+                existing = next((
+                    p for p in folder.iterdir()
+                    if p.suffix.casefold() == suffix
+                    and not p.name.startswith(".writing-") and p.is_file()
+                ), None)
                 if existing is not None:
                     with existing.open("rb") as saved:
                         if hashlib.file_digest(saved, "sha256").hexdigest() == digest:
@@ -132,7 +140,10 @@ class AttachmentService:
             candidate = Path(path).expanduser()
             if not candidate.is_absolute():
                 raise ValueError("Attachment path must be absolute")
-            candidate = candidate.resolve(strict=True)
+            try:
+                candidate = candidate.resolve(strict=True)
+            except RuntimeError as exc:
+                raise ValueError("Attachment path cannot be resolved") from exc
             before = candidate.stat()
             if not stat.S_ISREG(before.st_mode):
                 raise ValueError("Attachment path must be a file")
@@ -190,6 +201,12 @@ class AttachmentService:
 
         def open_file() -> None:
             path = _existing_path(record)
+            # Old deduplicated records may point at a different extension.
+            # Preserve their data/download but never launch a different type
+            # than the one the user selected.
+            assert_safe_default_open(Path(record.filename))
+            if path.suffix.casefold() != Path(record.filename).suffix.casefold():
+                raise ValueError("Attachment type does not match its stored file; download it or attach it again")
             assert_safe_default_open(path)
             open_with_default_app(path)
 
@@ -230,7 +247,7 @@ def _preview_file(record: AttachmentRecord) -> dict[str, Any]:
         "filename": record.filename,
         "preview_type": record.preview_type,
         "mime_type": record.mime_type,
-        "path": str(path.resolve()),
+        "path": record.storage_path,
         "error_code": error_code,
         "changed": changed,
         "text": text,
@@ -240,7 +257,8 @@ def _preview_file(record: AttachmentRecord) -> dict[str, Any]:
 def attachment_to_dict(record: AttachmentRecord) -> dict[str, Any]:
     return {
         "id": record.id,
-        "path": str(Path(record.storage_path).resolve()),
+        # Already canonicalized at registration; do not follow a later replacement.
+        "path": record.storage_path,
         "project_id": record.project_id,
         "session_id": record.session_id,
         "message_id": record.message_id,
@@ -445,9 +463,14 @@ def _pdf_attachment_runtime_text(
 
 
 def _existing_path(record: AttachmentRecord) -> Path:
-    path = Path(record.storage_path)
-    if not path.exists():
-        raise FileNotFoundError("Attachment file not found")
+    try:
+        path = Path(record.storage_path).resolve(strict=True)
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise FileNotFoundError("Attachment file not found")
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise FileNotFoundError("Attachment file not found") from exc
+    except RuntimeError as exc:
+        raise ValueError("Attachment path cannot be resolved") from exc
     return path
 
 

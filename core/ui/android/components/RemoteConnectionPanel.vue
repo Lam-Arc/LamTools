@@ -1,6 +1,6 @@
 <template>
   <!-- 说明：(桌面设备页使用共享标题、面板与错误反馈)。 -->
-  <section class="device-page" :class="{ 'device-page--desktop': isDesktop }" data-remote-connection>
+  <section class="device-page" :class="{ 'device-page--desktop': isDesktop }" data-remote-connection :data-inline-subpage="embedded && revokeDecision ? 'decision' : embedded && addDeviceOpen ? 'pairing' : embedded && fileTarget ? 'files' : undefined" :data-center-embedded="embedded || undefined">
     <header class="device-page__head" :class="{ 'sunday-page-heading': isDesktop }">
       <div class="device-page__intro">
         <h2 v-if="!hideTitle" class="device-page__title" data-section-heading :class="{ 'sunday-page-title': isDesktop }">{{ t("设备连接") }}</h2>
@@ -72,15 +72,15 @@
         </p>
       </div>
       <!-- 说明：(只由本机主动添加，不代其他电脑读取、复制或出示配对码)。 -->
-      <dialog ref="addDialog" class="sunrise-host" :aria-label="t('设备配对')" @close="closeAddDevice" @keydown.esc.stop>
+      <component :is="embedded ? 'section' : 'dialog'" v-show="!embedded || addDeviceOpen" ref="addDialog" class="sunrise-host" :class="{'is-inline-pairing':embedded}" :aria-label="t('设备配对')" @close="closeAddDevice" @keydown.esc.stop>
         <DevicePairingSheet v-if="addDeviceOpen" v-model="ticketInput" mobile screen="connect"
           :busy="busy || pendingApproval" :error="pendingApproval ? '' : error"
           :status="pendingApproval ? error : busy ? progressText || t('正在打开相机…') : ''"
           @scan="scan" @pair="connect"
-          @back="addDialog?.close()">
+          @back="closePairingSurface">
           <button v-if="pairingRevoked && !busy" type="button" data-open-revoked-devices @click="openRevokedDevices">{{ t('查看已撤销的设备') }}</button>
         </DevicePairingSheet>
-      </dialog>
+      </component>
 
       <!-- 说明：(一个开关，不开就没有通知；
            开了只把进程留在前台，连接本身仍由 Rust 宿主负责)。 -->
@@ -294,7 +294,7 @@
 
     <!-- 说明：
          (设备页是互传的落脚点：正在传的、传完的、收到过的都在同一块里，不用去别处找)。 -->
-    <DeviceFileTransfer v-if="fileTarget && host()" :key="fileTarget.id"
+    <DeviceFileTransfer ref="filePanel" :embedded="embedded" v-if="fileTarget && host()" :key="fileTarget.id"
       :peer="fileTarget.id" :name="fileTarget.name" :invoke="host()!"
       :connect="connectFileTarget" @close="closeFileManager" />
     <TransferPanel
@@ -305,7 +305,7 @@
       @retry="onTransferRetry"
     />
 
-    <SundayAppDialog :open="!!revokeDecision" danger
+    <SundayAppDialog :open="!!revokeDecision" :embedded="embedded" :show-actions="true" danger
       :title="t('撤销配对')" :detail="revokeDecision ? t('解除与 {0} 的配对后，需要重新配对才能连接。', { 0: revokeDecision.name }) : ''"
       :confirm-label="t('撤销配对')" @cancel="revokeDecision = null" @confirm="acceptRevoke" />
   </section>
@@ -357,6 +357,7 @@ const props = defineProps<{
   platform?: 'desktop' | 'mobile' | 'web'
   services?: RemoteConnectionServices
   hideTitle?: boolean
+  embedded?: boolean
   pairOnOpen?: boolean
 }>()
 // 说明：(设备页展厅的传输区不订阅真实位置或文件事件)。
@@ -412,7 +413,9 @@ const pendingApproval = ref(false)
 const keepAlive = ref(true)
 let approvalTimer: number | null = null
 let approvalAttempts = 0
+let pairingSession = 0
 let activePairAttempt: string | undefined
+let pairingBusy = false
 const paired = ref<PairedDevice[]>([])
 const activateRemoteDesktop = inject(pairedDeviceDesktopAction, undefined)
 const localName = ref('')
@@ -422,7 +425,7 @@ const pairingRevoked = computed(() => !isDesktop.value && error.value.includes('
 const reallowNotice = ref('')
 async function openRevokedDevices() {
   if (busy.value) return
-  addDialog.value?.close()
+  closePairingSurface()
   ticketInput.value = ''
   await refresh()
   await nextTick()
@@ -438,23 +441,26 @@ const addDialog = ref<HTMLDialogElement>()
 const expandedPeer = ref('')
 async function openAddDevice() {
   const dialog = addDialog.value
-  if (!dialog || dialog.open) return
+  if (!dialog || (props.embedded ? addDeviceOpen.value : dialog.open)) return
+  if (!props.embedded && addDeviceOpen.value) closeAddDevice() // A previous close event may still be queued.
   if (!pendingApproval.value && !busy.value) error.value = ''
   addDeviceOpen.value = true
   await nextTick()
-  if (mounted && !dialog.open) dialog.showModal()
+  if (mounted && !props.embedded && !dialog.open) dialog.showModal()
 }
 function closeAddDevice() {
-  if (addDialog.value?.open) return
+  if (!props.embedded && addDialog.value?.open) return
   addDeviceOpen.value = false
-  cancelActivePairAttempt()
+  if (pendingApproval.value) error.value = ''
   stopApprovalWait()
-  pendingApproval.value = false
-  if (!busy.value) ticketInput.value = ''
+  ticketInput.value = ''
 }
+function closePairingSurface(){if(props.embedded)closeAddDevice();else addDialog.value?.close()}
+function goBack(){if(revokeDecision.value){revokeDecision.value=null;return true}if(addDeviceOpen.value){closePairingSurface();return true}if(fileTarget.value){if(filePanel.value)filePanel.value.navigateBack();else closeFileManager();return true}return false}
+defineExpose({goBack})
 function onPairingBack(event: Event) {
   const top = addDialog.value
-  if (!top?.open) return
+  if (props.embedded || !top?.open) return
   event.preventDefault()
   event.stopImmediatePropagation()
   top.close()
@@ -519,6 +525,7 @@ let progressTimer: number | null = null
 
 const isDesktop = computed(() => (props.platform ?? 'desktop') === 'desktop')
 const isMobileTransfer = computed(() => props.platform === 'mobile' && !props.services && Boolean(host()))
+const filePanel=ref<InstanceType<typeof DeviceFileTransfer>>()
 const fileTarget = ref<{ id: string; name: string }>()
 let fileOpener: HTMLElement | null = null
 
@@ -832,6 +839,7 @@ function stopConnecting(): void {
 /** 切换工作设备：先断掉现有隧道，再按新选择重开界面。 */
 async function switchTo(id: string): Promise<void> {
   if (busy.value || id === activeId.value) return
+  stopApprovalWait()
   busy.value = true
   error.value = ''
   try {
@@ -926,21 +934,22 @@ async function stopServing(): Promise<void> {
 
 /** 扫码成功就直接连，不再让用户点“连接”。 */
 async function scan(): Promise<void> {
-  busy.value = true
+  const session = pairingSession
+  pairingBusy = busy.value = true
   error.value = ''
   try {
     const result = await call<{ ticket?: string | null }>('p2p_scan')
-    if (!mounted || !addDialog.value?.open || !result?.ticket) return
+    if (!mounted || session !== pairingSession || !(props.embedded ? addDeviceOpen.value : addDialog.value?.open) || !result?.ticket) return
     if (!/^sunday[23]:\S+$/i.test(result.ticket.trim())) {
       error.value = t('请输入电脑上显示的完整配对码。')
       return
     }
-    ticketInput.value = result.ticket
+    ticketInput.value = result.ticket.trim()
     await connect()
   } catch (cause) {
-    error.value = String(cause)
+    if (session === pairingSession) error.value = String(cause)
   } finally {
-    busy.value = false
+    if (session === pairingSession) pairingBusy = busy.value = false
   }
 }
 
@@ -963,42 +972,51 @@ function onKeepAliveChange(event: Event): void {
 }
 
 async function connect(): Promise<void> {
-  busy.value = true
+  const invitation = ticketInput.value.trim()
+  if (!isDesktop.value && (!(props.embedded ? addDeviceOpen.value : addDialog.value?.open) || !/^sunday[23]:\S+$/i.test(invitation))) return
+  const session = pairingSession
+  pairingBusy = busy.value = true
   error.value = ''
   desktopPairingMessage.value = ''
   startConnecting(ticketInput.value)
   try {
-    const result = await requestPairing(ticketInput.value.trim())
+    const result = await requestPairing(invitation)
+    if (!pairingCurrent(session)) return
     if (isDesktop.value) {
       if (result?.peer) finishDesktopPairing(result)
       return
     }
-    connected.value = Boolean(result?.peer)
-    peer.value = result?.peer ?? ''
-    if (result?.peer) {
-      // 说明：(把当前票换成 sunday1 地址票；
-      // sunday2 只有 5 分钟，不能当长期凭据。设备清单也用它，切换时才不用重扫)。
-      saveConnectedDevice(ticketInput.value.trim(), result.resume ?? '', result.name || shortId(result.peer))
-      void syncConnectionService()
-      loadPaired()
-    }
+    if (!result?.peer) throw new Error(t('没能确认这台电脑。请返回设备列表重试。'))
+    connected.value = true
+    peer.value = result.peer
+    // user:“配对成功后建立持久设备信任，下次自动连接”+(保存经当前申请确认的地址。)
+    saveConnectedDevice(invitation, result.resume ?? '', result.name || shortId(result.peer))
+    void syncConnectionService()
+    loadPaired()
     window.location.reload()
   } catch (cause) {
+    if (!pairingCurrent(session)) return
     const message = String(cause)
     // 说明：(扫码后只是提出申请；明确告诉用户
     // 去电脑上点确认，而不是把「还没确认」说成连接失败)。
     if (isAwaitingApproval(message)) {
       pendingApproval.value = true
       error.value = t('等待电脑确认：请在电脑的「设备连接」页点「确认」，确认后会自动连上。')
-      startApprovalWait(ticketInput.value.trim())
+      startApprovalWait(invitation, session)
     } else {
       const detail = message.replace(/^Error:\s*/, '')
       error.value = message.includes('这台电脑的配对已撤销') ? detail + (/。$/.test(detail) ? '' : '。') + t('请先到已撤销的设备列表，点击相应设备的「重新允许」，再使用新配对码。') : message
     }
   } finally {
-    busy.value = false
-    stopConnecting()
+    if (session === pairingSession) {
+      pairingBusy = busy.value = false
+      stopConnecting()
+    }
   }
+}
+
+function pairingCurrent(session: number) {
+  return mounted && session === pairingSession && (isDesktop.value || (props.embedded ? addDeviceOpen.value : addDialog.value?.open))
 }
 
 function cancelActivePairAttempt() {
@@ -1034,13 +1052,15 @@ function finishDesktopPairing(result: { peer?: string; name?: string; resume?: s
   desktopPairingMessage.value = t('已配对 {0}，可从远程桌面的设备列表连接。', { 0: name })
 }
 
-/** 说明：(每 2.5 秒用同一张票重试，确认后自动接上)。 */
-function startApprovalWait(ticket: string): void {
+/** user:“电脑显示待确认设备，用户确认配对”+(每 2.5 秒用同一张票重试，确认后自动接上)。 */
+function startApprovalWait(ticket: string, session: number): void {
   if (approvalTimer !== null || !ticket) return
+  const deadline = Date.now() + 60 * 2_500
   const tick = async () => {
+    if (!pairingCurrent(session)) return
     approvalTimer = null
     approvalAttempts += 1
-    if (!pendingApproval.value || approvalAttempts > 60) {
+    if (!pendingApproval.value || approvalAttempts > 60 || Date.now() > deadline) {
       if (pendingApproval.value) {
         pendingApproval.value = false
         error.value = t('等待确认超时，请重新配对。')
@@ -1050,6 +1070,7 @@ function startApprovalWait(ticket: string): void {
     }
     try {
       const result = await requestPairing(ticket)
+      if (!pairingCurrent(session)) return
       if (result?.peer) {
         if (isDesktop.value) {
           pendingApproval.value = false
@@ -1065,6 +1086,7 @@ function startApprovalWait(ticket: string): void {
         return
       }
     } catch (cause) {
+      if (!pairingCurrent(session)) return
       if (!isAwaitingApproval(String(cause))) {
         pendingApproval.value = false
         error.value = String(cause)
@@ -1078,6 +1100,15 @@ function startApprovalWait(ticket: string): void {
 }
 
 function stopApprovalWait(): void {
+  pairingSession++
+  pendingApproval.value = false
+  if (pairingBusy) {
+    pairingBusy = busy.value = false
+    stopConnecting()
+  }
+  if (activePairAttempt) {
+    cancelActivePairAttempt()
+  }
   if (approvalTimer !== null) {
     window.clearTimeout(approvalTimer)
     approvalTimer = null
@@ -1118,6 +1149,7 @@ async function allow(id: string): Promise<void> {
 }
 
 async function revoke(id: string): Promise<void> {
+  stopApprovalWait()
   busy.value = true
   try {
     if (!isDesktop.value && !props.services) {
@@ -1936,4 +1968,15 @@ onUnmounted(() => {
   margin-top: var(--space-2);
 }
 .device-cards__extra { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+/* One page surface in the personal center; no nested pairing modal. */
+.device-page[data-inline-subpage="decision"] > :not(.sunday-app-dialog){display:none!important}
+.device-page[data-inline-subpage="pairing"] > :not(.is-inline-pairing){display:none!important}
+.device-page .is-inline-pairing{position:static!important;inset:auto!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;width:100%!important;max-width:none!important;max-height:none!important}
+.device-page[data-center-embedded] .device-page__foot{font-size:13px;line-height:1.55;color:color-mix(in srgb,currentColor 65%,transparent)}
+.device-page[data-center-embedded] .device-page__head{margin-bottom:4px}
+.device-page[data-inline-subpage="files"] > :not(.device-file-sheet){display:none!important}
+/* Reuse the pairing flow, but remove its separate sheet treatment in the center. */
+.device-page .is-inline-pairing :deep(.sunrise){background:transparent;box-shadow:none;padding:0;border:0;min-height:0;}
+.device-page .is-inline-pairing :deep(.hero img){max-height:180px;object-fit:contain;}
+.device-page .is-inline-pairing :deep(.hero h3){font-size:21px;}
 </style>

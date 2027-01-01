@@ -138,9 +138,11 @@ async def test_legacy_query_does_not_materialize_preferences_or_emit_events(env)
     view = await root.permissions.read("s")
     assert view.preset == "auto" and not view.preferences_stored
     assert await raw() == before
-    # 原有 get 仍保留按需落盘行为，新增只读入口不改变旧调用者。
-    await store.get("s")
-    assert (await root.permissions.read("s")).preferences_stored
+    # The internal accessor projects a safe legacy default without persisting it.
+    record = await store.get("s")
+    assert record.metadata["runtime_preferences"]["permission_preset"] == "ask"
+    assert not (await root.permissions.read("s")).preferences_stored
+    assert await raw() == before
 
 
 @pytest.mark.asyncio

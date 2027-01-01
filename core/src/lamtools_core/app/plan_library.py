@@ -638,47 +638,50 @@ def create_plan(
     cleaned = _clean_segment(name, kind="方案名称")
     stem = cleaned if cleaned.lower().endswith(".md") else f"{cleaned}.md"
     title = stem[:-3]
-    if folder:
-        # 文件夹可以是任意深度，但必须是已经在那儿的一层；先校验再动盘。
-        target = _resolve_folder(work_root, folder) / stem
-    else:
-        target = plan_library_root(work_root) / stem
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        raise PlanLibraryError("同名方案已存在")
-    text = _skeleton_for(code, title)
-    if topic:
-        text = _upsert_frontmatter_field(text, "专题", topic.strip())
-    try:
-        _publish_plan_bytes(target, text.encode("utf-8"))
-    except FileExistsError as exc:
-        raise PlanLibraryError("同名方案已存在") from exc
-    return {**_entry_for(target, work_root), "revision": _project_text_revision(text.encode("utf-8"))}
+    with plan_mutation_lease(work_root):
+        if folder:
+            # 文件夹可以是任意深度，但必须是已经在那儿的一层；先校验再动盘。
+            target = _resolve_folder(work_root, folder) / stem
+        else:
+            target = plan_library_root(work_root) / stem
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            raise PlanLibraryError("同名方案已存在")
+        text = _skeleton_for(code, title)
+        if topic:
+            text = _upsert_frontmatter_field(text, "专题", topic.strip())
+        try:
+            _publish_plan_bytes(target, text.encode("utf-8"))
+        except FileExistsError as exc:
+            raise PlanLibraryError("同名方案已存在") from exc
+        return {**_entry_for(target, work_root), "revision": _project_text_revision(text.encode("utf-8"))}
 
 
 def create_folder(work_root: str | Path, path: str) -> dict[str, Any]:
     """Create one folder inside 「方案/」; nested paths build one level deeper."""
     root = plan_library_root(work_root).resolve()
     target = _resolve_library_path(work_root, f"{PLAN_LIBRARY_DIRNAME}/{_clean_relative_dir(path)}")
-    if target.exists():
-        raise PlanLibraryError("同名文件夹已存在")
-    if target.parent == root:
-        root.mkdir(parents=True, exist_ok=True)  # 「方案/」随第一次建夹产生
-    elif not target.parent.is_dir():
-        raise PlanLibraryError("上级文件夹不存在")
-    target.mkdir()
-    return _folder_entry(target, work_root)
+    with plan_mutation_lease(work_root):
+        if target.exists():
+            raise PlanLibraryError("同名文件夹已存在")
+        if target.parent == root:
+            root.mkdir(parents=True, exist_ok=True)  # 「方案/」随第一次建夹产生
+        elif not target.parent.is_dir():
+            raise PlanLibraryError("上级文件夹不存在")
+        target.mkdir()
+        return _folder_entry(target, work_root)
 
 
 def delete_folder(work_root: str | Path, path: str) -> dict[str, str]:
     """Delete one empty folder at any depth inside 「方案/」."""
     target = _resolve_library_path(work_root, path)
-    if not target.is_dir():
-        raise PlanLibraryError("文件夹不存在")
-    if any(target.iterdir()):
-        raise PlanLibraryError("文件夹不是空的，先移走或删除里面的内容")
-    target.rmdir()
-    return {"deleted": path}
+    with plan_mutation_lease(work_root):
+        if not target.is_dir():
+            raise PlanLibraryError("文件夹不存在")
+        if any(target.iterdir()):
+            raise PlanLibraryError("文件夹不是空的，先移走或删除里面的内容")
+        target.rmdir()
+        return {"deleted": path}
 
 
 def rename_plan(work_root: str | Path, path: str, new_name: str) -> dict[str, Any]:
@@ -715,14 +718,14 @@ def move_plan(work_root: str | Path, path: str, folder: str = "") -> dict[str, A
 def set_plan_favorite(work_root: str | Path, path: str, *, favorite: bool) -> dict[str, Any]:
     """Star (or unstar) one plan by writing the 收藏 frontmatter field."""
     target = _resolve_library_path(work_root, path)
-    if not target.is_file() or target.suffix.lower() != ".md":
-        raise PlanLibraryError("只有方案文档可以收藏")
     with plan_mutation_lease(work_root):
+        if not target.is_file() or target.suffix.lower() != ".md":
+            raise PlanLibraryError("只有方案文档可以收藏")
         original, text, encoding = _read_plan_bytes(target)
         updated = _upsert_frontmatter_field(text, "收藏", "true" if favorite else None)
         if updated != text:
             _publish_plan_bytes(target, updated.encode(encoding), expected=original)
-    return _entry_for(target, work_root)
+        return _entry_for(target, work_root)
 
 
 def set_plan_meta(
@@ -743,9 +746,9 @@ def set_plan_meta(
     正文与其它未知字段原样保留，文件仍然是普通文档)。
     """
     target = _resolve_library_path(work_root, path)
-    if not target.is_file() or target.suffix.lower() != ".md":
-        raise PlanLibraryError("只有方案文档可以修改信息")
     with plan_mutation_lease(work_root):
+        if not target.is_file() or target.suffix.lower() != ".md":
+            raise PlanLibraryError("只有方案文档可以修改信息")
         original, text, encoding = _read_plan_bytes(target)
         fields, _body = _parse_frontmatter(text)
         if plan_type is not None:
@@ -789,7 +792,7 @@ def set_plan_meta(
         updated = text.encode(encoding)
         if updated != original:
             _publish_plan_bytes(target, updated, expected=original)
-    return _entry_for(target, work_root)
+        return _entry_for(target, work_root)
 
 
 def import_plan(work_root: str | Path, source: str | Path, *, folder: str = "") -> dict[str, Any]:
@@ -808,9 +811,6 @@ def import_plan(work_root: str | Path, source: str | Path, *, folder: str = "") 
     if source_path.stat().st_size > 2_000_000:
         raise PlanLibraryError("文件太大，不像一份方案文档")
 
-    destination_dir = _resolve_folder(work_root, folder) if folder else plan_library_root(work_root)
-    destination_dir.mkdir(parents=True, exist_ok=True)
-
     stem = re.sub(r'[*?"<>|\x00-\x1f/\\:]', "-", source_path.stem).strip().strip(".")
     if not stem:
         raise PlanLibraryError("文件名去掉非法字符后为空")
@@ -818,14 +818,17 @@ def import_plan(work_root: str | Path, source: str | Path, *, folder: str = "") 
         raw = stream.read(2_000_001)
     if len(raw) > 2_000_000:
         raise PlanLibraryError("文件太大，不像一份方案文档")
-    index = 1
-    while True:
-        candidate = destination_dir / (f"{stem}.md" if index == 1 else f"{stem} ({index}).md")
-        if not candidate.exists():
-            try:
-                _publish_plan_bytes(candidate, raw)
-            except FileExistsError:
-                pass
-            else:
-                return _entry_for(candidate, work_root)
-        index += 1
+    with plan_mutation_lease(work_root):
+        destination_dir = _resolve_folder(work_root, folder) if folder else plan_library_root(work_root)
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        index = 1
+        while True:
+            candidate = destination_dir / (f"{stem}.md" if index == 1 else f"{stem} ({index}).md")
+            if not candidate.exists():
+                try:
+                    _publish_plan_bytes(candidate, raw)
+                except FileExistsError:
+                    pass
+                else:
+                    return _entry_for(candidate, work_root)
+            index += 1

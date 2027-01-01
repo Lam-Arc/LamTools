@@ -19,6 +19,27 @@ export const CORE_SEND_BEHAVIOR_NAMESPACE = 'core.sendBehavior'
 export const CORE_SEND_BEHAVIOR_DEFAULT_MODE: CoreComposerSendMode = 'guide'
 
 const state = reactive<{ mode: CoreComposerSendMode }>({ mode: CORE_SEND_BEHAVIOR_DEFAULT_MODE })
+let revision = 0
+let writesInFlight = 0
+
+// A live settings read may have captured the value before the user selected a
+// different send mode. It must not override the user's optimistic or saved pick.
+export function beginCoreSendBehaviorWrite(): () => void {
+  ++writesInFlight
+  ++revision
+  return () => {
+    --writesInFlight
+    ++revision
+  }
+}
+
+export function coreSendBehaviorReadRevision(): number {
+  return revision
+}
+
+export function canApplyCoreSendBehaviorRead(capturedRevision: number): boolean {
+  return writesInFlight === 0 && capturedRevision === revision
+}
 
 /** 只读句柄：发送控制器读取，不会误写。 */
 export const coreSendBehaviorMode = readonly(state)
@@ -52,6 +73,7 @@ function writeStored(mode: CoreComposerSendMode): void {
 /** 写入偏好：更新内存状态并落到本地偏好键（设置面板额外写 settings 命名空间）。 */
 export function setCoreSendBehaviorMode(mode: CoreComposerSendMode): CoreComposerSendMode {
   const next = normalizeCoreSendBehaviorMode(mode) ?? CORE_SEND_BEHAVIOR_DEFAULT_MODE
+  ++revision
   state.mode = next
   writeStored(next)
   return next

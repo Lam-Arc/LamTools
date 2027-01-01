@@ -15,9 +15,136 @@ import {
   type CoreSyncChangeNotification,
 } from '../src/appServer'
 import { TransportRpcError } from '../src/transport'
+import { mergeCoreNewestSnapshot } from '../src/appServer/store'
 import { pendingKey, pendingWritesFor, rememberPendingWrite, settlePendingWrite } from '../src/appServer/pendingWrites'
 
 describe('core appServer runtime store', () => {
+  it.each(['userMessage', 'systemMessage'])('does not mistake a repeated %s anchor for a contiguous turn', type => {
+    const page = (first: number, last: number, explicitBounds: boolean): CoreAppSnapshot => {
+      const entries = Array.from({ length: last - first + 1 }, (_, i) => ({
+        item_id: 'part-' + (i + first), seq: i + first, turn_id: 'long',
+      }))
+      return {
+        ...snapshot(1, 'running'),
+        items: { u: { item_id: 'u', type, seq: 1, turn_id: 'long' } }, item_order: ['u'],
+        core: { ...snapshot(1, 'running').core!, items: Object.fromEntries(entries.map(item => [item.item_id, item])),
+          item_order: entries.map(item => item.item_id) },
+        history_page: {
+          char_limit: 100000, character_count: 96000, item_count: entries.length + 1, total_items: 20,
+          has_more: first > 2, next_before_item_id: first > 2 ? entries[0].item_id : null,
+          next_before_seq: first > 2 ? first : null,
+          ...(explicitBounds ? { page_min_seq: first > 2 ? first : 1, page_max_seq: last } : {}),
+        },
+      }
+    }
+    for (const bounds of [false, true]) {
+      const newest = page(13, 20, bounds)
+      for (const older of [page(2, 5, bounds), page(5, 5, bounds)]) {
+        const merged = mergeCoreNewestSnapshot(older, newest)
+        expect(merged.history_page).toEqual(newest.history_page)
+        expect(merged.item_order).toEqual(['u'])
+        expect(merged.core?.item_order).toContain('part-5')
+      }
+      expect(mergeCoreNewestSnapshot(page(2, 13, bounds), newest).history_page?.has_more).toBe(false)
+      expect(mergeCoreNewestSnapshot(page(5, 13, bounds), newest).history_page?.next_before_seq).toBe(5)
+    }
+  })
+
+  it('keeps the older history cursor when a newest notification overlaps loaded history', () => {
+    const page = (first: number, last: number): CoreAppSnapshot => {
+      const base = snapshot(1, 'running')
+      const items: NonNullable<NonNullable<CoreAppSnapshot['core']>['items']> = {}
+      const order = Array.from({ length: last - first + 1 }, (_, index) => `item-${first + index}`)
+      for (let index = first; index <= last; index++) {
+        items[`item-${index}`] = { item_id: `item-${index}`, seq: index }
+      }
+      return {
+        ...base,
+        history_page: { char_limit: 100, character_count: 0, item_count: order.length, total_items: 50,
+          has_more: true, next_before_item_id: order[0], next_before_seq: first },
+        core: { ...base.core!, items, item_order: order },
+      }
+    }
+    const merged = mergeCoreNewestSnapshot(page(1, 30), page(22, 31))
+    expect(merged.history_page?.next_before_seq).toBe(1)
+    expect(merged.history_page?.next_before_item_id).toBe('item-1')
+    expect(merged.core?.item_order).toHaveLength(31)
+    // An old cache with no more history says nothing about a later gap.
+    const complete = page(1, 10)
+    complete.history_page!.has_more = false
+    expect(mergeCoreNewestSnapshot(complete, page(8, 17)).history_page?.has_more).toBe(false)
+    const distant = page(41, 50)
+    expect(mergeCoreNewestSnapshot(complete, distant).history_page).toEqual(distant.history_page)
+    expect(mergeCoreNewestSnapshot(page(5, 10), distant).history_page).toEqual(distant.history_page)
+  })
+
+  it.each([
+    { firstFrame: true, ids: ['e1', 'e2'], deltas: ['A', 'B'] },
+    { firstFrame: false, ids: ['e1', 'e1', 'e2'], deltas: ['A', 'A', 'B'] },
+    { firstFrame: false, ids: ['e1', 'e2'], deltas: ['A', 'A'] },
+  ])('deduplicates individual stream chunks while preserving distinct ids: $ids', async ({ firstFrame, ids, deltas }) => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: (callbacks) => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async (method) => method === 'thread/resume' ? { snapshot: snapshot(1, 'running') } : {})
+      },
+      scheduleFrame: (callback) => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    if (firstFrame) {
+      onEvent?.(runItemDelta('e1', 'A'))
+      frames.shift()!()
+    }
+    ids.forEach((id, index) => onEvent?.(runItemDelta(id, deltas[index])))
+    frames.shift()!()
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe(deltas[1] === 'A' && ids.length === 2 ? 'AA' : 'AB')
+  })
+
+  it('keeps a live delta after an older persisted replay in the same frame', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async method => method === 'thread/resume' ? { snapshot: snapshot(1, 'running') } : {})
+      },
+      scheduleFrame: callback => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    onEvent?.(runItemEvent('e1', 2, 2, 'A'))
+    frames.shift()!()
+    onEvent?.(runItemEvent('e3', 3, 3, 'C'))
+    frames.shift()!()
+    onEvent?.(runItemEvent('e1', 2, 2, 'A'))
+    onEvent?.(runItemDelta('e2', 'B'))
+    frames.shift()!()
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe('ACB')
+  })
+
+  it('preserves a status change between consecutive stream chunks', async () => {
+    const runtime = createCoreAppServerRuntimeState()
+    const frames: Array<() => void> = []
+    let onEvent: ((event: CoreAppEvent) => void) | undefined
+    const controller = createCoreAppServerRuntimeController(runtime, {
+      createClient: callbacks => {
+        onEvent = callbacks.onEvent
+        return fakeClient(async method => method === 'thread/resume' ? { snapshot: snapshot(1, 'running') } : {})
+      },
+      scheduleFrame: callback => frames.push(callback),
+    })
+    await controller.connect('thread-1')
+    onEvent?.(runItemDelta('e1', 'A'))
+    const final = runItemDelta('e2', 'B')
+    onEvent?.({ ...final, payload: { ...final.payload, status: 'completed' } })
+    frames.shift()!()
+    expect(runtime.state?.core?.items?.['response-1']?.content).toBe('AB')
+    expect(runtime.state?.core?.items?.['response-1']?.status).toBe('completed')
+  })
+
   it.each([false, true])('updates the submitted question without rebuilding existing messages (paged: %s)', async (paged) => {
     const runtime = createCoreAppServerRuntimeState()
     let pushSnapshot!: (value: CoreAppSnapshot) => void
@@ -1935,13 +2062,14 @@ describe('core appServer runtime store', () => {
       input: [{ type: 'text', text: 'edited' }],
       mode: 'steer',
       status: 'queued',
-      seq: 11,
+      seq: 10,
       last_method: 'queue/itemUpdated',
     }])
 
     // updated without an input keeps the existing one.
     const modeOnly = applyCoreAppEvent(updated, queueEvent('queue/itemUpdated', 'q1', { mode: 'next_turn' }, 12))
     expect(modeOnly.queue?.[0]?.input).toEqual([{ type: 'text', text: 'edited' }])
+    expect(modeOnly.queue?.[0]?.seq).toBe(10)
 
     // deleted and dispatched both remove the row.
     expect(applyCoreAppEvent(modeOnly, queueEvent('queue/itemDeleted', 'q1', { status: 'deleted' }, 13)).queue).toEqual([])
@@ -1980,8 +2108,13 @@ describe('core appServer runtime store', () => {
     await controller.queueInput('thread-1', [{ type: 'text', text: 'first' }])
     await controller.queueInput('thread-1', [{ type: 'text', text: 'second' }])
     expect(runtime.state?.queue?.map(item => item.queue_item_id)).toEqual(['q1', 'q2'])
+    expect(runtime.state?.snapshot_seq).toBe(12)
 
     await controller.updateQueueInput('thread-1', 'q1', 'edited')
+    // The runtime session store advances the cursor; editing does not move acceptance order.
+    expect(runtime.state?.snapshot_seq).toBe(32)
+    expect(runtime.state?.queue?.map(item => item.queue_item_id)).toEqual(['q1', 'q2'])
+    expect(runtime.state?.queue?.[0]?.seq).toBe(11)
     expect(runtime.state?.queue?.[0]).toMatchObject({
       queue_item_id: 'q1',
       input: [{ type: 'text', text: 'edited' }],

@@ -1,5 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import { effectScope, ref } from 'vue'
+import { usePreferenceSync } from '../src/composables/usePreferenceSync'
+import { useCoreLiveComposerController } from '../src/composables/useCoreLiveComposerController'
+import { coreSendBehaviorModeRef } from '../src/composables/useCoreSendBehavior'
 
 import CoreGeneralEditor from '../src/components/CoreGeneralEditor.vue'
 import { coreSendBehaviorMode, setCoreSendBehaviorMode } from '../src/composables'
@@ -334,6 +338,99 @@ describe('CoreGeneralEditor', () => {
 
     expect(coreSendBehaviorMode.mode).toBe('queue')
     setCoreSendBehaviorMode('guide')
+  })
+
+  it('routes ordinary and special sends according to the settings selection even when a stale live read arrives', async () => {
+    setCoreSendBehaviorMode('guide')
+    const { rpc } = createRequestRpc()
+    const scope = effectScope()
+    const late = deferred()
+    const event = ref<unknown>(null)
+    const { wrapper } = await mountEditor()
+    const calls: string[] = []
+    const text = ref('')
+    const controller = scope.run(() => useCoreLiveComposerController({
+      activeThreadId: ref('thread-1'), activeTurnId: ref('turn-1'),
+      connectedThreadId: ref('thread-1'), connectionState: ref('open'),
+      text, cursor: ref(0), status: ref('running'), sendMode: coreSendBehaviorModeRef,
+      attachments: ref([]), connect: async () => {},
+      startTurn: async () => { calls.push('start') },
+      interruptTurn: async () => {}, forceResetTurn: async () => {},
+      steerTurn: async () => { calls.push('guide'); return { ok: true } },
+      queueInput: async () => { calls.push('queue') },
+      listCommands: async () => [], getWorkRoot: () => '',
+      executeCommand: async () => true, clearComposer: () => { text.value = '' },
+    }))!
+    try {
+      scope.run(() => usePreferenceSync(async (method, params) => {
+        if (params.namespace === 'core.sendBehavior') {
+          await late.promise
+          return { value: { mode: 'guide' } }
+        }
+        return rpc(method, params)
+      }, ref('open'), event))
+      await sendModeOption(wrapper, 'queue').trigger('click')
+      await flushPromises()
+      expect(sendModeOption(wrapper, 'queue').attributes('aria-checked')).toBe('true')
+      late.resolve()
+      await flushPromises()
+      text.value = 'normal'
+      await controller.handleKeydown(new KeyboardEvent('keydown', { key: 'Enter' }))
+      text.value = 'special'
+      await controller.handleKeydown(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }))
+      expect(calls).toEqual(['queue', 'guide'])
+      await sendModeOption(wrapper, 'guide').trigger('click')
+      await flushPromises()
+      text.value = 'normal again'
+      await controller.handleKeydown(new KeyboardEvent('keydown', { key: 'Enter' }))
+      text.value = 'special again'
+      await controller.handleKeydown(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }))
+      expect(calls).toEqual(['queue', 'guide', 'guide', 'queue'])
+    } finally {
+      wrapper.unmount()
+      scope.stop()
+      setCoreSendBehaviorMode('guide')
+    }
+  })
+
+  it('keeps the current choice through a live read during saving, then accepts later committed changes', async () => {
+    setCoreSendBehaviorMode('guide')
+    const { rpc, sendBehavior } = createRequestRpc()
+    sendBehavior.mode = 'guide'
+    const base = rpc.getMockImplementation()!
+    const pending = deferred()
+    rpc.mockImplementation(async (method, params) => {
+      if (method === 'settings.update' && params?.namespace === 'core.sendBehavior') await pending.promise
+      return base(method, params)
+    })
+    const wrapper = mount(CoreGeneralEditor, { props: { requestRpc: rpc } })
+    const scope = effectScope()
+    const event = ref<unknown>(null)
+    try {
+      scope.run(() => usePreferenceSync(rpc, ref('open'), event))
+      await flushPromises()
+      await sendModeOption(wrapper, 'queue').trigger('click')
+      event.value = { method: 'settings/changed', namespace: 'core.sendBehavior' }
+      await flushPromises()
+      expect(coreSendBehaviorMode.mode).toBe('queue')
+      expect(sendModeOption(wrapper, 'queue').attributes('aria-checked')).toBe('true')
+      pending.resolve()
+      await flushPromises()
+      expect(sendBehavior.mode).toBe('queue')
+      // The protection must not pin the setting forever; a later change from
+      // another UI/session is still authoritative.
+      sendBehavior.mode = 'guide'
+      event.value = { method: 'settings/changed', namespace: 'core.sendBehavior' }
+      await flushPromises()
+      expect(coreSendBehaviorMode.mode).toBe('guide')
+      expect(sendModeOption(wrapper, 'guide').attributes('aria-checked')).toBe('true')
+    } finally {
+      pending.resolve()
+      await flushPromises()
+      wrapper.unmount()
+      scope.stop()
+      setCoreSendBehaviorMode('guide')
+    }
   })
 
   it('marks split file preview as experimental and remembers the switch', async () => {    localStorage.clear()

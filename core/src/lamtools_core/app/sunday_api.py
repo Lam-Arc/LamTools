@@ -73,7 +73,7 @@ class SundayApiKey:
                 self.path.chmod(0o600)
             return key
 
-    def publish(self, url: str) -> Path | None:
+    def publish(self, url: str, *, requires_core_bearer: bool = False) -> Path | None:
         if not url:
             return None
         self.read()
@@ -82,12 +82,23 @@ class SundayApiKey:
             "version": 1, "base_url": url.rstrip("/"), "model_base_url": url.rstrip("/") + "/v1",
             "capability_base_url": url.rstrip("/") + API_PREFIX,
             "key_file": str(self.path.absolute()), "pid": os.getpid(),
+            "requires_core_bearer": requires_core_bearer,
         }, indent=2) + "\n")
         return manifest
 
     def require(self, request: Request) -> None:
         auth = request.headers.getlist("authorization")
-        if len(auth) == 1:
+        # The Core listener owns Authorization in LAN mode. A separate
+        # installation key is required here; never treat the Core token as it
+        # or relax the outer middleware. An explicit malformed/duplicate key
+        # must fail instead of silently falling back to the legacy Bearer.
+        explicit = request.headers.getlist("x-sunday-api-key")
+        if explicit:
+            if len(explicit) == 1 and len(auth) <= 1 and hmac.compare_digest(
+                explicit[0].encode("utf-8"), self.read().encode("utf-8")
+            ):
+                return
+        elif len(auth) == 1:
             scheme, sep, value = auth[0].partition(" ")
             if sep and scheme.lower() == "bearer" and hmac.compare_digest(
                 value.encode("utf-8"), self.read().encode("utf-8")
@@ -98,7 +109,7 @@ class SundayApiKey:
 
 
 @contextmanager
-def bind_shell_manifest(key: SundayApiKey, endpoint: str):
+def bind_shell_manifest(key: SundayApiKey, endpoint: str, *, requires_core_bearer: bool = False):
     """Bind this running Core's manifest (not its key) for its existing shell.
 
     Dev and Constant can coexist with different roots. A stale inherited
@@ -109,7 +120,7 @@ def bind_shell_manifest(key: SundayApiKey, endpoint: str):
     try:
         try:
             key.read()
-            manifest = key.publish(endpoint)
+            manifest = key.publish(endpoint, requires_core_bearer=requires_core_bearer)
             if manifest is not None:
                 os.environ[SUNDAY_API_MANIFEST_ENV] = str(manifest)
         except (OSError, ValueError):

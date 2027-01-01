@@ -116,6 +116,59 @@ def test_transcript_uses_history_facts_and_excludes_internal_messages(tmp_path):
     asyncio.run(engine.dispose())
 
 
+@pytest.mark.parametrize("legacy", [False, True], ids=["history", "legacy"])
+@pytest.mark.parametrize("output_format", ["jsonl", "txt", "markdown"])
+def test_transcript_preserves_repeated_user_messages_and_new_turn_replies(tmp_path, legacy, output_format):
+    engine, factory = _factory(tmp_path)
+    messages = [
+        {"role": "user", "content": "请继续"},
+        {"role": "user", "content": "请继续"},
+        {"role": "assistant", "content": "好的"},
+        {"role": "tool", "content": "internal result"},
+        {"role": "assistant", "content": "好的"},
+        # An image-only user turn has no transcript text, but still starts
+        # a new exchange. Its identical assistant reply is not a duplicate.
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "fixture"}}]},
+        {"role": "assistant", "content": "好的"},
+        {"role": "user", "content": "请继续"},
+        {"role": "assistant", "content": "好的"},
+    ]
+
+    async def seed():
+        async with factory() as db:
+            if legacy:
+                db.add(CoreRuntimeSession(thread_id="t", history_json=messages))
+            else:
+                db.add_all([
+                    CoreHistoryEntry(thread_id="t", seq=index, message_json=message)
+                    for index, message in enumerate(messages, 1)
+                ])
+            await db.commit()
+
+    try:
+        asyncio.run(seed())
+        app = FastAPI()
+        app.include_router(create_core_router(export_service=ConversationExportService(factory)), prefix="/api/core")
+        with TestClient(app) as client:
+            response = client.post("/api/core/sessions/t/export", json={"mode": "transcript", "format": output_format})
+        assert response.status_code == 200
+        expected = [
+            ("user", "请继续"), ("user", "请继续"), ("assistant", "好的"),
+            ("assistant", "好的"), ("user", "请继续"), ("assistant", "好的"),
+        ]
+        if output_format == "jsonl":
+            entries = [json.loads(line) for line in response.text.splitlines()]
+            assert [(entry["role"], entry["text"]) for entry in entries] == expected
+        elif output_format == "txt":
+            assert response.text.strip().split("\n\n") == [text for _, text in expected]
+        else:
+            blocks = response.text.strip().split("\n\n")
+            assert [(blocks[i].split()[1], blocks[i + 1]) for i in range(0, len(blocks), 2)] == expected
+        assert "internal result" not in response.text
+    finally:
+        asyncio.run(engine.dispose())
+
+
 def test_transcript_falls_back_to_legacy_runtime_blob(tmp_path):
     engine, factory = _factory(tmp_path)
 

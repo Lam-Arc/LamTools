@@ -28,8 +28,67 @@ function intersect(region: Rect, rect: Rect): Rect | null {
   const top = Math.max(region.y, rect.y)
   const right = Math.min(region.x + region.width, rect.x + rect.width)
   const bottom = Math.min(region.y + region.height, rect.y + rect.height)
-  if (right - left < 2 || bottom - top < 2) return null
+  if (!(right > left && bottom > top)) return null
   return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+// user:“优化现有的，但是不加新功能”+(按窗口边界横切，每条带内合并相交区间，遮挡面积和奇偶填充只算一次。)
+export function unionRects(rects: readonly Rect[]): Rect[] {
+  const sorted = rects.filter(r => r.width > 0 && r.height > 0).sort((a, b) => a.x - b.x)
+  const edges = [...new Set(sorted.flatMap(r => [r.y, r.y + r.height]))].sort((a, b) => a - b)
+  const result: Rect[] = []
+  const lastAt = new Map<number, Rect>()
+  for (let i = 1; i < edges.length; i++) {
+    const y = edges[i - 1]
+    const row: Rect[] = []
+    let span: Rect | undefined
+    for (const rect of sorted) {
+      if (rect.y > y || rect.y + rect.height <= y) continue
+      if (span && rect.x <= span.x + span.width) {
+        span.width = Math.max(span.width, rect.x + rect.width - span.x)
+      } else {
+        span = { x: rect.x, y, width: rect.width, height: edges[i] - y }
+        row.push(span)
+      }
+    }
+    // Do not fragment a hit box just because a different window changed height.
+    for (const band of row) {
+      const above = lastAt.get(band.x)
+      if (above && above.width === band.width && above.y + above.height === y) {
+        above.height = edges[i] - above.y
+      } else {
+        result.push(band)
+        lastAt.set(band.x, band)
+      }
+    }
+  }
+  return result
+}
+
+/** Keep hit boxes in screen coordinates. Even a one-pixel fragment matters here. */
+export function subtractRect(region: Rect, holes: readonly Rect[]): Rect[] {
+  let parts = [region]
+  for (const hole of holes) {
+    if (!intersect(region, hole)) continue
+    const next: Rect[] = []
+    for (const part of parts) {
+      const cut = intersect(part, hole)
+      if (!cut) {
+        next.push(part)
+        continue
+      }
+      const right = cut.x + cut.width
+      const bottom = cut.y + cut.height
+      const { x, y, width, height } = part
+      if (y < cut.y) next.push({ x, y, width, height: cut.y - y })
+      if (bottom < y + height) next.push({ x, y: bottom, width, height: y + height - bottom })
+      if (x < cut.x) next.push({ x, y: cut.y, width: cut.x - x, height: cut.height })
+      if (right < x + width) next.push({ x: right, y: cut.y, width: x + width - right, height: cut.height })
+    }
+    parts = next
+    if (!parts.length) break
+  }
+  return parts
 }
 
 /**
@@ -41,13 +100,11 @@ export function occlusionHoles(
   windows: ScreenRect[],
   overlay: { x: number; y: number; width: number; height: number },
 ): { holes: Rect[]; coversAll: boolean } {
-  const holes: Rect[] = []
-  let coveredArea = 0
+  const clipped: Rect[] = []
   for (const window of windows) {
     const clamped = intersect(region, window)
-    if (!clamped) continue
-    coveredArea += clamped.width * clamped.height
-    holes.push({
+    if (!clamped || clamped.width < 2 || clamped.height < 2) continue
+    clipped.push({
       x: clamped.x - region.x,
       y: clamped.y - region.y,
       width: clamped.width,
@@ -55,9 +112,11 @@ export function occlusionHoles(
     })
   }
   void overlay
+  const holes = unionRects(clipped)
+  const coveredArea = holes.reduce((area, hole) => area + hole.width * hole.height, 0)
   return {
     holes,
-    coversAll: coveredArea >= region.width * region.height * 0.995,
+    coversAll: holes.length > 0 && coveredArea >= region.width * region.height * 0.995,
   }
 }
 
@@ -79,8 +138,8 @@ export function maskSvgUrl(region: Rect, windows: ScreenRect[]): string {
   const height = Math.max(1, Math.round(region.height))
   if (holes.length === 0) return ''
   if (coversAll) {
-    // 全被挡住：给一张全黑遮罩，等价于整层隐藏。
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none"><rect width="${width}" height="${height}" fill="#000"/></svg>`
+    // CSS mask-image samples the image alpha. Opaque black still shows the canvas.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none"><rect width="${width}" height="${height}" fill="#000" fill-opacity="0"/></svg>`
     return toDataUrl(svg)
   }
   const holePaths = holes

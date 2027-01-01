@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
 import LocalFilesView from '@/components/LocalFilesView.vue'
 import { createPreviewRangeReader } from '@/preview/transport'
+import type PreviewPdfViewer from '@/preview/PreviewPdfViewer.vue'
 
 it.each([
   ['budget.xlsm', 'metadata', '[data-library-office-preview]'],
@@ -140,7 +141,10 @@ it('requests a generated PDF on selecting Office and reads only its ranges', asy
     await wrapper.get('[data-path]').trigger('click')
     await vi.waitFor(() => expect(wrapper.find('[data-library-office-pdf]').exists()).toBe(true))
     expect(requestRpc).toHaveBeenCalledWith('libraryfs.office.preview', { path: file.path })
-    const read = wrapper.getComponent('[data-library-office-pdf]').props('openRanges')()
+    // user:“优化现有的，但是不加新功能”+(确认生成的 PDF 确实提供按区间读取能力。)
+    const openRanges = wrapper.getComponent<typeof PreviewPdfViewer>('[data-library-office-pdf]').props('openRanges')
+    if (!openRanges) throw new Error('Expected a PDF range reader')
+    const read = openRanges()
     expect([...await read(4, 8, new AbortController().signal)]).toEqual([1, 2, 3, 4])
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
       path: '/library/office/generated-v1.pdf', headers: { Range: 'bytes=4-7' },
@@ -152,14 +156,14 @@ it('requests a generated PDF on selecting Office and reads only its ranges', asy
 
 it.each([1, 2])('does not keep displaying an unverified old Office revision after %i focus events and refresh failure', async (focusCount) => {
   const file = { path: 'E:/samples/budget.xlsm', name: 'budget.xlsm', extension: 'xlsm', size: 1024 }
-  let completeRefresh: ((value: unknown) => void) | undefined
+  let completeRefresh: ((value: { error: string }) => void) | undefined
   let conversions = 0
   const requestRpc = vi.fn(async (method: string) => {
     if (method === 'libraryfs.search') return { items: [file], total: 1 }
     if (method === 'libraryfs.preview') return file
     if (method === 'libraryfs.office.preview') {
       if (++conversions === 1) return { id: 'generated-v1', size: 64 }
-      return new Promise(resolve => { completeRefresh = resolve })
+      return new Promise<{ error: string }>(resolve => { completeRefresh = resolve })
     }
     return {}
   })

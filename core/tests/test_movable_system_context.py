@@ -344,3 +344,23 @@ async def test_runtime_process_changes_are_appended_without_repeating_the_snapsh
     assert str(second_note.content).startswith("[Runtime context update]")
     assert "- Process 123: exited" in str(second_note.content)
     assert "[Persistent Background Processes]" not in str(second_note.content)
+
+@pytest.mark.asyncio
+async def test_sunday_personal_prompt_only_protagonist_next_turn(monkeypatch, tmp_path, isolated_config_root):
+    from lamtools_core.config.operations import build_config_operation_catalog
+    catalog = build_config_operation_catalog()
+    kit = _make_kit(monkeypatch, tmp_path, parts=[])
+    state = _state(tmp_path)
+    state.session_id = "sunday:protagonist:fixture"
+    def compose():
+        return kit._compose_system_prompt(state, study_mode=False, effective_instructions=kit.config.instructions)[0]
+    assert "PERSONAL TEST RULE" not in compose()
+    result = await catalog.execute("settings.update", {"namespace": "core.sundayPersonal", "value": {"prompt": "PERSONAL TEST RULE"}})
+    assert result.status == "ok"
+    assert "PERSONAL TEST RULE" not in compose()
+    state.metadata["turn_id"] = "next-personal-turn"
+    assert "PERSONAL TEST RULE" in compose()
+    state.session_id = "project-session"
+    assert "PERSONAL TEST RULE" not in compose()
+    result = await catalog.execute("settings.update", {"namespace": "core.sundayPersonal", "value": {"prompt": 5}})
+    assert result.status == "error"

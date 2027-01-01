@@ -115,6 +115,24 @@ class LiveTurnService:
                         methods={"turn/accepted", "turn/started", "turn/steered", "queue/itemAccepted"},
                     )
                     if receipt is not None:
+                        # A stable ID acknowledges the same message, not any
+                        # later body using that ID. Resume stores its supplement
+                        # in a separate guidance receipt, not the start event.
+                        original_input = receipt.payload.get("input")
+                        if receipt.method == "turn/started" and receipt.payload.get("resumed"):
+                            supplement = await persistence.find_client_event(
+                                db, thread_id=thread_id,
+                                client_message_id=f"resume-guide:{client_message_id}",
+                                methods={"turn/steered"},
+                            )
+                            original_input = supplement.payload.get("input") if (
+                                supplement is not None and supplement.turn_id == receipt.turn_id
+                            ) else []
+                        if original_input != [{"type": "text", "text": str(text or "")}]:
+                            return {
+                                "ok": False, "code": "MESSAGE_ID_CONFLICT",
+                                "error": "Message ID already used for different input; use a new client_message_id for a new message",
+                            }
                         turn_id = str(receipt.turn_id or "")
                         mode = "steered" if receipt.method == "turn/steered" else "started"
                         if receipt.method == "queue/itemAccepted":

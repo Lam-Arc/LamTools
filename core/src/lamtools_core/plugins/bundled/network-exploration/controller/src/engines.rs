@@ -46,6 +46,9 @@ impl AriaRpcError {
     }
 }
 
+const ARIA_NO_RESUME: &str = "8";
+const NO_RESUME_REASON: &str = "此来源不支持断点续传，原有数据未清除";
+
 // user:“失败任务显示具体原因”+(aria2 的错误码翻成人话，界面不再只说「链接可能失效」)。
 pub fn aria_error_text(code: &str) -> String {
     match code {
@@ -56,7 +59,7 @@ pub fn aria_error_text(code: &str) -> String {
         "5" => "下载速度过慢，被内核判定为失败",
         "6" => "网络连接中断，请检查网络后继续",
         "7" => "下载未完成，可以继续续传",
-        "8" => "源站不支持断点续传，只能重新下载",
+        ARIA_NO_RESUME => "源站不支持断点续传，只能重新下载",
         "9" => "磁盘空间不足",
         "10" => "分片长度不匹配，源文件可能已经变化",
         "11" => "同一个文件正在下载中",
@@ -1207,7 +1210,10 @@ impl Controller {
         let mut recovered = 0;
         for row in saved {
             if row["backend"] == "pinned_http" { continue; }
-            if matches!(row["status"].as_str(), Some("complete" | "removed")) {
+            // user:“优化现有的，但是不加新功能”+(源站已明确拒绝续传时，重启保留失败原因和原文件，不重新排为暂停任务。)
+            if matches!(row["status"].as_str(), Some("complete" | "removed"))
+                || (row["status"] == "error" && row["errorCode"] == ARIA_NO_RESUME)
+            {
                 continue;
             }
             let gid = row["gid"].as_str().ok_or("下载记录缺少 ID")?;
@@ -1324,9 +1330,9 @@ impl Controller {
             let code = task["errorCode"].as_str().unwrap_or("").to_string();
             if task["status"] == "error" {
                 task["errorText"] = json!(aria_error_text(&code));
-                task["canRetry"] = json!(code != "8" && task["source"].is_string());
+                task["canRetry"] = json!(code != ARIA_NO_RESUME && task["source"].is_string());
             }
-            if code == "8" {
+            if code == ARIA_NO_RESUME {
                 task["canResume"] = json!(false);
             }
         }
@@ -1338,8 +1344,8 @@ impl Controller {
         if row["status"] != "error" && !(row["source"] == "model" && row["status"] == "removed") {
             return Err("只有失败的下载可以重试".into());
         }
-        if row["errorCode"] == "8" {
-            return Err("此来源不支持断点续传，原有数据未清除".into());
+        if row["errorCode"] == ARIA_NO_RESUME {
+            return Err(NO_RESUME_REASON.into());
         }
         self.apply_download_settings();
         self.engines.start_aria().await?;
@@ -1395,6 +1401,9 @@ impl Controller {
                 .iter()
                 .find(|row| row["gid"] == p["gid"])
             {
+                if row["errorCode"] == ARIA_NO_RESUME {
+                    return Err(NO_RESUME_REASON.into());
+                }
                 let routing = row
                     .get("route")
                     .map(|mode| json!({"route":mode}))
@@ -1478,6 +1487,65 @@ mod tests {
         assert!(aria_error_text("24").contains("认证"));
         assert!(aria_error_text("999").contains("重试"));
     }
+    #[tokio::test]
+    async fn transfer_recovery_keeps_non_resumable_errors_and_original_files() {
+        let dir = std::env::temp_dir().join(format!("download-recovery-{}", uuid::Uuid::new_v4()));
+        let gid = "0123456789abcdef";
+        let mut controller = Controller::new(dir.clone()).unwrap();
+        let partial = dir.join("file.zip");
+        let pieces = dir.join("file.zip.aria2");
+        std::fs::write(&partial, b"part").unwrap();
+        std::fs::write(&pieces, b"pieces").unwrap();
+        controller.saved.downloads.push(json!({
+            "gid":gid, "directory":dir, "filename":"file.zip", "route":"direct",
+            "source":"page", "status":"error", "errorCode":"8", "completedLength":"4"
+        }));
+        controller.persist().unwrap();
+        drop(controller);
+
+        let mut reopened = Controller::new(dir.clone()).unwrap();
+        let recovered = reopened.call("transfer.recover", json!({})).await;
+        let list = reopened.call("transfer.list", json!({})).await.unwrap();
+        let row = &list["tasks"][0];
+        assert_eq!(row["status"], "error");
+        assert_eq!(row["canRetry"], false);
+        assert_eq!(row["canResume"], false);
+        assert_eq!(row["completedLength"], "4");
+        assert_eq!(std::fs::read(partial).unwrap(), b"part");
+        assert_eq!(std::fs::read(pieces).unwrap(), b"pieces");
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(recovered.unwrap()["recovered"], 0);
+    }
+
+    #[tokio::test]
+    async fn transfer_recovery_refuses_unsupported_resume_before_contacting_the_engine() {
+        let dir = std::env::temp_dir().join(format!("download-action-{}", uuid::Uuid::new_v4()));
+        let gid = "0123456789abcdef";
+        let mut controller = Controller::new(dir.clone()).unwrap();
+        controller.saved.downloads.push(json!({
+            "gid":gid, "source":"page", "status":"error", "errorCode":"8"
+        }));
+        let action = |name: &str| json!({"gid":gid, "action":name});
+        let retry = controller.transfer_action(action("retry")).await.unwrap_err();
+        let resume = controller.transfer_action(action("resume")).await.unwrap_err();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(retry.contains("不支持断点续传"));
+        assert_eq!(resume, retry);
+    }
+
+    #[tokio::test]
+    async fn transfer_recovery_still_attempts_ordinary_incomplete_tasks() {
+        let dir = std::env::temp_dir().join(format!("download-live-{}", uuid::Uuid::new_v4()));
+        let mut controller = Controller::new(dir.clone()).unwrap();
+        for status in ["waiting", "active", "paused"] {
+            controller.saved.downloads = vec![json!({"gid":"0123456789abcdef","status":status})];
+            // A fresh test directory has no aria2 binary. The request must reach engine setup.
+            let error = controller.recover_downloads().await.unwrap_err();
+            assert!(error.contains("aria2c"), "{status}: {error}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[tokio::test]
     async fn failed_download_reports_a_readable_reason() {
         // user:“失败任务显示具体原因及恢复操作”+(任务列表里直接带 errorText，界面不必自己猜)。

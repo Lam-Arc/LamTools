@@ -203,7 +203,7 @@ describe('PowerPoint 按真实版式预览', () => {
   }
 
   it('演示文稿按文件里的版式画出来，不依赖本机 Office', async () => {
-    const request = vi.fn(async () => ({ status: 200, headers: {}, body: minimalPptx() }))
+    const request = vi.fn(async (_input: {path: string}) => ({ status: 200, headers: {}, body: minimalPptx() }))
     const wrapper = mount(CoreSplitPreview, {
       props: { tab: tab('E:/p/方案.pptx'), root: 'E:/p', transport: { request } as never },
       attachTo: document.body,

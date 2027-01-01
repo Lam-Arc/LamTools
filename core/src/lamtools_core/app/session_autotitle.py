@@ -86,6 +86,8 @@ async def generate_session_title(
         _logger.warning("[autotitle] llm complete failed", exc_info=True)
         return None
 
+    if response.finish_reason == "refusal":
+        return None
     title = _clean_title(response.content or "")
     return title or None
 

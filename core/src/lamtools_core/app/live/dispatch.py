@@ -15,6 +15,7 @@ from .commands import handle_command_catalog_operation, handle_command_execute_o
 from .composer import handle_session_composer_set_operation
 from .interactions import handle_interaction_list_operation, handle_interaction_respond_operation
 from .permissions import handle_session_permissions_set_operation
+from .sunday_history import handle_sunday_reset, handle_sunday_archives, handle_sunday_archive_read, handle_sunday_archive_summary, handle_sunday_archive_delete, handle_sunday_archive_restore
 from .processes import (
     handle_process_forget_operation,
     handle_process_kill_operation,
@@ -52,6 +53,12 @@ _CORE_LIVE_OPERATION_EXECUTORS = {
     "sync.start": handle_sync_start_operation,
     "thread.start": handle_thread_start_operation,
     "thread.read": handle_thread_read_operation,
+    "session.sunday.reset": handle_sunday_reset,
+    "session.sunday.archives": handle_sunday_archives,
+    "session.sunday.archive.read": handle_sunday_archive_read,
+    "session.sunday.archive.summary": handle_sunday_archive_summary,
+    "session.sunday.archive.delete": handle_sunday_archive_delete,
+    "session.sunday.archive.restore": handle_sunday_archive_restore,
     "thread.delegations": handle_thread_delegations,
     "thread.writeReceipts": handle_thread_write_receipts_operation,  # user:“全修”+(提供独立只读回执查询)。
     "thread.resume": handle_thread_resume_operation,

@@ -36,8 +36,9 @@ it('follows a backlink, returns, marks source text and hands its note to Agent',
     await wrapper.get('[data-doc-editor-action="highlight"]').trigger('click')
     expect(textarea.element.value).toBe('<mark>正文</mark>')
     expect(wrapper.get('[data-doc-editor-action="heading"]').attributes('aria-label')).toBe('分区标题')
-    expect(wrapper.get('[data-doc-editor-action="quote"]').exists()).toBe(true)
-    expect(wrapper.get('[data-doc-editor-action="wikilink"]').exists()).toBe(true)
+    // user:“不要改别人要实现的功能”+(保留对两个编辑入口存在性的断言。)
+    expect(wrapper.find('[data-doc-editor-action="quote"]').exists()).toBe(true)
+    expect(wrapper.find('[data-doc-editor-action="wikilink"]').exists()).toBe(true)
   } finally {
     wrapper.unmount()
   }

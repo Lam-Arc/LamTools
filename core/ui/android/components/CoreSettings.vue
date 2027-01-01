@@ -7,20 +7,19 @@
   >
     <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(手机先展示完整分类，再打开具体设置)。 -->
     <section v-if="mobileSettingsOverview" class="mobile-settings-overview">
-      <h1>{{ t('设置') }}</h1>
-      <nav class="mobile-settings-overview__sections" :aria-label="t('设置')">
+      <h1>{{ t('更多') }}</h1>
+      <nav class="mobile-settings-overview__sections" :aria-label="t('更多')">
         <button
-          v-for="section in sections"
+          v-for="section in mobileMoreSections"
           :key="section.id"
           type="button"
           :data-settings-section="section.id"
-          @click="requestSection(section.id)"
+          @click="openMobileMoreSection(section.id)"
         >
           <span class="mobile-settings-overview__icon">
-            <component :is="settingsSectionIcon(section.icon) || Circle" :size="18" :stroke-width="1.8" aria-hidden="true" />
+            <component :is="settingsSectionIcon(section.icon) || Circle" :size="23" :stroke-width="1.8" aria-hidden="true" />
           </span>
           <span class="mobile-settings-overview__label">{{ section.label }}</span>
-          <ChevronRight class="mobile-settings-overview__arrow" :size="15" :stroke-width="1.8" aria-hidden="true" />
         </button>
       </nav>
     </section>
@@ -625,7 +624,7 @@ import { settingsThemeVars } from '@/helpers/settingsTheme.ts'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useThemeStudio } from '@/composables/useThemeStudio.ts'
 import { createSettingsDraftGuard, useSettingsDraft } from '@/composables/useSettingsDraftGuard.ts'
-import { ChevronLeft, ChevronRight, Circle, X  } from 'lucide-vue-next'
+import { ChevronLeft, Circle, X  } from 'lucide-vue-next'
 import { THEME_PRESETS } from '@/data/theme-presets.ts'
 import {
   CORE_PERMISSION_PRESET_DESCRIPTIONS,
@@ -749,6 +748,7 @@ const props = withDefaults(defineProps<{
   updateState?: CoreUpdateState
   /** 手机宿主用它把插件页并进设置；桌面不传，插件分区就不出现。 */
   onOpenPlugins?: (section?: string) => void
+  onOpenMobileMore?: (page: 'library' | 'arrange') => void
 }>(), {
   modelGroups: () => [],
   catalogView: 'provider',
@@ -882,6 +882,21 @@ onMounted(() => {
 })
 const draftGuard = createSettingsDraftGuard()
 const isMobileSettings = computed(() => props.commandShellPlatform === 'mobile')
+const mobileMoreSections = computed<SettingsSection[]>(() => [
+  ...(props.onOpenMobileMore ? [
+    { id: 'arrange', label: t('待办'), icon: 'list-checks' },
+    { id: 'library', label: t('资料库'), icon: 'folder' },
+  ] : []),
+  ...sections.value.map(section => section.id === 'loadtools' ? { ...section, icon: 'layers' } : section),
+])
+function openMobileMoreSection(id: string) {
+  if ((id === 'library' || id === 'arrange') && props.onOpenMobileMore) {
+    props.onOpenMobileMore(id)
+    return
+  }
+  requestSection(id)
+}
+
 const mobileSettingsOverview = ref(isMobileSettings.value && !(props.activeSection || props.section))
 const resolvedSection = ref(props.activeSection || props.section || sections.value[0]?.id || '')
 function beforeSectionChange(id: string, proceed: () => void) {
@@ -1373,55 +1388,54 @@ onUnmounted(() => {
 
 .mobile-settings-overview__sections {
   display: grid;
-  overflow: hidden;
-  border: 1px solid var(--settings-main-border, var(--theme-main-border));
-  border-radius: var(--radius-lg);
-  corner-shape: var(--sunday-g2-corner, superellipse(2));
-  background: var(--settings-main-soft-background, var(--theme-main-soft-background));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
-
 .mobile-settings-overview__sections button,
 .mobile-settings-detail button {
-  border: 0;
-  background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
-
 .mobile-settings-overview__sections button {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
-  min-height: 52px;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 var(--space-3);
-  text-align: start;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 104px;
+  padding: 13px 10px;
+  text-align: center;
+  border: 1px solid var(--settings-main-border, var(--theme-main-border));
+  border-radius: 20px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: var(--settings-main-soft-background, var(--theme-main-soft-background));
+  font-weight: 550;
+  overflow-wrap: anywhere;
 }
-
-.mobile-settings-overview__sections button + button {
-  border-top: 1px solid var(--settings-main-border, var(--theme-main-border));
+.mobile-settings-overview__sections button:hover,
+.mobile-settings-overview__sections button:active {
+  background: color-mix(in srgb, currentColor 7%, var(--theme-main-soft-background));
 }
-
-.mobile-settings-overview__sections button:hover {
-  background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
-}
-
 .mobile-settings-overview__sections button:focus-visible,
 .mobile-settings-detail button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -3px;
 }
-
 .mobile-settings-overview__icon {
   display: grid;
-  aspect-ratio: 1;
+  width: 32px;
+  height: 32px;
   place-items: center;
-  border-radius: var(--radius-sm);
-  corner-shape: var(--sunday-g2-corner, superellipse(2));
-  background: color-mix(in srgb, currentColor var(--alpha-hover), transparent);
 }
-
+@media (min-width: 680px) { .mobile-settings-overview__sections { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 300px) { .mobile-settings-overview__sections { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-settings-overview__sections button { transition: transform 180ms cubic-bezier(.2,.8,.2,1), background 180ms ease; }
+  .mobile-settings-overview__sections button:active { transform: scale(.98); }
+}
+.mobile-settings-overview__label { font-size: 14px; line-height: 1.4; }
+.mobile-settings-detail button { border: 0; background: transparent; }
 .mobile-settings-detail {
   display: flex;
   flex: 0 0 auto;
@@ -1498,25 +1512,4 @@ onUnmounted(() => {
   color: inherit;
   font-size: 13px;
 }
-</style>
-
-<style scoped>
-/* Home is a browsing surface, not a compressed desktop navigation list. */
-.mobile-settings-overview { padding: 16px 4px 24px; }
-.mobile-settings-overview__sections { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); border: 0; border-radius: 0; background: transparent; overflow: visible; }
-.mobile-settings-overview__sections button, .mobile-settings-overview__sections button + button {
-  display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto 1fr;
-  align-items: start; gap: 12px 6px; min-height: 108px; padding: var(--space-4);
-  border: 1px solid color-mix(in srgb, currentColor 9%, transparent); border-radius: 20px;
-  background: var(--theme-main-soft-background);
-  text-align: start; transition: transform 180ms cubic-bezier(.2,.8,.2,1), background 180ms ease;
-}
-.mobile-settings-overview__sections button:active { transform: scale(.97); background: color-mix(in srgb, currentColor 7%, var(--theme-main-background)); }
-.mobile-settings-overview__icon { grid-column: 1; grid-row: 1; width: 34px; border-radius: 12px; color: var(--theme-main-text); }
-.mobile-settings-overview__label { grid-column: 1 / -1; grid-row: 2; align-self: end; font-size: 15px; font-weight: 620; line-height: 1.42; overflow-wrap: anywhere; }
-.mobile-settings-overview__arrow { grid-column: 2; grid-row: 1; opacity: .48; align-self: center; }
-@media (min-width: 680px) { .mobile-settings-overview__sections { grid-template-columns: repeat(3,minmax(0,1fr)); } }
-@media (max-width: 300px) { .mobile-settings-overview__sections { grid-template-columns: minmax(0,1fr); } }
-@media (prefers-reduced-motion: reduce) { .mobile-settings-overview__sections button { transition: none; } }
-
 </style>

@@ -28,6 +28,23 @@ SERIALIZED_SESSION_OPERATIONS = frozenset({
 })
 
 
+async def _idle_control_turn(context: CoreLiveContext, thread_id: str) -> tuple[str, bool]:
+    """Resolve the durable control owner when no live execution is registered.
+
+    The latest completed turn can still own session members. A historical or
+    unknown explicit target must not become a session-wide control.
+    """
+    from ..queue_state import latest_active_turn_id
+    from .recovery import _latest_turn_id_any_status, _turn_is_terminal
+    from .terminal_state import _paused_turn_id
+
+    async with context.session_factory() as db:
+        loader = getattr(context.persistence, "load_metadata", context.persistence.load)
+        snapshot = await loader(db, thread_id)
+    turn_id = latest_active_turn_id(snapshot) or _paused_turn_id(snapshot) or _latest_turn_id_any_status(snapshot)
+    return turn_id, bool(turn_id and _turn_is_terminal(snapshot, turn_id))
+
+
 def _is_stoppable_turn(snapshot: dict[str, Any], turn_id: str) -> bool:
     """Whether a Stop-type request may target this turn.
 
@@ -64,6 +81,9 @@ def _serialized_actor_key(name: str, params: dict[str, Any]) -> str:
     """
 
     normalized = str(name or "").strip()
+    # Historic archive pages have no effect on the live assistant dialogue.
+    if normalized == "session.sunday.archive.read":
+        return ""
     if normalized == "command.execute" and normalize_command_name(params.get("command")) == "compact":
         return ""
     if normalized not in SERIALIZED_SESSION_OPERATIONS and not (

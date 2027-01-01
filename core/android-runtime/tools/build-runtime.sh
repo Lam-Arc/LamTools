@@ -14,8 +14,8 @@
 # for every one of them, which is a permanent maintenance cost for no user-visible gain.
 #
 # Output (consumed by the Android host):
-#   out/<abi>/rootfs-<abi>.tar.gz
-#   out/<abi>/manifest.json          versions, hashes, launch argv
+#   out/<abi>/assets/runtime/rootfs-<abi>.targz
+#   out/<abi>/assets/runtime/manifest.json   versions, hashes, launch argv
 #   out/<abi>/jniLibs/<abi>/*.so     proot + its loader + talloc + android-shmem
 #
 # Idempotent: downloads are cached and verified on every run.
@@ -44,12 +44,13 @@ WORK="$CACHE/work-$ABI"
 UBUNTU_VERSION=24.04.5
 UBUNTU_SHA_AMD64=e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86
 UBUNTU_SHA_ARM64=a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2
-PROOT_VERSION=5.1.107.102
-PROOT_SHA_X86_64=2497064226c15971be8131c7facead94a06c225347796326a383c832dca57758
-PROOT_SHA_AARCH64=10a394b585c2fc2b2c8502544f4e5f1be581dc8bfff79e8ba62f16207423e030
-TALLOC_VERSION=2.5.0
-TALLOC_SHA_X86_64=b8c6d95f20075dc1f9ec6573575b2444e8d526e48e0d8d6d5cf4e071e6e06530
-TALLOC_SHA_AARCH64=556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7
+# user:“优化现有的，但是不加新功能”+(按 Termux 签名索引同步两个架构的包版本和摘要，保留下载校验。)
+PROOT_VERSION=5.1.107.107
+PROOT_SHA_X86_64=0a50677953d87827cd24dc7c049496dc5fdd823656096cac74630b2a7ca32f93
+PROOT_SHA_AARCH64=5436ecca1fa271ec1dfb8e48dd5df9bd2a6eba4e29c7f5066a07bddc7906beb3
+TALLOC_VERSION=2.6.0
+TALLOC_SHA_X86_64=55769ac31bb6ff4ac4ef3df9e12d4d78a48ac788047d3b45581bdcf577c93fff
+TALLOC_SHA_AARCH64=9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d
 SHMEM_VERSION=0.7
 SHMEM_SHA_X86_64=ffa9e4c87467b158b148d0ff92dda796aa038276c2075af3269cdcdb06f25797
 SHMEM_SHA_AARCH64=0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6

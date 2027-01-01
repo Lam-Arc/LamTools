@@ -84,6 +84,7 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
   // A useful first-frame fallback before ResizeObserver can measure the card.
   const composerHeight = ref(120)
   const queueHeight = ref(0)
+  const personalHeaderHeight = ref(0)
 
   const viewportOpen = computed(() => options.viewportOpen.value)
   const sessionKey = computed(() => options.sessionKey.value)
@@ -134,6 +135,7 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
     // with the stylesheet default in workspace-shell.css.
     '--composer-bottom-offset': 'calc(max(var(--keyboard-inset), var(--native-keyboard-inset, 0px), var(--safe-area-bottom)) + var(--shell-bottom-inset, 6px))',
     '--composer-height': `${composerHeight.value}px`,
+    '--mobile-personal-header-height': `${personalHeaderHeight.value}px`,
     // user:“哨兵是否永远高于小栏不会被小栏遮挡？”+(滚动区给小栏的实际高度及向上伸出的折叠按钮让位)。
     '--composer-queue-clearance': queueHeight.value
       ? `calc(${queueHeight.value}px + var(--composer-rest-bottom, 16px) + var(--space-4, 16px))`
@@ -179,6 +181,7 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
 
   let observedComposer: HTMLElement | null = null
   let observedQueue: HTMLElement | null = null
+  let observedPersonalHeader: HTMLElement | null = null
   let resizeObserver: ResizeObserver | null = null
   let mutationObserver: MutationObserver | null = null
   let measureFrame: number | undefined
@@ -188,6 +191,7 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
     if (!observedComposer) composerHeight.value = 0
     if (height > 0 && Number.isFinite(height)) composerHeight.value = Math.ceil(height)
     queueHeight.value = Math.ceil(observedQueue?.getBoundingClientRect().height ?? 0)
+    personalHeaderHeight.value = observedPersonalHeader?.getBoundingClientRect().height ?? 0
   }
 
   function scheduleMeasure(): void {
@@ -209,18 +213,21 @@ export function useComposerLayout(options: ComposerLayoutOptions) {
     const composer = root?.querySelector<HTMLElement>(':scope > .composer-root > .floating-composer')
       ?? root?.querySelector<HTMLElement>('.floating-composer') ?? null
     const queue = composer?.parentElement?.querySelector<HTMLElement>(':scope > .composer-queue-panel-host') ?? null
-    if (composer === observedComposer && queue === observedQueue) return
+    const personalHeader = root?.querySelector<HTMLElement>('.workspace-main > .mobile-chat-header--personal') ?? null
+    if (composer === observedComposer && queue === observedQueue && personalHeader === observedPersonalHeader) return
 
     resizeObserver?.disconnect()
     resizeObserver = null
     observedComposer = composer
     observedQueue = queue
-    if (!composer || typeof ResizeObserver === 'undefined') return
+    observedPersonalHeader = personalHeader
+    if ((!composer && !personalHeader) || typeof ResizeObserver === 'undefined') return
 
     // user:“尾部消息被遮挡”+(下一帧同步输入框的高度，避免在尺寸通知里同步改变消息区布局)。
     resizeObserver = new ResizeObserver(scheduleMeasure)
-    resizeObserver.observe(composer)
+    if (composer) resizeObserver.observe(composer)
     if (queue) resizeObserver.observe(queue)
+    if (personalHeader) resizeObserver.observe(personalHeader, { box: 'border-box' })
   }
 
   function onViewportChange(): void {

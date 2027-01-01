@@ -27,3 +27,6 @@ vendor/sunday-control-wake/** text=auto eol=lf
 *.png binary
 *.ico binary
 *.icns binary
+
+# The upstream adapter fixture is compared byte for byte on every platform.
+plugins/bili-scroll/vendor/dsh-client.js -text

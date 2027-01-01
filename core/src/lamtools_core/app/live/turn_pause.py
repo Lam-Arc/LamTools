@@ -57,9 +57,7 @@ async def handle_turn_pause_operation(
     a question keeps its card, that answer is still the user's to give.
     """
     from .background import _logger, _spawn_live_background
-    from .params import _expected_revision, _thread_id_from_params
-    from .recovery import _latest_turn_id_any_status
-    from .terminal_state import _paused_turn_id
+    from .params import _expected_revision, _thread_id_from_params, _idle_control_turn
     thread_id = _thread_id_from_params(params)
     if not thread_id:
         return CoreLiveOperationOutcome(
@@ -95,10 +93,16 @@ async def handle_turn_pause_operation(
         )
     generation = registry.control_generation(thread_id)
     logical_turn_id = live_logical_turn or requested_turn_id
-    if not logical_turn_id:
-        async with context.session_factory() as db:
-            snapshot = await context.persistence.load(db, thread_id)
-        logical_turn_id = latest_active_turn_id(snapshot) or _paused_turn_id(snapshot) or _latest_turn_id_any_status(snapshot) or ""
+    durable_terminal = False
+    if not live_turn_id:
+        logical_turn_id, durable_terminal = await _idle_control_turn(context, thread_id)
+        if (requested_turn_id and requested_turn_id != logical_turn_id
+                or registry.control_generation(thread_id) != generation or registry.active_run_id(thread_id)):
+            return CoreLiveOperationOutcome(response=rpc_result(request_id, {
+                "status": "stale_target", "current_turn_id": logical_turn_id, "event": None,
+            }))
+    elif not logical_turn_id:
+        logical_turn_id, _ = await _idle_control_turn(context, thread_id)
     if not logical_turn_id:
         return CoreLiveOperationOutcome(response=rpc_result(request_id, {"status": "idle", "event": None}))
     state = await context.runtime_state_store.get(thread_id) if context.runtime_state_store else None
@@ -106,7 +110,7 @@ async def handle_turn_pause_operation(
         turn_id=logical_turn_id, registry_run_id=live_turn_id,
         runtime_run_id=state.run_id if state is not None and str(state.metadata.get("turn_id") or state.run_id) == logical_turn_id else "",
         generation=generation,
-        members_only=not live_turn_id and state is not None and state.status in {"completed", "failed", "cancelled"},
+        members_only=not live_turn_id and (durable_terminal or (state is not None and state.status in {"completed", "failed", "cancelled"})),
     )
     if not await _pause_target_current(context, thread_id, target):
         return CoreLiveOperationOutcome(response=rpc_result(request_id, {"status": "stale_target", "event": None}))

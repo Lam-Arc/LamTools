@@ -3,6 +3,7 @@
     <!-- user:“左侧返回会话列表，中间会话名称与设备状态，右侧更多菜单”+
          (L2 顶部栏独立成条：返回在左、标题居中、··· 在右，消息区在它下面滚动)。 -->
     <button
+      v-if="!$slots['personal-status']"
       type="button"
       class="mobile-chat-header__button"
       :aria-label="t('返回会话列表')"
@@ -11,6 +12,7 @@
     >
       <ChevronLeft :size="22" :stroke-width="2" aria-hidden="true" />
     </button>
+    <span v-else aria-hidden="true" />
 
     <div v-if="$slots['personal-status']" class="mobile-chat-header__body mobile-chat-header__body--personal">
       <slot name="personal-status" />

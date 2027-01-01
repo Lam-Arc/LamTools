@@ -2,6 +2,7 @@
 // (只存模型不存 rect；迁移时把旧 split 存档的 tree/panes/mainTab/floats 收成 v4；
 //  单个坏 surface/浮层只丢自己，整份认不出来才回 fallback)。
 
+import { restoresOnRestart } from '../split/browserSession'
 import {
   axisForKind,
   DEFAULT_FLOAT_RECT,
@@ -50,6 +51,13 @@ function readRect(value: unknown): Rect | null {
   }
 }
 
+// user:“临时标签不恢复”+(写档与历史读档使用同一条规则，损坏的会话字段也不能降级为普通会话。)
+function excludeBrowser(value: unknown): boolean {
+  const tab = asRecord(value)
+  if (tab?.kind !== 'browser' || tab.profile === undefined) return false
+  return typeof tab.profile !== 'string' || !restoresOnRestart(tab.profile)
+}
+
 /** 旧存档与 v4 共用的内容描述读取：只认六类 kind，其余整条丢弃。 */
 function readSurface(value: unknown): SurfaceRef | null {
   const record = asRecord(value)
@@ -57,7 +65,7 @@ function readSurface(value: unknown): SurfaceRef | null {
   const id = typeof record.id === 'string' ? record.id : null
   if (!id) return null
   const kind = typeof record.kind === 'string' ? KIND_MAP[record.kind] : undefined
-  if (!kind) return null
+  if (!kind || excludeBrowser(record)) return null
   const title = typeof record.title === 'string' && record.title ? record.title : id
   const surface: SurfaceRef = { id, kind, title }
   if (typeof record.resource === 'string') surface.resource = record.resource
@@ -150,6 +158,7 @@ export function migrateLegacySplitState(legacy: unknown): { model: WorkspaceMode
         tabs.push(surfaceId)
         if (activeRaw === surfaceId) active = surfaceId
       }
+      if (id !== 'main' && !tabs.length && rawTabs.some(excludeBrowser)) return null
       if (!active) active = tabs[0] ?? null
       const surface = active ? surfaces[active] : undefined
       return {
@@ -240,6 +249,7 @@ function readV4(source: Record<string, unknown>): { model: WorkspaceModel; dropp
         if (typeof tab !== 'string' || !surfaces[tab]) { dropped += 1; continue }
         if (!tabs.includes(tab)) tabs.push(tab)
       }
+      if (area.role !== 'main' && !tabs.length && rawTabs.some(id => typeof id === 'string' && excludeBrowser(rawSurfaces[id]))) return null
       const active = typeof area.active === 'string' && tabs.includes(area.active) ? area.active : tabs[0] ?? null
       const surface = active ? surfaces[active] : undefined
       return {
@@ -318,8 +328,14 @@ function readV4(source: Record<string, unknown>): { model: WorkspaceModel; dropp
   return { model: normalizeWorkspace(model), dropped }
 }
 
-export function serializeWorkspace(model: WorkspaceModel): string {
-  return JSON.stringify(model)
+export function serializeWorkspace(model: WorkspaceModel, liveProfile?: (id: SurfaceId) => string | undefined): string {
+  const entries = Object.entries(model.surfaces)
+  const saved = entries.filter(([id, surface]) =>
+    !excludeBrowser(surface) && (surface.kind !== 'browser' || restoresOnRestart(liveProfile?.(id))),
+  )
+  if (saved.length === entries.length) return JSON.stringify(model)
+  // 收拢被清空的分屏、浮层和位置缓存，同时保留正在使用的工作区。
+  return JSON.stringify(normalizeWorkspace({ ...model, surfaces: Object.fromEntries(saved) }))
 }
 
 /**

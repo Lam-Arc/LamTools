@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
+import { createFakeTransport } from './fake-transport'
 import MessageView from '@/components/MessageView.vue'
 import type { CoreMessage, MessagePart } from '@/types.ts'
 
@@ -46,7 +47,7 @@ function messageWith(parts: MessagePart[]): CoreMessage {
 describe('MessageView question group render', () => {
   it('renders the group component for a questionGroup part', () => {
     const wrapper = mount(MessageView, {
-      props: { msg: messageWith([part]), turnActive: true },
+      props: { transport: createFakeTransport(), msg: messageWith([part]), turnActive: true },
       global: { stubs: { teleport: true } },
     })
     expect(wrapper.find('[data-question-group]').exists()).toBe(true)
@@ -67,7 +68,7 @@ describe('MessageView question group render', () => {
     } as unknown as MessagePart
 
     const collapsed = mount(MessageView, {
-      props: { msg: messageWith([toolPart, part]), turnActive: false, turnStatus: 'idle' },
+      props: { transport: createFakeTransport(), msg: messageWith([toolPart, part]), turnActive: false, turnStatus: 'idle' },
       global: { stubs: { teleport: true } },
     })
     // 完成态默认收起：过程流整块不渲染，提问卡必须照旧可见
@@ -76,6 +77,7 @@ describe('MessageView question group render', () => {
 
     const expanded = mount(MessageView, {
       props: {
+        transport: createFakeTransport(),
         msg: messageWith([toolPart, part]),
         turnActive: false,
         turnStatus: 'idle',
@@ -97,6 +99,7 @@ describe('MessageView question group render', () => {
   it('places the question card after the answer, where it was asked', () => {
     const wrapper = mount(MessageView, {
       props: {
+        transport: createFakeTransport(),
         msg: {
           id: 'm1',
           role: 'assistant',
@@ -132,6 +135,7 @@ describe('MessageView question group render', () => {
 
     const withStatus = (turnStatus: string) => mount(MessageView, {
       props: {
+        transport: createFakeTransport(),
         msg: {
           ...messageWith([toolPart, part]),
           metadata: { turnStatus },
@@ -159,6 +163,7 @@ describe('MessageView question group render', () => {
 
     const beforeAnswer = mount(MessageView, {
       props: {
+        transport: createFakeTransport(),
         msg: {
           id: 'm1',
           role: 'assistant',
@@ -184,6 +189,7 @@ describe('MessageView question group render', () => {
 
     const afterAnswer = mount(MessageView, {
       props: {
+        transport: createFakeTransport(),
         msg: {
           id: 'm1',
           role: 'assistant',

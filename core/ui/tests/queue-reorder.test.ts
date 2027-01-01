@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyCoreAppEvent, hydrateSnapshot, selectCoreQueuedInputs, selectQueueTray } from '../src'
 import type { CoreAppEvent, CoreAppSnapshot } from '../src'
+import { CoreSessionStateStore } from '../src/appServer'
 
 // user:“排队项可拖拽上下移动重新排序”+(重排序以 queue/itemReordered 事件落库，
 //   客户端把它应用到快照并按 position 展示托盘；本轮结束后按新顺序分发)。
@@ -70,5 +71,40 @@ describe('queue item reorder', () => {
 
     expect(selectCoreQueuedInputs(reordered).map(item => item.id)).toEqual(['b', 'a'])
     expect(selectCoreQueuedInputs(reordered).map(item => item.position)).toEqual([1, 2])
+  })
+})
+
+
+describe('editing a queued message', () => {
+  it.each([false, true])('preserves queue acceptance order (prior reorder: %s)', priorReorder => {
+    let snapshot = snapshotWithQueue([queuedItem('a', 1), queuedItem('b', 2)])
+    const store = new CoreSessionStateStore()
+    store.applySnapshot(snapshot)
+    const apply = (event: CoreAppEvent) => {
+      const result = store.applyEvent(event, applyCoreAppEvent)
+      expect(result.applied).toBe(true)
+      return result.state!.snapshot
+    }
+    let expected = ['a', 'b']
+    let target = 'a'
+    if (priorReorder) {
+      snapshot = apply(reorderEvent(['b', 'a']))
+      const accept = (id: string, seq: number) => ({
+        event_id: 'evt-' + seq, thread_id: 'thread-reorder', seq, method: 'queue/itemAccepted',
+        payload: queuedItem(id, seq),
+      } as unknown as CoreAppEvent)
+      snapshot = apply(accept('c', 12))
+      snapshot = apply(accept('d', 13))
+      expected = ['b', 'a', 'c', 'd']
+      target = 'c'
+    }
+    const acceptedSeq = snapshot.queue?.find(item => item.queue_item_id === target)?.seq
+    const edited = apply({
+      event_id: 'evt-edit', thread_id: 'thread-reorder', seq: 14, method: 'queue/itemUpdated',
+      payload: { queue_item_id: target, input: [{ type: 'text', text: 'edited' }] },
+    } as unknown as CoreAppEvent)
+    expect(edited.snapshot_seq).toBe(14)
+    expect(selectQueueTray(edited).map(item => item.queue_item_id)).toEqual(expected)
+    expect(edited.queue?.find(item => item.queue_item_id === target)?.seq).toBe(acceptedSeq)
   })
 })

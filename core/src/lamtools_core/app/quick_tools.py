@@ -49,17 +49,39 @@ def quick_tool_router(client, catalog: Callable, default_model: Callable[[], str
             return json.dumps(value, ensure_ascii=False) + "\n"
         async def stream():
             terminal = False
+            terminal_error = ""
             try:
                 async with aclosing(client.stream(request)) as events:
                     async for event in events:
                         if event.kind == "content_delta" and event.content:
                             yield line({"delta":event.content})
+                        elif event.kind == "refusal_delta" and event.refusal:
+                            # The provider's user-facing refusal is an answer,
+                            # unlike private reasoning or tool arguments.
+                            yield line({"delta":event.refusal})
                         if event.kind == "error":
                             yield line({"error":"模型请求失败"})
                             return
-                        if event.finish_reason or event.kind in {"finish", "done"}:
+                        reason = str(event.finish_reason or (event.metadata or {}).get("finish_reason") or "").strip().lower()
+                        if reason or event.kind in {"finish", "done"}:
                             terminal = True
-                yield line({"done":True} if terminal else {"error":"模型连接提前结束，未收到完整回复。"})
+                        # Keep an explicit incomplete outcome even if a later
+                        # transport [DONE] frame reports a generic stop. Drain
+                        # the stream normally so usage can still be recorded.
+                        if not terminal_error:
+                            if reason in {"length", "max_tokens", "max_output_tokens"}:
+                                terminal_error = "模型达到输出长度上限，回复不完整。"
+                            elif reason in {"content_filter", "refusal", "safety"}:
+                                terminal_error = "模型触发内容限制，回复可能不完整。"
+                            elif (event.kind in {"tool_call_delta", "tool_calls"} or event.tool_calls
+                                  or reason in {"tool_calls", "tool_use", "function_call"}):
+                                terminal_error = "模型请求调用工具，快速问答不执行工具。"
+                            elif reason and reason not in {"stop", "end_turn", "stop_sequence", "completed"}:
+                                terminal_error = "模型未正常结束，回复可能不完整。"
+                if terminal_error:
+                    yield line({"error":terminal_error})
+                else:
+                    yield line({"done":True} if terminal else {"error":"模型连接提前结束，未收到完整回复。"})
             except Exception as exc:
                 yield line({"error":f"模型请求失败: {type(exc).__name__}"})
         return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control":"no-store"})

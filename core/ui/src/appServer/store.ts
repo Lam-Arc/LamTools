@@ -825,11 +825,13 @@ export function createCoreAppServerRuntimeController<
     }
   }
 
-  function mergeSnapshotPage(snapshotPage: Snapshot): boolean {
+  function mergeSnapshotPage(snapshotPage: Snapshot, options: { preserveHistoryCursor?: boolean } = {}): boolean {
     if (!runtime.state || runtime.state.thread_id !== snapshotPage.thread_id) return false
     const incoming = hydrateSnapshot(snapshotPage)
     const current = runtime.state
     const merged = mergeCoreHistorySnapshot(current, incoming)
+    // user:“优化现有的，但是不加新功能”+(搜索跳转只补入目标页，继续从原窗口向前翻页。)
+    if (options.preserveHistoryCursor) merged.history_page = current.history_page
     if (!sessionStateStore.applySnapshot(merged)) return false
     runtime.state = merged
     return true
@@ -1353,47 +1355,64 @@ function runItemEventId(event: CoreAppEvent): string {
 
 function coalesceRunItemEvents(events: CoreAppEvent[], preserveSequences = false): CoreAppEvent[] {
   const result: CoreAppEvent[] = []
+  const owned = new WeakSet<CoreAppEvent>()
   for (const event of events) {
     const value = isRecord(event.payload) ? event.payload : {}
     const inner = isRecord(value.payload) ? value.payload : {}
     const itemId = typeof value.item_id === 'string' ? value.item_id : event.item_id || ''
     const kind = typeof value.kind === 'string' ? value.kind : ''
     const delta = typeof inner.delta === 'string' ? inner.delta : undefined
-    const eventId = typeof value.event_id === 'string' ? value.event_id : event.event_id
+    const eventId = runItemEventId(event)
 
     const last = result[result.length - 1]
     const lastValue = last && isRecord(last.payload) ? last.payload : null
     const lastInner = lastValue && isRecord(lastValue.payload) ? lastValue.payload : null
-    const mergeable = lastValue !== null
+    const mergeable = last?.method === 'core/runItem' && event.method === 'core/runItem'
+      && last.thread_id === event.thread_id && last.turn_id === event.turn_id
+      && lastValue !== null
       && lastInner !== null
+      && lastValue.status === value.status && lastValue.turn_id === value.turn_id
+      && lastValue.parent_item_id === value.parent_item_id && lastInner.type === inner.type
+      && typeof lastInner.content !== 'string' && typeof inner.content !== 'string'
+      && Boolean(event.seq) === Boolean(last.seq)
       && (!preserveSequences || (!event.seq && !last.seq))
       && (typeof lastValue.item_id === 'string' ? lastValue.item_id : last.item_id || '') === itemId
       && (typeof lastValue.kind === 'string' ? lastValue.kind : '') === kind
       && typeof lastInner.delta === 'string'
 
-    if (delta !== undefined && eventId !== undefined && mergeable && lastValue && lastInner) {
-      lastInner.delta = `${lastInner.delta}${delta}`
+    if (delta !== undefined && eventId && mergeable && lastValue && lastInner && runItemEventId(last)) {
+      // user:“优化现有的，但是不加新功能”+(合并渲染时保留每个片段的事件编号，重放片段可单独去重。)
+      // Copy the envelopes before modifying them. The transport may retain or
+      // replay the original events, which must remain unchanged.
+      const isOwned = owned.has(last)
+      const mergedValue = isOwned ? lastValue : { ...lastValue }
+      const mergedInner = isOwned ? lastInner : { ...lastInner }
+      const chunks = isOwned && Array.isArray(mergedValue._coalesced_deltas)
+        ? mergedValue._coalesced_deltas
+        : [{ id: runItemEventId(last), delta: lastInner.delta }]
+      mergedInner.delta = `${lastInner.delta}${delta}`
+      chunks.push({ id: eventId, delta })
+      mergedValue._coalesced_deltas = chunks
+      mergedValue.payload = mergedInner
+      const merged = isOwned ? last : { ...last, payload: mergedValue }
+      owned.add(merged)
+      result[result.length - 1] = merged
       // Progress must survive the merge. The tracked CAS revision and the
       // content cursor are read off the event envelopes, so keeping the first
       // envelope's numbers left the client's revision behind the server's while
       // a turn streamed (every later write then failed as REVISION_CONFLICT).
       const nextRevision = Number(event.revision)
       if (Number.isFinite(nextRevision) && nextRevision > Number(last.revision ?? 0)) {
-        last.revision = nextRevision
+        merged.revision = nextRevision
       }
       const nextSeq = Number(event.seq)
       if (Number.isFinite(nextSeq) && nextSeq > Number(last.seq ?? 0)) {
-        last.seq = nextSeq
+        merged.seq = nextSeq
       }
       const innerRevision = Number(value.revision)
       if (Number.isFinite(innerRevision) && innerRevision > Number(lastValue.revision ?? 0)) {
-        lastValue.revision = innerRevision
+        mergedValue.revision = innerRevision
       }
-      const coalesced = Array.isArray(lastValue._coalesced_event_ids)
-        ? lastValue._coalesced_event_ids
-        : [lastValue.event_id ?? last.event_id].filter((id): id is string => typeof id === 'string')
-      coalesced.push(eventId)
-      lastValue._coalesced_event_ids = coalesced
       continue
     }
     result.push(event)
@@ -1482,20 +1501,33 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
   const kind = typeof value.kind === 'string' ? value.kind : ''
   if (!kind) return snapshot
   const eventId = typeof value.event_id === 'string' ? value.event_id : event.event_id
-  const coalescedEventIds = Array.isArray(value._coalesced_event_ids)
+  const chunks = Array.isArray(value._coalesced_deltas)
+    ? value._coalesced_deltas.filter((chunk): chunk is { id: string; delta: string } => (
+      isRecord(chunk) && typeof chunk.id === 'string' && typeof chunk.delta === 'string'
+    ))
+    : undefined
+  const coalescedEventIds = chunks ? chunks.map(chunk => chunk.id) : Array.isArray(value._coalesced_event_ids)
     ? value._coalesced_event_ids.filter((id): id is string => typeof id === 'string')
     : eventId
       ? [eventId]
       : []
   const currentCoreBefore = snapshot.core ?? emptyCoreSnapshot(snapshot.thread_id)
   const seenEventSet = new Set(currentCoreBefore.seen_event_ids ?? [])
+  const unseenDeltas: string[] = []
   // Filter the coalesced batch by id instead of dropping it wholesale when any
   // id is already seen: a replayed persisted event and a live transient delta
   // can share one coalesced batch, and "all or nothing" killed the unseen
   // delta (audit 16 S3).
-  const unseenEventIds = coalescedEventIds.filter((id) => !seenEventSet.has(id))
+  const unseenEventIds = coalescedEventIds.filter((id, index) => {
+    if (seenEventSet.has(id)) return false
+    seenEventSet.add(id)
+    if (chunks) unseenDeltas.push(chunks[index].delta)
+    return true
+  })
   if (unseenEventIds.length === 0) return snapshot
-  const runPayload = isRecord(value.payload) ? value.payload : {}
+  const runPayload: Record<string, unknown> = isRecord(value.payload)
+    ? { ...value.payload, ...(chunks ? { delta: unseenDeltas.join('') } : {}) }
+    : {}
   const turnId = typeof value.turn_id === 'string' ? value.turn_id : event.turn_id || ''
   const seen = [...(currentCoreBefore.seen_event_ids ?? []), ...unseenEventIds].slice(-2000)
   if (kind === 'interaction_update') {
@@ -1712,6 +1744,7 @@ function applyCoreRunItemEvent(snapshot: CoreAppSnapshot, event: CoreAppEvent): 
   const terminalTurnStatus = existingTurn && isTerminalThreadStatus(existingTurn.status)
     ? existingTurn.status
     : ''
+  // user:“优化现有的，但是不加新功能”+(同帧中已显示或重复到达的片段不再追加，编号不同的相同文字仍保留。)
   const delta = typeof runPayload.delta === 'string' ? runPayload.delta : undefined
   const content = typeof runPayload.content === 'string' ? runPayload.content : undefined
   // Transient stream deltas (default_agent `_persist_core_event_live`) are not
@@ -2012,8 +2045,28 @@ export function mergeCoreNewestSnapshot<T extends CoreAppSnapshot>(current: T, p
   // user:“提交询问后会令消息流重复渲染已有消息”+(最新一页更新同一张提问卡，并复用未改变的历史数据。)
   const newest = reuseSnapshotData(current, page)
   const merged = mergeCoreHistorySnapshot(newest, current)
+  // user:“优化现有的，但是不加新功能”+(最新页通知不能把已加载历史的翻页位置推回较新处。)
+  const currentHistory = current.history_page
+  const pageHistory = page.history_page
+  // user:“优化现有的，但是不加新功能”+(超长回合会重复带上用户或系统的开场消息，不能据此跳过中间几页。)
+  const lowerBound = Number(pageHistory?.page_min_seq ?? pageHistory?.next_before_seq)
+  const inPage = (item?: { seq?: number; last_seq?: number }) =>
+    !!item && (!(lowerBound > 0) || Number(item.seq || item.last_seq) >= lowerBound)
+  const overlaps = page.core?.item_order?.some(id => current.core?.items?.[id] && inPage(page.core?.items?.[id]))
+    || page.item_order?.some(id => current.items?.[id] && inPage(page.items?.[id]))
+  const keepHistoryCursor = overlaps && pageHistory?.has_more && currentHistory
+    && (!currentHistory.has_more || (Number(currentHistory.next_before_seq) > 0
+      && Number(currentHistory.next_before_seq) <= Number(pageHistory.next_before_seq)))
   return {
     ...newest,
+    history_page: keepHistoryCursor && currentHistory ? {
+      ...currentHistory,
+      ...pageHistory,
+      page_min_seq: currentHistory.page_min_seq ?? currentHistory.next_before_seq,
+      has_more: currentHistory.has_more,
+      next_before_item_id: currentHistory.next_before_item_id,
+      next_before_seq: currentHistory.next_before_seq,
+    } : pageHistory,
     items: merged.items,
     item_order: merged.item_order,
     turns: merged.turns,
@@ -2168,12 +2221,13 @@ function applyQueueItemEvent(
   const current: Record<string, unknown> = {
     ...(index >= 0 ? queue[index] : { queue_item_id: queueItemId }),
   }
+  const acceptedSeq = event.method === 'queue/itemUpdated' ? current.seq : undefined
   Object.assign(current, payload)
   current.queue_item_id = queueItemId
   current.status = forcedStatus || String(payload.status || current.status || 'queued')
   current.mode = String(payload.mode || current.mode || 'next_turn')
   if (Object.prototype.hasOwnProperty.call(payload, 'input')) current.input = payload.input
-  current.seq = event.seq
+  current.seq = acceptedSeq ?? event.seq
   current.last_method = event.method
   if (QUEUE_TERMINAL_STATUSES.has(String(current.status))) {
     return { ...snapshot, queue: queue.filter(item => !isRecord(item) || item.queue_item_id !== queueItemId) }

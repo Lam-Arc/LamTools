@@ -68,7 +68,11 @@ import { hasSplitNative, splitNative } from '@/split/native'
 import { availableTrainedVoices, isRetiredReadingVoice, isTrainedReadingVoice, isWorkshopVoice, loadReadingPreferences, preferences, rates, recommendPrimaryReadingVoice, ReplyPlayback, saveReadingPreferences, styles, trainedVoiceId, trainedVoices, trainedVoiceStatus, voices, sharedPlaybackMissing, type SharedPlaybackStatus, type TrainedVoiceCatalog, type TrainedVoiceStatus } from '@/speech/replyPlayback'
 
 type Voice = { id: ReturnType<typeof preferences>['voice']; label: string; sharedPlayback?: boolean }
-type Status = { busy?: boolean; checking?: boolean; phase?: string; progress?: number; pack?: string; issue?: string; ready?: boolean; studio?: { ready?: boolean; available?: boolean }; trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog; sharedPlayback?: SharedPlaybackStatus }
+// user:“优化现有的，但是不加新功能”+(状态类型与朗读播放接口保持一致，保留完整的音色资源信息)。
+type Status = Parameters<typeof recommendPrimaryReadingVoice>[0] & {
+  busy?: boolean; checking?: boolean; phase?: string; progress?: number; issue?: string; ready?: boolean
+  trained?: TrainedVoiceStatus; trainedVoices?: TrainedVoiceCatalog; sharedPlayback?: SharedPlaybackStatus
+}
 import { desktopSubtitlesSpeak, setDesktopSubtitlesSpeak } from '@/speech/subtitleVoicePreference'
 
 const subtitleSpeech = ref(desktopSubtitlesSpeak())

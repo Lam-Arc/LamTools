@@ -225,6 +225,8 @@ export class RemoteTransport implements LamToolsTransport {
   }
 
   async request<TResponse = unknown>(request: TransportRequest): Promise<TResponse> {
+    const generation = this.generation
+    if (!this.isCurrent(generation)) throw new TransportRpcError('transport_closed', '远程连接已关闭')
     try {
       return await this.perform<TResponse>(request)
     } catch (error) {
@@ -233,8 +235,11 @@ export class RemoteTransport implements LamToolsTransport {
       //
       // 但重连只在隧道真的断了的时候做：Core 自己回的业务错误（比如参数不对）不该触发
       // 一次拨号，否则一个普通失败会被说成「连接断开」，还白等 1.2 秒。
+      // A request belonging to a retired workspace must never redial the shared
+      // native tunnel or replay after the caller has switched devices.
+      if (!this.isCurrent(generation)) throw error
       const status = await remoteStatus()
-      if (status?.connected) throw error
+      if (!this.isCurrent(generation) || status?.connected) throw error
       if (!isReplaySafe(request)) {
         throw new TransportRpcError(
           undefined,
@@ -244,6 +249,7 @@ export class RemoteTransport implements LamToolsTransport {
       // 单飞之后这里不会再顶掉正在进行的拨号；蜂窝和走中继时握手要十几秒，8 秒太紧，
       // 过去一个普通抖动就会被报成「连接断开」。
       const peer = await ensureRemote(20_000)
+      if (!this.isCurrent(generation)) throw error
       if (peer === null) {
         throw new TransportRpcError(undefined, '和电脑的连接断开了：打开抽屉底部的「设备连接」，可以重连或切回本机')
       }
@@ -251,7 +257,7 @@ export class RemoteTransport implements LamToolsTransport {
       // 当成已经恢复；如实告诉用户电脑上的 Sunday 还没有响应)。
       if (!this.matchesPeer(peer)) throw error
       const recovered = await remoteStatus()
-      if (!this.matchesPeer(recovered?.peer)) throw error
+      if (!this.isCurrent(generation) || !this.matchesPeer(recovered?.peer)) throw error
       if (!isUsable(recovered)) {
         throw new TransportRpcError(undefined, '电脑上的 Sunday 还没有响应，请稍后重试')
       }
@@ -277,7 +283,7 @@ export class RemoteTransport implements LamToolsTransport {
   send(message: TransportMessage): void {
     // 反向 RPC（服务端请求客户端）在远程模式下走不通：应答帧没有 method，
     // 而隧道的每一帧都要一个 Core 方法名。当前只有 `initialized` 这类通知会走这里。
-    if (message.channel !== 'rpc' || !message.method) return
+    if (this.closed || message.channel !== 'rpc' || !message.method) return
     void invoke('p2p_call', {
       method: message.method,
       params: message.params ?? {},

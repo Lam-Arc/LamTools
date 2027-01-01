@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import PreviewLightbox from '../src/preview/PreviewLightbox.vue'
-import { filePreviewTarget, htmlPreviewTarget, previewTargetKey } from '../src/preview/target'
+import { filePreviewTarget, htmlPreviewTarget, previewTargetKey, type PreviewTarget } from '../src/preview/target'
 import {
   closePreviewLightbox,
   openInLightbox,
@@ -36,7 +36,8 @@ const dialogEl = () => document.querySelector('[role="dialog"]') as HTMLElement 
 const overlayEl = () => document.querySelector('[data-preview-lightbox]') as HTMLElement | null
 const overlayText = () => overlayEl()?.textContent || ''
 
-async function openAndSettle(target = filePreviewTarget('E:/p/a.png', { workRoot: 'E:/p' })) {
+// user:“不要改别人要实现的功能”+(覆盖原本支持的文件、网址和 HTML 三种入口。)
+async function openAndSettle(target: PreviewTarget = filePreviewTarget('E:/p/a.png', { workRoot: 'E:/p' })) {
   openInLightbox(target)
   await flushPromises()
   await nextTick()

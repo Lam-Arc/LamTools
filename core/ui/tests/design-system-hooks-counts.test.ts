@@ -8,8 +8,9 @@ const hooks = [
 ]
 // user:“确保视觉、功能和交互不退化”+(同一钩子操作不能重复提交，删除后信任统计保持准确)。
 it('prevents duplicate trust requests while one is pending', async () => {
-  let finish!: (value: unknown) => void
-  const rpc = vi.fn((method: string) => method === 'hook.list' ? Promise.resolve({ hooks: structuredClone(hooks), total_count: 2, trusted_count: 1, trustable_count: 1 }) : new Promise(resolve => { finish = resolve }))
+  // user:“优化现有的，但是不加新功能”+(延迟的模拟请求与实际接口一样返回对象。)
+  let finish!: (value: Record<string, unknown>) => void
+  const rpc = vi.fn((method: string) => method === 'hook.list' ? Promise.resolve({ hooks: structuredClone(hooks), total_count: 2, trusted_count: 1, trustable_count: 1 }) : new Promise<Record<string, unknown>>(resolve => { finish = resolve }))
   const wrapper = mount(CoreHooksEditor, { props: { requestRpc: rpc }, attachTo: document.body }); await flushPromises()
   const button = wrapper.get('[data-hook-card="a"] [data-hook-trust]')
   await button.trigger('click')

@@ -332,7 +332,12 @@ GROUP_GUIDES = {
     "tts": "Discover voice IDs with workshop_voices and status. Status.ready describes Star studio, not all trained voices; inspect trainedVoices/sharedPlayback and retry briefly if checking. Legacy luna/iris/kai/river IDs are retired; never silently substitute another voice. Import/train on existing Voice Workshop (10..200 distinct training clips). WAV export is a background job: poll export_status until terminal; verify complete, completedClauses equals totalClauses, and the requested WAV exists. Export does not change the default voice. Default paragraph pause is 1000 ms. For PCM pulling, busy means poll the same seq.",
 }
 POWERSHELL = r"""$manifest = Get-Content -LiteralPath $env:SUNDAY_API_MANIFEST -Raw | ConvertFrom-Json
-$header = @{ Authorization = "Bearer " + (Get-Content -LiteralPath $manifest.key_file -Raw).Trim() }
+$key = (Get-Content -LiteralPath $manifest.key_file -Raw).Trim()
+$header = @{ Authorization = "Bearer " + $key }
+if ($manifest.requires_core_bearer) {
+    if (-not $env:LAMTOOLS_CORE_API_TOKEN) { throw "Core LAN authentication requires a separately authorized Core token." }
+    $header = @{ Authorization = "Bearer " + $env:LAMTOOLS_CORE_API_TOKEN; "X-Sunday-API-Key" = $key }
+}
 $base = $manifest.capability_base_url
 function Invoke-Sunday([string]$Operation, [hashtable]$Body = @{}) {
     Invoke-RestMethod -Uri "$base/operations/$Operation" -Headers $header -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 30 -Compress)))
@@ -347,7 +352,7 @@ def skill_text(group: str, rows: list[dict]) -> str:
         "", f"# Sunday {group}", "",
         "Do not register any new Agent Tool. Use the existing shell and the manifest next to the Sunday API key.",
         "Sunday’s internal shell already receives SUNDAY_API_MANIFEST from its running Core. Only an external Agent needs to copy the actual path from Settings > General > Sunday API. In WSL use the Windows host PowerShell; do not guess another host or port.",
-        "Do not print, transmit or embed the key in a skill or external service. Retain original product authorization and parameter validation.",
+        "Never print or embed either credential. In LAN mode an already authorized Core client uses its Core token in Authorization and the separate installation key in X-Sunday-API-Key. Never distribute the Core token merely to grant Sunday capability access. The manifest contains no token. Retain original product authorization and parameter validation.",
         GROUP_GUIDES.get(group, "Use the currently advertised operation catalog. Read current state before mutations; use returned IDs and actual statuses."),
         "", "## PowerShell", "", fence + "powershell", POWERSHELL, fence, "",
         "## Operations", "", "POST JSON objects. Question mark denotes an optional field. Paths belong to the Sunday host.",

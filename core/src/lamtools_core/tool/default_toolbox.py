@@ -25,7 +25,7 @@ from lamtools_core.llm import normalize_reasoning_level, reasoning_level_from_le
 from lamtools_core.skills import SkillRegistry, derive_skill_usage_store
 from lamtools_core.tool import ToolCall, ToolContext, ToolResult, ToolSpec
 from lamtools_core.tool.approval import ApprovalGate, PermissionResolver
-from lamtools_core.tool.loadtools import LoadTools, mode_tool_set
+from lamtools_core.tool.loadtools import LoadTools, canonical_mode_name, mode_tool_set
 from lamtools_core.tool.command import run_subprocess
 from lamtools_core.tool.command_tools import CommandToolHandlers
 from lamtools_core.tool.optional_arguments import optional_string
@@ -1565,6 +1565,9 @@ class CoreToolbox:
         self.tier_tools = tier_tools
         self.disabled_tools = set(disabled_tools or set())
         self.load_tools = load_tools or {}
+        # Older runtime checkpoints can enter directly at the executor boundary.
+        # Resolve the alias before setting the fixed mode capability ceiling.
+        active_mode = canonical_mode_name(active_mode)
         self.active_mode = active_mode
         self.imagegen_config = imagegen_config
         self.tool_permissions = dict(DEFAULT_TOOL_PERMISSIONS)
@@ -1994,19 +1997,19 @@ class CoreToolbox:
         effective_exclude = set(exclude_tools or set())
         if self.mcp_service is None:
             effective_exclude.add("mcp")
-        # Apply loadtools active_mode filtering
-        if active_mode and self.load_tools:
-            allowed = self._mode_tool_set(active_mode)
+        # Use the configured mode even if a caller omits the optional override.
+        effective_mode = canonical_mode_name(active_mode if active_mode is not None else self.active_mode)
+        if effective_mode and self.load_tools:
+            allowed = self._mode_tool_set(effective_mode)
             if allowed is not None:
                 all_specs = self.tool_specs()
                 all_names = {spec.name for spec in all_specs}
                 # A plugin may contribute dynamic tools for its own mode.  The
                 # mode/category match is generic; Core does not name a plugin.
-                allowed = set(allowed) | self._plugin_mode_tool_names(active_mode, all_specs)
+                allowed = set(allowed) | self._plugin_mode_tool_names(effective_mode, all_specs)
                 # Build exclude set = all tool names NOT in allowed set
                 effective_exclude |= (all_names - allowed)
         # 模式独占工具：只在该模式激活时出现（与 load_tools 配置无关）。
-        effective_mode = active_mode if active_mode is not None else self.active_mode
         for name, allowed_modes in self._exclusive_tool_modes.items():
             if effective_mode not in allowed_modes:
                 effective_exclude.add(name)

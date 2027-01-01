@@ -6,6 +6,35 @@ const button=(selector:string)=>document.querySelector<HTMLButtonElement>('dialo
 const dialog=()=>document.querySelector<HTMLDialogElement>('dialog[data-sunday-app-dialog][open]')
 afterEach(()=>{document.body.innerHTML='';vi.restoreAllMocks()})
 describe('Sunday app-owned dialogs',()=>{
+  it('Back dismisses the last opened dialog, even when mounted first and focus is lost', async()=>{
+    const child=mount(SundayAppDialog,{props:{open:false,title:'Child',variant:'ledger',ledgerDetail:true},attachTo:document.body})
+    const parent=mount(SundayAppDialog,{props:{open:true,title:'Parent',variant:'ledger',ledgerDetail:true},attachTo:document.body})
+    try {
+      await flushPromises()
+      await child.setProps({open:true}); await flushPromises();
+      (document.activeElement as HTMLElement)?.blur()
+      const event=new CustomEvent('sunday:back',{cancelable:true})
+      window.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      expect(child.emitted('cancel')).toHaveLength(1)
+      expect(parent.emitted('cancel')).toBeUndefined()
+      await child.setProps({open:false});await flushPromises()
+      window.dispatchEvent(new CustomEvent('sunday:back',{cancelable:true}))
+      expect(parent.emitted('cancel')).toHaveLength(1)
+    } finally {child.unmount();parent.unmount()}
+  })
+  it('Back is consumed by a busy topmost dialog without closing its parent',async()=>{
+    const child=mount(SundayAppDialog,{props:{open:false,title:'Child',busy:true},attachTo:document.body})
+    const parent=mount(SundayAppDialog,{props:{open:true,title:'Parent'},attachTo:document.body})
+    try {
+      await flushPromises();await child.setProps({open:true});await flushPromises()
+      const event=new CustomEvent('sunday:back',{cancelable:true})
+      window.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      expect(child.emitted('cancel')).toBeUndefined()
+      expect(parent.emitted('cancel')).toBeUndefined()
+    } finally {child.unmount();parent.unmount()}
+  })
   it('confirms the exact explicit decision once and keeps cancel focus first',async()=>{
     const opener=document.createElement('button');document.body.append(opener);opener.focus()
     const wrapper=mount(SundayAppDialog,{props:{open:false,title:'撤销配对',detail:'解除与 DEV 的配对',danger:true},attachTo:document.body})

@@ -239,15 +239,20 @@ async def _patch_runtime_state(
 
 
 async def _persist_cancelled_runtime_state(
-    *, context: CoreLiveContext, thread_id: str, turn_id: str, reason: str = "user_cancelled"
+    *, context: CoreLiveContext, thread_id: str, turn_id: str, reason: str = "user_cancelled",
+    fence: Callable[[], bool] | None = None, expected_execution_id: str | None = None,
 ) -> None:
     store = context.runtime_state_store
     if store is None:
         return
 
-    def _mark_cancelled(state: Any) -> None:
+    def _mark_cancelled(state: Any) -> bool | None:
+        if fence is not None and not fence():
+            return False
+        if expected_execution_id is not None and str(state.run_id or "") != expected_execution_id:
+            return False
         if str(state.metadata.get("turn_id") or state.run_id) != turn_id:
-            return
+            return False
         state.status = "cancelled"
         state.loop_state = "failed"
         state.metadata["cancellation_reason"] = reason

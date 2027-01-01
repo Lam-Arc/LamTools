@@ -315,8 +315,27 @@ else:  # pragma: no cover - 非 Windows 只做等价行为
         import subprocess
 
         command = ["open", str(path)] if sys.platform == "darwin" else ["xdg-open", str(path)]
-        subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return ForegroundResult(outcome="foreground", message="已交给系统默认应用")
+        # A successful spawn does not mean that xdg-open/open accepted the file,
+        # much less that a window was raised. Catch fast launcher failures, but
+        # never wait for a long-lived application process to exit.
+        started = time.monotonic()
+        try:
+            process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except FileNotFoundError as exc:
+            # The file is present; it is the system launcher that is missing.
+            raise OSError(f"系统默认应用启动器不可用（{command[0]}）") from exc
+        try:
+            code = process.wait(timeout=min(0.3, max(0.0, (plan or ForegroundPlan()).timeout)))
+        except subprocess.TimeoutExpired:
+            from threading import Thread
+
+            Thread(target=process.wait, daemon=True).start()
+            return ForegroundResult(outcome="handed-off", elapsed=time.monotonic() - started,
+                                    message="已请求系统默认应用打开，未验证窗口置前")
+        if code != 0:
+            raise OSError(f"系统默认应用启动失败（{command[0]} 退出码 {code}）")
+        return ForegroundResult(outcome="handed-off", elapsed=time.monotonic() - started,
+                                message="已交给系统默认应用，未验证窗口置前")
 
 
 def with_suppress(action: Callable[[], Any]) -> None:

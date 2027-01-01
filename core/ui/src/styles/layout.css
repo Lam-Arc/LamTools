@@ -227,6 +227,12 @@
   scrollbar-color: color-mix(in srgb, var(--theme-main-text) 5%, transparent) transparent;
 }
 
+/* Retain scroll geometry without painting the inactive transcript. */
+.thread--behind-mobile-list {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .thread::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--theme-main-text) 5%, transparent);
   border: 2px solid transparent;
@@ -2591,7 +2597,9 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   position: fixed;
   /* Reserve the title/navigation row and native safe area before notices. */
   --toast-top: calc(max(var(--titlebar-offset, 0px), var(--native-safe-area-top, 0px), env(safe-area-inset-top, 0px)) + 60px);
-  top: var(--toast-top);
+  /* Keep the visual top unchanged while allowing the full shadow to paint. */
+  --toast-shadow-gutter: 24px;
+  top: calc(var(--toast-top) - var(--toast-shadow-gutter) + 4px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-toast, 90);
@@ -2601,12 +2609,12 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   gap: 8px;
   pointer-events: none; /* the strip itself never blocks clicks beneath */
   width: max-content;
-  max-width: min(90vw, 640px);
-  max-height: min(32dvh, 240px, max(0px, calc(100dvh - var(--toast-top) - max(var(--native-keyboard-inset, 0px), var(--native-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px)) - 8px)));
+  max-width: min(100vw, calc(90vw + 40px), 680px);
+  max-height: min(calc(32dvh + 40px), 280px, max(0px, calc(100dvh - var(--toast-top) - max(var(--native-keyboard-inset, 0px), var(--native-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px)) + 12px)));
   overflow: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;
-  padding: 4px;
+  padding: var(--toast-shadow-gutter);
 }
 /* The personal status card occupies a taller header than a normal project.
    Keep actionable notices below it rather than masking live status. */
@@ -2625,25 +2633,26 @@ body:has(.mobile-chat-header--personal) .core-toast-host {
   max-width: 100%;
   padding: 10px 14px;
   flex: 0 0 auto;
-  border-radius: 12px;
+  border-radius: 18px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   font-size: 13px;
   font-weight: 600;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  /* A near contact shadow and soft downward ambient shadow, both inside the host gutter. */
+  box-shadow: 0 2px 5px rgb(0 0 0 / 12%), 0 7px 16px rgb(0 0 0 / 13%);
 }
 .core-toast--error {
-  background: color-mix(in srgb, var(--red) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+  background-color: color-mix(in srgb, var(--red) 8%, var(--theme-raised-face, var(--theme-main-solid, #fafafa)));
+  border: 1px solid color-mix(in srgb, var(--red) 24%, var(--theme-main-solid, #fafafa));
   color: color-mix(in srgb, var(--red) 58%, var(--theme-main-text, #f2efeb));
 }
 .core-toast--notice {
-  background: color-mix(in srgb, var(--green) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--green) 28%, transparent);
+  background-color: color-mix(in srgb, var(--green) 7%, var(--theme-raised-face, var(--theme-main-solid, #fafafa)));
+  border: 1px solid color-mix(in srgb, var(--green) 20%, var(--theme-main-solid, #fafafa));
   color: color-mix(in srgb, var(--green) 64%, var(--theme-main-text, #f2efeb));
 }
 .core-toast--success {
-  background: color-mix(in srgb, var(--green) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--green) 28%, transparent);
+  background-color: color-mix(in srgb, var(--green) 7%, var(--theme-raised-face, var(--theme-main-solid, #fafafa)));
+  border: 1px solid color-mix(in srgb, var(--green) 20%, var(--theme-main-solid, #fafafa));
   color: color-mix(in srgb, var(--green) 64%, var(--theme-main-text, #f2efeb));
 }
 .core-toast > svg { flex: none; }

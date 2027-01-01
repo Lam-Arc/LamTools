@@ -199,6 +199,8 @@ def test_all_model_tool_schemas_are_strict_compatible(tmp_path):
     )
     from lamtools_core.tool import ToolSpec
     from lamtools_core.tool.default_toolbox import (
+        DESKTOP_OVERLAY_TOOL_NAME,
+        RETIRED_TOOL_NAMES,
         bundled_core_tool_specs,
         core_model_tools,
         default_core_tool_specs,
@@ -238,7 +240,12 @@ def test_all_model_tool_schemas_are_strict_compatible(tmp_path):
     ]
 
     definitions = core_model_tools(specs)
-    assert len(definitions) == len(specs)
+    # user:“Web search几乎不可用，可以禁用掉了”+(退役工具永远不进模型清单，
+    # 数量按过滤后的期望值算，而不是按传进来的 specs 条数算)。
+    # The overlay is an application-owned operation, not a model tool.
+    excluded = {*RETIRED_TOOL_NAMES, DESKTOP_OVERLAY_TOOL_NAME}
+    expected = [spec.name for spec in specs if spec.name not in excluded]
+    assert [definition["function"]["name"] for definition in definitions] == expected
     for definition in definitions:
         _assert_strict_schema(
             definition["function"]["parameters"],
@@ -275,7 +282,11 @@ def test_core_toolbox_exposes_generic_tool_specs(tmp_path):
     sub_agent_schema = specs["sub_agent"].input_schema
     assert "reasoning_level" in sub_agent_schema["properties"]
     assert "reasoning_effort" not in sub_agent_schema["properties"]
-    assert sub_agent_schema["required"] == ["action", "type", "name", "model", "reasoning_level"]
+    # 工具面把每个声明属性都算 required，可选参数靠 null 表达（work_root 就是这样）。
+    assert sub_agent_schema["required"] == [
+        "action", "type", "name", "model", "reasoning_level",
+        "offset", "max_chars", "work_root",
+    ]
     assert toolbox.tool_permissions["write_file"] == "ask_user"
     assert toolbox.tool_permissions["read_file"] == "auto_allow"
     assert toolbox.tool_permissions["load_skill"] == "auto_allow"
@@ -1018,7 +1029,7 @@ def test_core_toolbox_mode_enforcement_blocks_write_in_consider(tmp_path):
         approval = call.metadata["approval"]
         assert approval["blocked"] is True
         assert call.requires_approval is False
-        assert "consider mode" in approval["reason"]
+        assert "chat mode" in approval["reason"]
 
     # An empty command cannot be graded and is refused by the level cap.
     empty_command = toolbox.prepare_call(
@@ -1055,7 +1066,7 @@ async def test_core_toolbox_mode_blocked_call_returns_error_to_model(tmp_path):
     assert result.status == "blocked"
     # The model is told the mode refuses the write, which matches what the mode
     # failed to advertise.
-    assert "consider mode" in result.error
+    assert "chat mode" in result.error
 
 
 def test_core_toolbox_consider_command_grading_blocks_dangerous_and_wrapping(tmp_path):

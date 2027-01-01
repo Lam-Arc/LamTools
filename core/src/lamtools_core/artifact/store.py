@@ -440,6 +440,14 @@ class ArtifactStore:
             rows = list((await db.execute(query.order_by(CoreArtifact.created_at, CoreArtifact.id))).scalars())
         return await asyncio.to_thread(_artifact_records, rows)
 
+    async def reference_candidates(self, project_id: str) -> list[tuple[str, str]]:
+        """Read just the indexed path and display name; the caller probes matches."""
+        async with self.session_factory() as db:
+            query = select(CoreArtifact.path, CoreArtifact.name).where(
+                CoreArtifact.project_id == project_id, CoreArtifact.deleted.is_(False),
+            ).order_by(CoreArtifact.created_at, CoreArtifact.id)
+            return [(path, name) for path, name in (await db.execute(query)).all()]
+
     async def list_all(self, *, include_deleted: bool = False) -> list[ArtifactRecord]:
         # user:“库本身的全局与项目划分也仅是一个文件划分”+(库是全局的：一次列出所有项目的资料，
         # 项目只是条目的归属；不再要求先选中项目才能看到库)。
@@ -828,6 +836,11 @@ def _safe_upload_name(value: str) -> str:
     name = Path(str(value or "").strip()).name.strip()
     if not name or name in {".", ".."}:
         raise ValueError("upload name is required")
+    if os.name == "nt":
+        # A phone can upload names that are valid on Android but cannot be
+        # created in a Windows project. Keep hidden files (e.g. .env) intact.
+        from lamtools_core.attachment.files import portable_basename
+        return portable_basename(name)
     return name
 
 

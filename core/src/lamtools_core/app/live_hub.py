@@ -20,7 +20,7 @@ class CoreAppEventHub:
     def __init__(self, *, queue_size: int = 256) -> None:
         self._queue_size = queue_size
         self._subscribers: dict[str, set[asyncio.Queue[Any | None]]] = defaultdict(set)
-        self._settled_notices: set[tuple[str, str, str]] = set()
+        self._settled_notices: set[tuple[str, str, str, str]] = set()
 
     def subscribe(self, thread_id: str) -> asyncio.Queue[Any | None]:
         queue: asyncio.Queue[Any | None] = asyncio.Queue(maxsize=self._queue_size)
@@ -67,7 +67,7 @@ class CoreAppEventHub:
         except Exception:  # noqa: BLE001 - 通知是尽力而为，绝不影响主事件流
             logger.exception("failed to derive a session notification")
             notice = None
-        if notice is not None and self._first_settled_notice(notice):
+        if notice is not None and self._first_settled_notice(notice, event):
             await self.broadcast(notice)
         # Delegation views are subscribed to Sunday, not to the target N.
         # Only lifecycle boundaries, never model/tool deltas, invalidate them.
@@ -81,13 +81,20 @@ class CoreAppEventHub:
             await self.broadcast({"method": "conversation/delegationsChanged", "thread_id": thread_id,
                                   "payload": {"target_thread_id": thread_id}})
 
-    def _first_settled_notice(self, notice: dict[str, Any]) -> bool:
+    def _first_settled_notice(self, notice: dict[str, Any], event: Any) -> bool:
         """同一条终态可能被投影与 pause/cancel 路径重复写入，只广播一次。"""
         session = notice.get("payload", {}).get("session", {})
+        status = str(session.get("status") or "")
+        # A paused turn is resumable. The next execution can legitimately
+        # pause again under the same logical turn ID, whereas duplicate
+        # projections from the same execution must remain coalesced.
+        payload = event.get("payload") if isinstance(event, dict) else getattr(event, "payload", None)
+        run_id = str(payload.get("run_id") or "") if status == "paused" and isinstance(payload, dict) else ""
         key = (
             str(notice.get("thread_id") or ""),
             str(notice.get("turn_id") or ""),
-            str(session.get("status") or ""),
+            status,
+            run_id,
         )
         if key in self._settled_notices:
             return False

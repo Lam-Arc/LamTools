@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 from lamtools_core.runtime.goal_continuation import goal_continuation_text
 from sqlalchemy.ext.asyncio import AsyncSession
+from ..composer_state import composer_state_from_metadata
 from ..event_store import AppEventInput
 from ..live_member import PreparedLiveInput
 from ..queue_state import (
@@ -137,7 +138,15 @@ async def _dispatch_next_queue_item(
             # model must not win: the turn runs with the model the session is
             # currently on (what the UI shows), and the alignment is announced.
             queued_model = str(runtime_snapshot.get("model_id") or "").strip()
-            current_model = await _session_current_model(context, thread_id)
+            # The composer selection is the model for the NEXT turn. The
+            # runtime checkpoint still describes the previous (possibly running)
+            # turn, so it is only a fallback for older sessions without a
+            # saved model selection.
+            current_model = composer_state_from_metadata(
+                live_permissions.get("session_metadata")
+            )["model_id"]
+            if not current_model:
+                current_model = await _session_current_model(context, thread_id)
             if current_model and current_model != queued_model:
                 runtime_snapshot["model_id"] = current_model
                 if queued_model:

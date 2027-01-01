@@ -7,6 +7,7 @@ there is no permanent "already compacted" status.
 from __future__ import annotations
 
 import inspect
+from contextlib import aclosing
 from typing import Any
 
 from lamtools_core.context_compaction_budget import SummaryTokenBudget
@@ -300,6 +301,10 @@ async def _summarize_compaction_chunk(
                     retry_policy=retry_policy,
                     on_retry=on_model_retry,
                 )
+                if response.tool_calls:
+                    raise ContextCompactionError(
+                        "Context compaction failed: model returned unexpected tool calls"
+                    )
                 finish_reason = normalize_finish_reason(response.finish_reason)
                 if finish_reason != "stop":
                     raise ContextCompactionError(
@@ -369,32 +374,44 @@ async def stream_compaction_content(
     parts: list[str] = []
     emitted_delta = False
     completed = False
-    async for event in stream_with_retry(
+    # Compaction is a text-only operation. A provider may still terminate
+    # with "stop" after emitting a refusal or structured tool call. Do not
+    # replace the effective history with whatever text preceded that event.
+    async with aclosing(stream_with_retry(
         llm_client,
         request,
         max_attempts=model_retries,
         timeout_seconds=model_timeout_seconds,
         retry_policy=retry_policy,
         on_retry=on_model_retry,
-    ):
-        raw_finish_reason = event.finish_reason or (
-            event.metadata.get("finish_reason") if event.metadata else None
-        )
-        if raw_finish_reason:
-            finish_reason = normalize_finish_reason(str(raw_finish_reason))
-            if finish_reason != "stop":
+    )) as stream:
+        async for event in stream:
+            if event.kind == "refusal_delta" or event.refusal:
                 raise ContextCompactionError(
-                    "Context compaction failed: model stream ended with "
-                    f"finish_reason={finish_reason}"
+                    "Context compaction failed: model refused to summarize"
                 )
-            completed = True
-        if event.kind in {"finish", "done"}:
-            completed = True
-        if event.kind == "content_delta" and event.content:
-            parts.append(event.content)
-            if on_delta is not None:
-                await emit_compaction_delta(on_delta, event.content)
-                emitted_delta = True
+            if event.kind in {"tool_calls", "tool_call_delta"} or event.tool_calls:
+                raise ContextCompactionError(
+                    "Context compaction failed: model returned unexpected tool calls"
+                )
+            raw_finish_reason = event.finish_reason or (
+                event.metadata.get("finish_reason") if event.metadata else None
+            )
+            if raw_finish_reason:
+                finish_reason = normalize_finish_reason(str(raw_finish_reason))
+                if finish_reason != "stop":
+                    raise ContextCompactionError(
+                        "Context compaction failed: model stream ended with "
+                        f"finish_reason={finish_reason}"
+                    )
+                completed = True
+            if event.kind in {"finish", "done"}:
+                completed = True
+            if event.kind == "content_delta" and event.content:
+                parts.append(event.content)
+                if on_delta is not None:
+                    await emit_compaction_delta(on_delta, event.content)
+                    emitted_delta = True
     if not completed:
         raise ContextCompactionError(
             "Context compaction failed: model stream ended before a completion signal"

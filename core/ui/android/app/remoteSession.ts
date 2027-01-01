@@ -71,10 +71,11 @@ interface Status {
   }
 }
 
-export async function remoteStatus(): Promise<Status | null> {
+export async function remoteStatus(onFailure?: (error: unknown) => void): Promise<Status | null> {
   try {
     return (await invoke('p2p_status')) as Status
-  } catch {
+  } catch (error) {
+    onFailure?.(error)
     return null
   }
 }
@@ -160,8 +161,15 @@ function singleDial(run: (flight: DialFlight) => Promise<DialProof | null>, owne
 /** One Android view holds the SAME process-wide dial slot as startup/chat. Reserve
  * before mounting or waiting for IPC; an already-issued ambient native dial cannot
  * be renamed after the fact or competed with. No native call occurs here. */
+export function desktopReservationBlockReason(peer: string): string | undefined {
+  if (!peer) return 'selected_device_missing'
+  if (!visible()) return 'application_backgrounded'
+  if (manualDeviceMutation) return 'device_switch_in_progress'
+  if (desktopDialOwner) return 'desktop_reservation_already_owned'
+  if (inflightDial?.issued) return 'background_native_dial_in_progress'
+}
 export function reserveDesktopRemote(peer: string): DesktopLinkReservation | undefined {
-  if (!peer || !visible() || manualDeviceMutation || desktopDialOwner || inflightDial?.issued) return undefined
+  if (desktopReservationBlockReason(peer)) return undefined
   const owner: DesktopDialOwner = { peer, resumeTicket: readResumeTicket(), controller: new AbortController() }
   desktopDialOwner = owner
   return {

@@ -59,17 +59,13 @@ function normalizeError(thrown: unknown): HostError {
   return { code: 'internal', message: String(thrown ?? '宿主没有说明原因') }
 }
 
-let apiBase: Promise<string> | null = null
-let started = false
-let draining = false
-
-function base(): Promise<string> {
-  if (!apiBase) apiBase = invoke<string>('get_api_base')
-  return apiBase
+interface BridgeSession {
+  origin?: string
+  draining: boolean
 }
+let active: BridgeSession | null = null
 
-async function postResult(id: string, ok: boolean, payload: unknown, error: HostError | null): Promise<void> {
-  const origin = await base()
+async function postResult(origin: string, id: string, ok: boolean, payload: unknown, error: HostError | null): Promise<void> {
   await fetch(`${origin}/api/core/browser/agent/result`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -93,15 +89,16 @@ async function runOne(origin: string, request: AgentRequest): Promise<void> {
   let ok = true
   let payload: unknown = null
   let error: HostError | null = null
+  let timer: number | undefined
   try {
     payload = await Promise.race([
       invoke(request.command, request.args ?? {}),
-      new Promise<never>((_, reject) =>
-        window.setTimeout(
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
           () => reject(new Error(`宿主执行超时（${COMMAND_TIMEOUT_MS}ms）：${request.command}`)),
           COMMAND_TIMEOUT_MS,
-        ),
-      ),
+        )
+      }),
     ])
     // user:“第一次搜索建 agent-browser 分屏”+(Agent 从 Core 开的标签没有前端映射：
     // 在命令成功的这一刻告诉界面「这个原生标签是 Agent 的」，由工作区收养进 agent-browser 屏。
@@ -124,24 +121,36 @@ async function runOne(origin: string, request: AgentRequest): Promise<void> {
   } catch (thrown) {
     ok = false
     error = normalizeError(thrown)
+  } finally {
+    window.clearTimeout(timer)
   }
-  await postResult(request.id, ok, payload, error)
+  await postResult(origin, request.id, ok, payload, error)
 }
 
-async function drain(): Promise<void> {
-  if (draining) return
-  draining = true
+async function drain(session: BridgeSession): Promise<void> {
+  if (session.draining || active !== session) return
+  session.draining = true
   try {
-    const origin = await base()
+    // user:“优化现有的，但是不加新功能”+(只缓存有效地址，重启时的一次失败不能卡住后续轮询。)
+    const origin = session.origin || await invoke<string>('get_api_base')
+    if (!origin || active !== session) return
+    session.origin = origin
     const response = await fetch(`${origin}/api/core/browser/agent/pending`)
-    if (!response.ok) return
+    if (!response.ok) {
+      session.origin = undefined
+      return
+    }
     const body = (await response.json()) as { requests?: AgentRequest[] }
     for (const request of body.requests ?? []) {
+      if (active !== session) return
       // 串行执行：同一个标签上的两条指令不能并发，否则点击顺序不可预期。
       await runOne(origin, request)
     }
+  } catch {
+    // Core 还没起来或旧地址已失效，下一轮重新向宿主取地址。
+    session.origin = undefined
   } finally {
-    draining = false
+    session.draining = false
   }
 }
 
@@ -152,15 +161,14 @@ async function drain(): Promise<void> {
  * 只存在于我们自己发起的 invoke 里。
  */
 export function startBrowserAgentBridge(): () => void {
-  if (started || !hasDesktop()) return () => {}
-  started = true
+  if (active || !hasDesktop()) return () => {}
+  const session: BridgeSession = { draining: false }
+  active = session
   const timer = window.setInterval(() => {
-    void drain().catch(() => {
-      // Core 还没起来或暂时不可达：下一轮再试，不打扰用户。
-    })
+    void drain(session)
   }, POLL_INTERVAL_MS)
   return () => {
     window.clearInterval(timer)
-    started = false
+    if (active === session) active = null
   }
 }

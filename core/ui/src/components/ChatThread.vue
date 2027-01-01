@@ -98,6 +98,7 @@ const props = withDefaults(
     personalAssistant?: boolean
     delegations?: readonly SundayDelegation[]
     recentOutcomes?: readonly SundayOutcome[]
+    historyStartedAt?: string
     /** Render the generic empty message when there are no messages. */
     showEmptyState?: boolean
     assistantLabel?: string
@@ -153,10 +154,16 @@ function timestamp(value?: string): number {
   if (!value) return NaN
   return Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(value) ? value : value + 'Z')
 }
+function timelineStart(): number {
+  const first = timestamp(props.messages[0]?.timestamp)
+  const boundary = timestamp(props.historyStartedAt)
+  if (!Number.isFinite(boundary)) return first
+  return Number.isFinite(first) ? Math.max(first, boundary) : boundary
+}
 const receiptById = computed(() => {
   const rows = new Map<string, SundayDelegation>()
   if (!props.personalAssistant || !props.messages.length) return rows
-  const start = timestamp(props.messages[0]?.timestamp)
+  const start = timelineStart()
   if (!Number.isFinite(start)) return rows
   for (const task of props.delegations || []) {
     const time = timestamp(task.created_at)
@@ -167,7 +174,7 @@ const receiptById = computed(() => {
 const outcomeById = computed(() => {
   const rows = new Map<string, SundayOutcome>()
   if (!props.personalAssistant) return rows
-  const start = timestamp(props.messages[0]?.timestamp)
+  const start = timelineStart()
   for (const receipt of [...(props.recentOutcomes || []), ...(props.delegations || []).flatMap(task => task.outcomes || [])]) {
     const time = timestamp(receipt.created_at)
     if (receipt.id && Number.isFinite(time) && (!Number.isFinite(start) || time >= start)) rows.set('outcome:' + receipt.id, receipt)

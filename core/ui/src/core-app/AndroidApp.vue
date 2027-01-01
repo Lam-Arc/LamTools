@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import LamToolsApp from '@/app/LamToolsApp.vue'
-import { readDevices, remoteStatus, reserveDesktopRemote, saveConnectedDevice, type DesktopLinkReservation, type PairedDevice } from '@/app/remoteSession'
+import { readDevices, remoteStatus, reserveDesktopRemote, desktopReservationBlockReason, saveConnectedDevice, type DesktopLinkReservation, type PairedDevice } from '@/app/remoteSession'
 import type { LamToolsRuntime } from '@/app/runtime'
 import type { TransportHttpRequest, TransportHttpResponse } from '@/transport/types'
 import { canReuseDesktopLink, desktopWorkbenchOwnership, hasCurrentDesktopLink, queueRemoteDesktop, takeRemoteDesktopHandoff } from './androidRemoteFlow'
+import { RemotePreparationFailure, remoteLinkDiagnostic, remoteDiagnosticError, type RemotePreparationResult } from '@/helpers/remoteConnectionFeedback'
 import { requestRemoteHttp } from '@/transport/remoteTransport'
 import { diagnosticSenderRefused, type OriginalDiagnosticSender } from '../../../ui/src/remote-desktop/crossdesk-diagnostics'
 import AndroidRemoteConnect from '@/components/AndroidRemoteConnect.vue'
@@ -14,7 +15,7 @@ import { androidNativeMediaPort } from '@/remote-desktop/native-video-android'
 import type { NativeMediaPort } from '@/remote-desktop/native-video'
 import { remoteAttemptDiagnostics, type RemoteAttempt, type RemoteAttemptPhase } from '@/remote-desktop/attempt-diagnostics'
 import { t } from '@/i18n'
-import { awaitRemoteConnection } from '../../../ui/src/remote-desktop/connection-progress'
+import { awaitRemoteConnection, RemoteConnectionTimeout } from '../../../ui/src/remote-desktop/connection-progress'
 import { pairedDeviceDesktopAction } from './deviceDesktopAction'
 
 const props = defineProps<{ runtime: LamToolsRuntime }>()
@@ -23,6 +24,7 @@ const props = defineProps<{ runtime: LamToolsRuntime }>()
 const requireOriginalDesktop = import.meta.env.VITE_SUNDAY_REMOTE_BACKEND === 'crossdesk-original'
 const desktopSession = shallowRef<{
   peer: string
+  connectionDiagnostic?: string
   send: (request: TransportHttpRequest) => Promise<TransportHttpResponse>
   createDetachedDiagnosticSender?: (peer:string, session:string) => OriginalDiagnosticSender | undefined
   onStartupDiagnostic?: (phase: RemoteAttemptPhase | 'native-first-submit') => void
@@ -61,7 +63,7 @@ const stopHiddenDesktop = () => {
   const device = readDevices().find(item => item.id === resume.peer)
   if (device) enterDevice(device, true)
 }
-type EnterResult = 'opened' | 'not-ready' | 'dial-in-progress'
+type EnterResult = RemotePreparationResult
 
 let openingDesktop: { controller: AbortController } | undefined
 let desktopEntry = 0
@@ -178,7 +180,9 @@ function enterDevice(device: PairedDevice, exactResume = false) {
 }
 async function preparePaired(peer: string): Promise<EnterResult> {
   // A different pinned workbench still uses the existing checked dial and switch path.
-  if (!canReuseDesktopLink(props.runtime.capabilities.remote?.peer, peer)) return 'not-ready'
+  if (!canReuseDesktopLink(props.runtime.capabilities.remote?.peer, peer)) return {
+    state: 'not-ready', diagnostic: 'prepare: a different workbench is selected; authenticated device switch required'
+  }
   const prompt = connecting.value
   const result = await enterPinned(peer)
   if (result === 'opened' && connecting.value === prompt) connecting.value = undefined
@@ -186,12 +190,24 @@ async function preparePaired(peer: string): Promise<EnterResult> {
 }
 
 async function enterPinned(peer: string): Promise<EnterResult> {
-  if (desktopSession.value || openingDesktop) return 'dial-in-progress'
+  if (desktopSession.value || openingDesktop) throw new RemotePreparationFailure(
+    'prepare', desktopSession.value ? 'viewer_already_open' : 'desktop_open_in_progress',
+    '已有远程桌面连接正在打开，请先退出原连接或稍后重试。')
   const runtime = props.runtime
   const workbenchPeer = runtime.capabilities.remote?.peer
-  if (!canReuseDesktopLink(workbenchPeer, peer) || document.hidden) return 'dial-in-progress'
+  if (!canReuseDesktopLink(workbenchPeer, peer)) throw new RemotePreparationFailure(
+    'prepare', 'workbench_changed', '工作环境已切换，请重新选择要连接的电脑。')
+  if (document.hidden) throw new RemotePreparationFailure(
+    'prepare', 'application_backgrounded', '应用已切到后台，请返回 Sunday 后重试。')
   let reservation = requireOriginalDesktop ? reserveDesktopRemote(peer) : undefined
-  if (requireOriginalDesktop && !reservation) return 'dial-in-progress'
+  if (requireOriginalDesktop && !reservation) {
+    const reason = desktopReservationBlockReason(peer) ?? 'reservation_unavailable'
+    throw new RemotePreparationFailure('reserve-link', reason,
+      reason === 'background_native_dial_in_progress' ? '设备正在后台重连，请等待连接完成后重试。'
+      : reason === 'device_switch_in_progress' ? '设备正在切换，请稍后重试。'
+      : reason === 'application_backgrounded' ? '应用已切到后台，请返回 Sunday 后重试。'
+      : '已有远程桌面连接占用当前连接，请返回后重试。')
+  }
   activeReservation = reservation
   const entry = ++desktopEntry
   const owner = { controller: new AbortController() }
@@ -202,21 +218,36 @@ async function enterPinned(peer: string): Promise<EnterResult> {
     runtime.capabilities.remote?.peer === workbenchPeer && !document.hidden
   const current = () => chosenView() && (!requireOriginalDesktop ||
     (reservation !== undefined && activeReservation === reservation && reservation.current()))
+  let preparationStage = 'read-native-status'
+  let preparationDiagnostic = ''
+  const retiredReason = () => document.hidden ? 'application_backgrounded'
+    : entry !== desktopEntry ? 'entry_retired'
+    : props.runtime !== runtime || runtime.capabilities.remote?.peer !== workbenchPeer ? 'workbench_changed'
+    : activeReservation !== reservation || (reservation && !reservation.current()) ? 'reservation_lost'
+    : desktopSession.value ? 'viewer_already_open' : 'setup_unavailable'
   try {
     const setup = await awaitRemoteConnection(async () => {
-      const [status, api] = await Promise.all([remoteStatus(), import('@tauri-apps/api/core').catch(() => undefined)])
+      let statusIssue = ''
+      const [status, api] = await Promise.all([remoteStatus(error => { statusIssue = remoteDiagnosticError(error) }), import('@tauri-apps/api/core').catch(() => undefined)])
+      preparationDiagnostic = remoteLinkDiagnostic(status, peer) + (statusIssue ? '\nStatus error: ' + statusIssue : '')
       owner.controller.signal.throwIfAborted()
       if (!current()) return
       if (!hasCurrentDesktopLink(status, peer)) return { linked: false as const }
       // 说明：(原版播放器只查询自己的能力，旧播放器在原版构建里必定关闭)。
       const capability = requireOriginalDesktop ? 'p2p_crossdesk_enabled' : 'p2p_video_candidate_enabled'
-      const nativeEnabled = await api?.invoke<boolean>(capability).catch(() => false)
+      preparationStage = 'native-media-capability'
+      const nativeEnabled = await api?.invoke<boolean>(capability).catch(error => {
+        preparationDiagnostic += '\nNative capability error: ' + remoteDiagnosticError(error)
+        return false
+      })
+      preparationDiagnostic += '\nNative media capability: ' + (nativeEnabled === true ? 'available' : 'unavailable')
       return { linked: true as const, port: nativeEnabled === true && api ? androidNativeMediaPort(peer, api.invoke) : undefined }
     }, 10_000, owner.controller.signal)
-    if (!current() || desktopSession.value || !setup) return 'dial-in-progress'
+    if (!current() || desktopSession.value || !setup) throw new RemotePreparationFailure(
+      preparationStage, retiredReason(), '准备连接期间设备或应用状态已变化，请重新打开远控。', preparationDiagnostic)
     if (!setup.linked) {
       if (pendingDiagnostic?.peer === peer) remoteAttemptDiagnostics.note(pendingDiagnostic.handle, 'device-link-unavailable')
-      return 'not-ready'
+      return { state: 'not-ready', diagnostic: preparationDiagnostic }
     }
     const port = setup.port
     if (reservation && !port?.crossDesk) {
@@ -226,7 +257,7 @@ async function enterPinned(peer: string): Promise<EnterResult> {
       activeReservation = undefined
     }
     desktopSession.value = {
-      peer,
+      peer, connectionDiagnostic: preparationDiagnostic,
       ...(requireOriginalDesktop ? { onStartupDiagnostic: desktopAttemptDiagnostics(peer) } : {}),
       createDetachedDiagnosticSender(expectedPeer, session) {
         if (expectedPeer !== peer || !/^[A-Za-z0-9_-]{22}$/.test(session)) return
@@ -289,6 +320,12 @@ async function enterPinned(peer: string): Promise<EnterResult> {
     opened = true
     if (!runtime.capabilities.remote?.peer) desktopWorkbenchOwnership.finish(true)
     return 'opened'
+  } catch (error) {
+    if (error instanceof RemotePreparationFailure) throw error
+    throw new RemotePreparationFailure(preparationStage,
+      error instanceof RemoteConnectionTimeout ? 'deadline' : owner.controller.signal.aborted ? retiredReason() : 'preparation_failed',
+      error instanceof RemoteConnectionTimeout ? '准备远程桌面超时，请重试。' : '未能准备远程桌面，请重试。',
+      [preparationDiagnostic, remoteDiagnosticError(error)].filter(Boolean).join('\n'))
   } finally {
     if (!opened) {
       reservation?.release()
@@ -301,14 +338,17 @@ async function enterPinned(peer: string): Promise<EnterResult> {
 
 async function onConnected(value: { peer: string; ticket: string; resume: string; name: string }): Promise<boolean> {
   const prompt = connecting.value
-  if (!prompt || document.hidden) return false
+  if (!prompt || document.hidden) throw new RemotePreparationFailure('handoff',
+    document.hidden ? 'application_backgrounded' : 'entry_retired', '连接已中止，请重新打开远控。')
   const fromLocalWorkbench = !props.runtime.capabilities.remote?.peer
   if (fromLocalWorkbench) desktopWorkbenchOwnership.begin()
   saveConnectedDevice(value.ticket, value.resume, value.name)
   if (canReuseDesktopLink(props.runtime.capabilities.remote?.peer, value.peer)) {
     try {
       const opened = await enterPinned(value.peer)
-      if (connecting.value !== prompt || opened !== 'opened') return false
+      if (connecting.value !== prompt) throw new RemotePreparationFailure('handoff', 'entry_retired', '连接已中止，请重新打开远控。')
+      if (opened !== 'opened') throw new RemotePreparationFailure('handoff', 'authenticated_link_unavailable',
+        '设备已连接，但未能打开桌面。请重试。', typeof opened === 'object' ? opened.diagnostic : '')
       connecting.value = undefined
       return true
     } finally {
@@ -321,7 +361,8 @@ async function onConnected(value: { peer: string; ticket: string; resume: string
   if (pending?.peer === value.peer) {
     try { stream = await awaitRemoteConnection(() => remoteAttemptDiagnostics.handoff(pending.handle), 100) }
     catch { /* Diagnostics cannot delay a successful device handoff. */ }
-    if (connecting.value !== prompt || document.hidden) return false
+    if (connecting.value !== prompt || document.hidden) throw new RemotePreparationFailure('handoff',
+      document.hidden ? 'application_backgrounded' : 'entry_retired', '连接已中止，请重新打开远控。')
     // If browser storage cannot hand over this measurement, the new page
     // records its subsequent native phases independently instead.
     if (!stream) remoteAttemptDiagnostics.discard(pending.handle)
@@ -419,7 +460,7 @@ async function closeDevices() {
     @attempt-start="beginAttemptDiagnostic" @attempt-failed="finishPendingAttempt" />
   <SundayRemoteDesktop
     v-if="desktopSession"
-    :paired="Boolean(desktopSession.peer)"
+    :paired="Boolean(desktopSession.peer)" :connection-diagnostic="desktopSession.connectionDiagnostic"
     :require-original="requireOriginalDesktop"
     :send="desktopSession.send"
     :diagnostic-context="runtime"

@@ -1,216 +1,149 @@
-import { effectScope, nextTick, ref, type Ref } from 'vue'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
-import {
-  ASK_SKIP_GUIDANCE,
-  ASK_SKIP_TIMEOUT_MS,
-  useCoreAskAutoContinue,
-} from '../src/composables/useCoreAskAutoContinue'
-import type { CoreMessage } from '../src/types'
+import { selectPendingCoreDecisions } from '../src/appServer/pendingDecisions'
+import MessageView from '../src/components/MessageView.vue'
+import { resetAnsweredGroups } from '../src/helpers/questionGroupAnswered'
+import type { CoreMessage, MessagePart } from '../src/types'
+import { createFakeTransport } from './fake-transport'
 
-function decisionPart(
-  requestId: string,
-  options: { answered?: boolean; toolName?: string } = {},
-) {
+// user:“优化现有的，但是不加新功能”+(提问组重构取消了前后端五分钟自动跳过，保留手动提交和审批边界)。
+const OLD_WINDOW = 5 * 60_000
+
+function decision(id: string, toolName = 'run_command'): MessagePart {
   return {
-    id: `part-${requestId}`,
-    partType: 'decision',
-    status: 'pending',
-    toolName: options.toolName ?? 'question',
+    id, partType: 'decision', status: 'pending', toolName,
+    metadata: { waitingRequest: { request_id: id, kind: toolName === 'question' ? 'question' : 'approval' } },
+  }
+}
+
+function member(id: string, part: MessagePart): MessagePart {
+  return {
+    id, partType: 'agent_summary', status: 'running', toolName: 'sub_agent',
+    metadata: { agent_name: id, sub_session_id: id, subLineParts: [part] },
+  }
+}
+
+function group(id = 'part', groupId = 'g1'): MessagePart {
+  return {
+    id, partType: 'questionGroup', status: 'pending',
     metadata: {
-      waitingRequest: {
-        kind: options.toolName === 'run_command' ? 'approval' : 'question',
-        request_id: requestId,
-        ...(options.answered ? { response: { decision: 'other_guidance' } } : {}),
-      },
+      question_group_id: groupId,
+      questions: [{ id: 'q1', title: '继续吗？', type: 'single', required: true, options: [{ label: '继续' }] }],
     },
   }
 }
 
-function messagesWith(parts: unknown[]): CoreMessage[] {
-  return [{ id: 'm1', role: 'assistant', parts } as unknown as CoreMessage]
+function message(parts: MessagePart[]): CoreMessage {
+  return { id: 'm1', role: 'assistant', content: '', timestamp: '2026-01-01T00:00:00Z', parts }
 }
 
-/** A delegated sub-agent row carrying the child's own waiting request nested
- *  under it — the shape a sub-agent question/approval arrives in. */
-function subAgentLine(children: unknown[]): unknown {
-  return {
-    id: 'agent-1',
-    partType: 'agent_summary',
-    status: 'running',
-    toolName: 'sub_agent',
-    metadata: { agent_name: 'worker', sub_session_id: 'sub-1', subLineParts: children },
+function render(parts: MessagePart[], personalSubmit?: (payload: unknown) => Promise<void>) {
+  const transport = createFakeTransport()
+  const send = vi.spyOn(transport, 'send')
+  const wrapper = mount(MessageView, {
+    props: { msg: message(parts), transport, turnStatus: 'paused', personalAssistant: !!personalSubmit },
+    global: {
+      stubs: { teleport: true },
+      provide: personalSubmit ? { 'sunday-question-submit': personalSubmit } : {},
+    },
+  })
+  onTestFinished(() => wrapper.unmount())
+  function expectNoAction() {
+    expect(wrapper.emitted('question-skip')).toBeUndefined()
+    expect(wrapper.emitted('question-submit')).toBeUndefined()
+    expect(wrapper.emitted('decision-select')).toBeUndefined()
+    expect(send).not.toHaveBeenCalled()
   }
+  return { wrapper, expectNoAction }
 }
 
-function setup(options: {
-  messages: Ref<CoreMessage[]>
-  enabled: () => Promise<boolean>
-  respondApproval?: (requestId: string, decision: string, guidance: string) => Promise<void>
-  onAutoSkipped?: (requestId: string) => void
-  onError?: (message: string) => void
-  timeoutMs?: number
-}) {
-  const respondApproval = options.respondApproval ?? vi.fn(async () => {})
-  const scope = effectScope()
-  const api = scope.run(() => useCoreAskAutoContinue({
-    messages: options.messages,
-    loadEnabled: options.enabled,
-    respondApproval,
-    onAutoSkipped: options.onAutoSkipped,
-    onError: options.onError,
-    timeoutMs: options.timeoutMs,
-  }))!
-  return { scope, api, respondApproval }
-}
+beforeEach(() => {
+  vi.useFakeTimers()
+  resetAnsweredGroups()
+})
 
 afterEach(() => {
   vi.useRealTimers()
+  resetAnsweredGroups()
 })
 
-describe('useCoreAskAutoContinue', () => {
-  it('never auto-answers an approval card', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([decisionPart('req-approval', { toolName: 'run_command' })]))
-    const loadEnabled = vi.fn(async () => true)
-    const { api, respondApproval } = setup({ messages, enabled: loadEnabled })
-
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS * 3)
-
-    expect(api.armedRequestIds()).toEqual([])
-    // 审批是安全边界：连偏好都不必读，更不会放行。
-    expect(loadEnabled).not.toHaveBeenCalled()
-    expect(respondApproval).not.toHaveBeenCalled()
+describe('questions stay pending until the user acts', () => {
+  it.each([
+    { label: 'approval', item: decision('r1'), question: false },
+    { label: 'legacy question', item: decision('r1', 'question'), question: true },
+    { label: 'member question', item: member('child', decision('r1', 'question')), question: true },
+    { label: 'nested approval', item: member('child', member('nested', decision('r1'))), question: false },
+  ])('leaves a $label alone across old timeout windows', async ({ item, question }) => {
+    const { wrapper, expectNoAction } = render([item])
+    await vi.advanceTimersByTimeAsync(OLD_WINDOW * 3)
+    expectNoAction()
+    const pending = selectPendingCoreDecisions([wrapper.props('msg')])
+    expect(pending).toMatchObject([{ requestId: 'r1', isQuestion: question, status: 'pending' }])
   })
 
-  it('leaves a pending approval alone while skipping a question in the same turn', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([
-      decisionPart('req-approval', { toolName: 'run_command' }),
-      decisionPart('req-ask'),
-    ]))
-    const { api, respondApproval } = setup({ messages, enabled: async () => true })
-
-    await nextTick()
-    expect(api.armedRequestIds()).toEqual(['req-ask'])
-
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS)
-    expect(respondApproval).toHaveBeenCalledTimes(1)
-    expect(respondApproval).toHaveBeenCalledWith('req-ask', 'other_guidance', ASK_SKIP_GUIDANCE)
+  it('never submits a chosen answer or an adjacent approval on the timer boundary', async () => {
+    const { wrapper, expectNoAction } = render([decision('approval'), group()])
+    await wrapper.get('.question-group__choice').trigger('click')
+    for (const delay of [OLD_WINDOW - 1, 1, 2 * OLD_WINDOW]) {
+      await vi.advanceTimersByTimeAsync(delay)
+      expectNoAction()
+      expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('pending')
+      expect(wrapper.get('.question-group__choice').attributes('aria-pressed')).toBe('true')
+    }
+    await wrapper.get('[data-question-submit]').trigger('click')
+    await vi.advanceTimersByTimeAsync(OLD_WINDOW * 2)
+    expect(wrapper.emitted('question-submit')).toEqual([
+      [{ partId: 'part', groupId: 'g1', answers: { q1: '继续' }, text: 'Q1 继续吗？：继续' }],
+    ])
+    expect(wrapper.emitted('decision-select')).toBeUndefined()
+    expect(wrapper.emitted('question-skip')).toBeUndefined()
+    expect(selectPendingCoreDecisions([wrapper.props('msg')])).toMatchObject([{ requestId: 'approval' }])
   })
 
-  it('skips a question that came from a sub-agent, on the same five-minute rule', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([subAgentLine([decisionPart('req-sub-ask')])]))
-    const { api, respondApproval } = setup({ messages, enabled: async () => true })
-
-    await nextTick()
-    expect(api.armedRequestIds()).toEqual(['req-sub-ask'])
-
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS)
-    expect(respondApproval).toHaveBeenCalledWith('req-sub-ask', 'other_guidance', ASK_SKIP_GUIDANCE)
+  it('skips only when clicked, even if the same unanswered group is projected twice', async () => {
+    const { wrapper, expectNoAction } = render([group()])
+    await vi.advanceTimersByTimeAsync(OLD_WINDOW)
+    await wrapper.setProps({ msg: message([group(), group('duplicate')]) })
+    await vi.advanceTimersByTimeAsync(OLD_WINDOW)
+    expectNoAction()
+    expect(wrapper.findAll('[data-question-skip]')).toHaveLength(1)
+    await wrapper.get('[data-question-skip]').trigger('click')
+    await vi.advanceTimersByTimeAsync(OLD_WINDOW)
+    expect(wrapper.emitted('question-skip')).toEqual([[{ partId: 'part', groupId: 'g1' }]])
+    expect(wrapper.emitted('question-submit')).toBeUndefined()
   })
 
-  it('never auto-answers a sub-agent approval, however deeply nested', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([
-      subAgentLine([subAgentLine([decisionPart('req-sub-approval', { toolName: 'run_command' })])]),
-    ]))
-    const loadEnabled = vi.fn(async () => true)
-    const { api, respondApproval } = setup({ messages, enabled: loadEnabled })
-
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS * 3)
-
-    expect(api.armedRequestIds()).toEqual([])
-    // 子代理的审批同样是安全边界：不读偏好、不放行。
-    expect(loadEnabled).not.toHaveBeenCalled()
-    expect(respondApproval).not.toHaveBeenCalled()
-  })
-
-  it('does nothing while the preference is off', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([decisionPart('req-ask')]))
-    const { api, respondApproval } = setup({ messages, enabled: async () => false })
-
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS * 2)
-
-    expect(api.armedRequestIds()).toEqual([])
-    expect(respondApproval).not.toHaveBeenCalled()
-  })
-
-  it('reports the skip once the wait window elapses', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([decisionPart('req-ask')]))
-    const skipped: string[] = []
-    const { respondApproval } = setup({
-      messages,
-      enabled: async () => true,
-      onAutoSkipped: (requestId) => skipped.push(requestId),
+  it('keeps the first position and closed state across the answer without merging unrelated cards', async () => {
+    const answer: MessagePart = { id: 'answer', partType: 'model_text', status: 'completed', content: '正文' }
+    const closed = group('closed')
+    closed.metadata = { ...closed.metadata, closed_reason: 'user_message' }
+    const { wrapper, expectNoAction } = render([])
+    await wrapper.setProps({
+      msg: {
+        ...message([group(), answer, closed, group('other', 'g2'), group('g1', ''), group('legacy', '')]),
+        answerPart: answer, answerText: answer.content, content: '正文',
+      },
     })
-
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS - 1)
-    expect(respondApproval).not.toHaveBeenCalled()
-
-    await vi.advanceTimersByTimeAsync(1)
-    expect(respondApproval).toHaveBeenCalledWith('req-ask', 'other_guidance', ASK_SKIP_GUIDANCE)
-    expect(skipped).toEqual(['req-ask'])
+    const order = wrapper.findAll('.assistant-answer, [data-question-group]')
+      .map(node => node.attributes('data-state') || 'answer')
+    expect(order).toEqual(['answered', 'answer', 'pending', 'pending', 'pending'])
+    expectNoAction()
   })
 
-  it('drops the timer once the user answers by hand', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([decisionPart('req-ask')]))
-    const { api, respondApproval } = setup({ messages, enabled: async () => true })
-
-    await nextTick()
-    expect(api.armedRequestIds()).toEqual(['req-ask'])
-
-    messages.value = messagesWith([decisionPart('req-ask', { answered: true })])
-    await nextTick()
-    expect(api.armedRequestIds()).toEqual([])
-
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS * 2)
-    expect(respondApproval).not.toHaveBeenCalled()
-  })
-
-  it('never double-fires for the same request', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([decisionPart('req-ask')]))
-    const { respondApproval } = setup({ messages, enabled: async () => true })
-
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS)
-    messages.value = messagesWith([decisionPart('req-ask')])
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS * 3)
-
-    expect(respondApproval).toHaveBeenCalledTimes(1)
-  })
-
-  it('re-arms after a failed response instead of giving up', async () => {
-    vi.useFakeTimers()
-    const messages = ref<CoreMessage[]>(messagesWith([decisionPart('req-ask')]))
-    const errors: string[] = []
-    const respondApproval = vi.fn()
-      .mockRejectedValueOnce(new Error('连接中断'))
-      .mockResolvedValue(undefined)
-    setup({
-      messages,
-      enabled: async () => true,
-      respondApproval,
-      onError: (message) => errors.push(message),
-    })
-
-    await nextTick()
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS)
-    expect(errors).toEqual(['连接中断'])
-
-    // A suspended turn emits no further snapshot changes, so the retry cannot
-    // wait for the next sync — it must be re-armed by the failure itself.
-    await vi.advanceTimersByTimeAsync(ASK_SKIP_TIMEOUT_MS)
-    expect(respondApproval).toHaveBeenCalledTimes(2)
+  it('leaves a failed personal answer available for manual retry, without a timed resend', async () => {
+    const submit = vi.fn().mockRejectedValueOnce(new Error('连接中断')).mockResolvedValue(undefined)
+    const { wrapper, expectNoAction } = render([group()], submit)
+    await wrapper.get('.question-group__choice').trigger('click')
+    await wrapper.get('[data-question-submit]').trigger('click')
+    await vi.advanceTimersByTimeAsync(OLD_WINDOW * 2)
+    expect(wrapper.get('.question-group__submit-error').text()).toBe('连接中断')
+    expect(submit).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-question-submit]').trigger('click')
+    await vi.advanceTimersByTimeAsync(OLD_WINDOW)
+    expect(submit).toHaveBeenCalledTimes(2)
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0])
+    expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('answered')
+    expectNoAction()
   })
 })

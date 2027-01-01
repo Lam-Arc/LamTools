@@ -13,7 +13,7 @@ from lamtools_core.app.live_hub import CoreAppEventHub
 from lamtools_core.runtime import RuntimeTaskRegistry
 from lamtools_core.app.core_db import CoreTurnIntent, CoreTurnRun
 from lamtools_core.app.event_store import AppEventInput
-from lamtools_core.app.live import turn_options
+from lamtools_core.app.live import runtime_tasks
 from lamtools_core.app.live.runtime_tasks import _fail_runtime_start
 from lamtools_core.app.live.turn_start import handle_turn_start_operation
 from lamtools_core.app.live_plugin_service import LiveTurnService
@@ -36,10 +36,13 @@ async def test_disconnect_after_acceptance_still_starts_exactly_once(tmp_path, m
     configuring, release, started, finish = (asyncio.Event() for _ in range(4))
     calls = 0
 
+    original_mirror = runtime_tasks._mirror_turn_started
+
     async def configuration(**kwargs):
+        # The durable acceptance has been committed when the mirror begins.
         configuring.set()
         await release.wait()
-        return {"enabled": False}
+        return await original_mirror(**kwargs)
 
     async def operation(request):
         nonlocal calls
@@ -49,7 +52,7 @@ async def test_disconnect_after_acceptance_still_starts_exactly_once(tmp_path, m
         return OperationResult(name="turn.start")
 
     context.operations.register("turn.start", operation)
-    monkeypatch.setattr(turn_options, "_resolve_imagegen_config", configuration)
+    monkeypatch.setattr(runtime_tasks, "_mirror_turn_started", configuration)
     service = LiveTurnService(lambda: context)
     params = {"thread_id": "thread", "client_message_id": "message", "input": [{"type": "text", "text": "hello"}]}
 
@@ -88,7 +91,7 @@ async def test_disconnect_after_acceptance_still_starts_exactly_once(tmp_path, m
 async def test_post_commit_setup_error_closes_accepted_turn(tmp_path, monkeypatch):
     engine, context = await _context(tmp_path)
     context.operations.register("turn.start", lambda request: None)
-    monkeypatch.setattr(turn_options, "_resolve_imagegen_config", AsyncMock(side_effect=RuntimeError("configuration failed")))
+    monkeypatch.setattr(runtime_tasks, "_mirror_turn_started", AsyncMock(side_effect=RuntimeError("configuration failed")))
     try:
         with pytest.raises(RuntimeError, match="configuration failed"):
             await handle_turn_start_operation(request_id=1, params={

@@ -27,6 +27,9 @@ use std::sync::Mutex;
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+#[path = "runtime_shim.rs"]
+mod runtime_shim;
+
 /// Where the app's own files live, from Tauri. Android resolves this to
 /// `/data/user/0/<package>/files`, which is the only place a packaged runtime may run
 /// from: the system mounts it executable and no other app can read it.
@@ -721,12 +724,9 @@ impl Runtime {
             .app_cache_dir()
             .unwrap_or_else(|_| std::env::temp_dir())
             .join("proot-libs");
-        if std::fs::create_dir_all(&shim).is_ok() {
-            let source = native.join("libtalloc.so");
-            let target = shim.join("libtalloc.so.2");
-            if source.exists() && !target.exists() {
-                let _ = std::fs::copy(&source, &target);
-            }
+        if manifest.launch.env.values().any(|value| value.contains("{SHIM}")) {
+            runtime_shim::prepare(&native, &shim, &random_token()?[..12])
+                .map_err(|error| format!("无法准备 PRoot 运行库 libtalloc.so.2：{error}"))?;
         }
         std::fs::create_dir_all(&l2s).ok();
 

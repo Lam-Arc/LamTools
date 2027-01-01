@@ -332,10 +332,19 @@ async def test_real_child_question_continues_after_answer_with_execution_fence(t
         assert sent.status == "ok"
         sup = find_sub_agent_supervisor(thread)
         await asyncio.wait_for(asyncio.gather(*list(sup._tasks.values())), 5)
-        pending = (await store.get(child)).metadata["pending_approval"]
-        answered = await catalog.execute("approval.respond", {"thread_id": thread,
-            "request_id": pending["request_id"], "decision": "approve_once", "guidance": "blue"})
+        state = await store.get(child)
+        assert state.status == "paused"
+        assert state.metadata.get("pause_reason") == "question"
+        assert "pending_approval" not in state.metadata
+        assert sup._required("worker").status == "suspended"
+        mail = await sup.drain_parent_mailbox()
+        questions = [row["body"] for row in mail if "Which color should the report use?" in row["body"]]
+        assert len(questions) == 1, mail
+        assert "blue" in questions[0] and "green" in questions[0]
+        answered = await catalog.execute("sub_agent.message", {
+            "thread_id": thread, "type": "execute", "name": "worker", "prompt": "blue"})
         assert answered.status == "ok"
+        await asyncio.wait_for(asyncio.gather(*list(sup._tasks.values())), 5)
         assert model.child_calls == 2
         assert sup._required("worker").status == "idle"
         assert "blue" in model.answer_seen
@@ -381,3 +390,93 @@ async def test_real_main_pause_resume_then_pause_keeps_one_logical_turn(tmp_path
         await ctx.runtime_task_registry.shutdown()
         await live.wait_live_background_tasks()
         await db.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cancel", "terminate", "pause"])
+@pytest.mark.parametrize("requested", ["old", "unknown", "current", ""])
+@pytest.mark.parametrize("cold", [False, True])
+async def test_idle_parent_control_targets_latest_turn(env, tmp_path, operation, requested, cold):
+    """A late control must not affect a newer parent's still-running members."""
+    from lamtools_core.event import RunItemEvent
+    from lamtools_core.app.live import turn_cancel
+    db, ctx = env
+    for turn in ("old", "current"):
+        await db.persistence.write(lambda session: db.persistence.append(session, AppEventInput(
+            thread_id="parent", turn_id=turn, method="turn/accepted",
+            payload={"status": "running", "input": [], "runtime_snapshot": {}},
+        )))
+        await db.persistence.write(lambda session: db.persistence.append_batch(session, run_item_events=[RunItemEvent(
+            thread_id="parent", turn_id=turn, run_id=turn, event_id=f"{turn}:finished",
+            item_id=f"{turn}:finished", kind="status", status="completed",
+            payload={"type": "turn", "status": "completed"},
+        )]))
+    if not cold:
+        await db.runtime_state_store.save(RuntimeState(session_id="parent", run_id="current",
+            status="completed", metadata={"turn_id": "current"}))
+    sup = await get_sub_agent_supervisor(parent_thread_id="parent", runner=Runner(db.runtime_state_store),
+        data_dir=tmp_path / "control-members")
+    record = member("parent", "running")
+    record.runtime_owner = owner_token()
+    sup._save(record)
+    task = asyncio.create_task(asyncio.Event().wait())
+    sup._tasks["worker"] = task
+    await asyncio.sleep(0)
+    handlers = {"cancel": live.handle_turn_cancel_operation,
+        "terminate": turn_cancel.handle_turn_terminate_operation,
+        "pause": live.handle_turn_pause_operation}
+    try:
+        result = await handlers[operation](request_id=1,
+            params={"thread_id": "parent", "turn_id": requested}, context=ctx)
+        await live.wait_live_background_tasks()
+        stale = requested in {"old", "unknown"}
+        assert sup._required("worker").status == (
+            "running" if stale else {"cancel": "interrupted", "terminate": "terminated", "pause": "suspended"}[operation])
+        assert task.done() != stale
+        if stale:
+            assert result.response["result"]["status"] == "stale_target"
+            assert not ctx.runtime_task_registry.get_pause_event("parent").is_set()
+        state = await db.runtime_state_store.get("parent")
+        assert state is None if cold else state.status == "completed"
+        async with db.session_factory() as session:
+            snapshot = await db.persistence.load(session, "parent")
+        assert {turn: row["status"] for turn, row in snapshot["turns"].items()} == {
+            "old": "completed", "current": "completed"}
+        assert await ctx.turn_store.get_turn("unknown") is None
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cancel", "terminate"])
+async def test_cancel_waiting_for_member_lock_cannot_stop_new_generation(env, tmp_path, operation):
+    from lamtools_core.app.live import turn_cancel
+    db, ctx = env
+    registry = ctx.runtime_task_registry
+    await seed_turn(db, thread="parent", turn="old", run="old-run")
+    registry.accept_run("parent", "old-run", turn_id="old")
+    sup = await get_sub_agent_supervisor(parent_thread_id="parent", runner=Runner(db.runtime_state_store),
+        data_dir=tmp_path / "lock-members")
+    handler = live.handle_turn_cancel_operation if operation == "cancel" else turn_cancel.handle_turn_terminate_operation
+    task = None
+    try:
+        async with sup._lock:
+            await handler(request_id=1, params={"thread_id": "parent", "turn_id": "old"}, context=ctx)
+            # Let the finalizer enter interrupt_active and wait for this lock.
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            registry.release_run("parent", run_id="old-run")
+            registry.accept_run("parent", "new-run", turn_id="new")
+            record = member("parent", "running")
+            record.runtime_owner = owner_token()
+            sup._save(record)
+            task = asyncio.create_task(asyncio.Event().wait())
+            sup._tasks["worker"] = task
+        await live.wait_live_background_tasks()
+        assert sup._required("worker").status == "running"
+        assert not task.done()
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

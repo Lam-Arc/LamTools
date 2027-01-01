@@ -77,7 +77,17 @@ class CoreAppSnapshotProjector:
         if len(state["seen_event_ids"]) > 2000:
             state["seen_event_ids"] = state["seen_event_ids"][-2000:]
 
-        if event.method == "thread/started":
+        if event.method == "session/rollback" and event.payload.get("sunday_archive_reset") is True:
+            header = state.get("session")
+            seq = state["snapshot_seq"]
+            revision = int(state.get("revision") or 0)
+            state.clear()
+            state.update(self.empty(event.thread_id))
+            state.update(snapshot_seq=seq, revision=revision, seen_event_ids=[event.event_id],
+                         sunday_history_started_at=event.payload.get("sunday_history_started_at"))
+            if isinstance(header, dict):
+                state["session"] = {**header, "status": "idle"}
+        elif event.method == "thread/started":
             self._apply_thread_started(state, event)
         elif event.method == "turn/accepted":
             self._apply_turn_accepted(state, event)
@@ -384,6 +394,7 @@ class CoreAppSnapshotProjector:
             None,
         )
         current = dict(queue[existing_index]) if existing_index is not None else {"queue_item_id": queue_item_id}
+        accepted_seq = current.get("seq") if event.method == "queue/itemUpdated" else None
         current.update(payload)
         current.update(
             {
@@ -391,7 +402,7 @@ class CoreAppSnapshotProjector:
                 "status": status or str(payload.get("status") or current.get("status") or "queued"),
                 "mode": str(payload.get("mode") or current.get("mode") or "next_turn"),
                 "input": payload.get("input", current.get("input")),
-                "seq": event.seq,
+                "seq": event.seq if accepted_seq is None else accepted_seq,
                 "last_method": event.method,
             }
         )
@@ -1590,6 +1601,18 @@ class SqlAlchemyThreadSnapshotStore:
         else:
             core.pop("_item_seq_map", None)
         return _strip_inline_image_copies(state)
+
+    async def has_more_item_rows(
+        self, db: AsyncSession, thread_id: str, limit: int,
+    ) -> bool:
+        """Probe only the index, not the JSON bodies, for large live pushes."""
+        stmt = (
+            select(self.item_model.item_id)
+            .where(self.item_model.thread_id == thread_id)
+            .offset(max(0, int(limit)))
+            .limit(1)
+        )
+        return (await db.execute(stmt)).scalar() is not None
 
     async def _item_row_count(self, db: AsyncSession, thread_id: str) -> int:
         """Item rows for one thread; the cheap repair signal for item_order."""

@@ -7,7 +7,7 @@ import asyncio
 import json
 import os
 import re
-import signal
+import signal as os_signal
 import subprocess
 import sys
 import tempfile
@@ -112,7 +112,6 @@ async def _create_workflow_process(
 
 async def _terminate_workflow_process(proc: asyncio.subprocess.Process) -> None:
     """Terminate a command/script process tree and drain its pipes."""
-    from .runner_signals import signal
     if proc.returncode is None:
         if sys.platform == "win32" and getattr(proc, "pid", None):
             try:
@@ -140,7 +139,7 @@ async def _terminate_workflow_process(proc: asyncio.subprocess.Process) -> None:
                 # group.  Killing only the shell would leave descendants such
                 # as ``sleep``/``python`` alive after a cancelled workflow.
                 if getattr(proc, "pid", None):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    os.killpg(proc.pid, os_signal.SIGKILL)
                 else:
                     proc.kill()
             except ProcessLookupError:

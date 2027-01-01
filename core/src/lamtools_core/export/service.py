@@ -399,13 +399,17 @@ def _build_transcript(thread_id: str, messages: list[tuple[datetime | None, Any]
     for timestamp, message in messages:
         if not isinstance(message, dict) or message.get("role") not in {"user", "assistant"}:
             continue
+        role = str(message["role"])
+        # Every user message is a separate input, even if its text repeats
+        # or it contains only an attachment. It also ends the scope in which
+        # legacy assistant deltas may be duplicates.
+        if role == "user":
+            previous = None
         text = _visible_text(message.get("content"))
         if not text:
             continue
-        role = str(message["role"])
-        # Repeated assistant deltas occasionally leak into legacy history;
-        # suppress only exact adjacent duplicates, preserving real repeats.
-        if previous == (role, text):
+        # Preserve the existing assistant-delta cleanup within one exchange.
+        if role == "assistant" and previous == (role, text):
             continue
         previous = (role, text)
         entries.append(TranscriptEntry(export_time(timestamp), role, text))

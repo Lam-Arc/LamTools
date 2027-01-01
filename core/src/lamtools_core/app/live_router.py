@@ -35,7 +35,11 @@ from .live_protocol import (
 )
 from .operation_catalog import OperationCatalog
 from .security import is_allowed_origin, is_same_server_origin
-from .thread_history import DEFAULT_THREAD_HISTORY_PAGE_BYTES, _character_page_snapshot
+from .thread_history import (
+    DEFAULT_THREAD_HISTORY_PAGE_BYTES,
+    _character_page_snapshot,
+    _page_item_byte_budget,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -979,14 +983,28 @@ class CoreLiveConnection:
             await self._send(prefix, force_control=True)
 
     async def _send_snapshot(self, thread_id: str) -> None:
+        store = self.context.snapshot_store
+        probe = getattr(store, "has_more_item_rows", None)
+        paged = False
+        if callable(probe):
+            # A separate short read keeps the actual load eligible for its
+            # native DB fast path (which requires a fresh, idle session).
+            async with self.context.session_factory() as db:
+                paged = await probe(db, thread_id, SNAPSHOT_NOTIFICATION_MAX_ITEMS)
         async with self.context.session_factory() as db:
-            snapshot = await self.context.snapshot_store.load(db, thread_id)
-        payload = _snapshot_for_notification(snapshot)
+            if paged:
+                snapshot = await store.load_page(
+                    db, thread_id,
+                    item_byte_budget=_page_item_byte_budget(DEFAULT_THREAD_HISTORY_PAGE_BYTES),
+                )
+            else:
+                snapshot = await store.load(db, thread_id)
+        payload = _snapshot_for_notification(snapshot, force_page=paged)
         if payload is not snapshot:
             logger.info(
                 "[live] paged snapshot notification thread=%s items=%d",
                 thread_id,
-                _snapshot_item_count(snapshot),
+                (payload.get("history_page") or {}).get("total_items", _snapshot_item_count(snapshot)),
             )
         await self._send(snapshot_notification(payload))
 
@@ -1393,7 +1411,7 @@ def _snapshot_item_count(snapshot: dict[str, Any]) -> int:
     return total
 
 
-def _snapshot_for_notification(snapshot: dict[str, Any]) -> dict[str, Any]:
+def _snapshot_for_notification(snapshot: dict[str, Any], *, force_page: bool = False) -> dict[str, Any]:
     """Bound an unsolicited snapshot push to one recent page.
 
     user:“也不是完全发不出去 反正卡住了好久”+(64.5MB 的整份线程快照会让发送通道
@@ -1401,7 +1419,7 @@ def _snapshot_for_notification(snapshot: dict[str, Any]) -> dict[str, Any]:
     ``history_page`` 让客户端按页往前翻，其余字段保持不变。)
     """
     # user:“调查并检修 constant 内 sunday 出现过的所有报错，整理并给出方案，然后修复，不要出错”+(条目少也可能超过客户端单帧限制，分页同时按大小判断)。
-    if (_snapshot_item_count(snapshot) <= SNAPSHOT_NOTIFICATION_MAX_ITEMS
+    if (not force_page and _snapshot_item_count(snapshot) <= SNAPSHOT_NOTIFICATION_MAX_ITEMS
             and len(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
             <= DEFAULT_THREAD_HISTORY_PAGE_BYTES):
         return snapshot

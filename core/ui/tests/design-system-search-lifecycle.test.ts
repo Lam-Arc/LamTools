@@ -38,7 +38,8 @@ describe('search lifecycle and stale results', () => {
   })
   it('cancels a scheduled search when closed', async () => {
     vi.useFakeTimers()
-    const rpc = vi.fn(async () => ({}))
+    // user:“优化现有的，但是不加新功能”+(记录实际请求方法，核对关闭后未执行搜索。)
+    const rpc = vi.fn(async (_method: string) => ({}))
     const wrapper = mount(SearchShell, { props: { requestRpc: rpc, sessions: [], onJump: vi.fn(), autoFocus: false } })
     await wrapper.get('.search-field-input').setValue('待搜索')
     wrapper.unmount()

@@ -146,7 +146,7 @@ onMounted(async () => {
       <span>{{ t("用户气泡颜色") }}</span>
       <input
         type="color"
-        :value="appearance.bubbleUserColor || '#f2a3b7'"
+        :value="appearance.bubbleUserColor || '#df007f'"
         :aria-label="t('用户气泡颜色')"
         :disabled="busy"
         @change="setColor('user', $event)"

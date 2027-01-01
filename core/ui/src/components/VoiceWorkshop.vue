@@ -44,7 +44,7 @@
                       :disabled="pending" @click="importTrainingAssets(true)">复制临时文件到 Sunday</button>
               <button class="btn btn--secondary" type="button" :disabled="pending" @click="prepareTraining">{{ setup.state === 'failed' ? '继续准备' : (setup.knownBytes || setup.additional ? '下载训练组件' : '准备训练组件') }}</button>
             </div>
-            <div v-else-if="preparingSetup && setup.currentTotal" class="sunday-progress" role="progressbar"
+            <div v-else-if="preparingSetup && setup?.currentTotal" class="sunday-progress" role="progressbar"
                  aria-label="当前组件进度" :aria-valuenow="setupPercent" aria-valuemin="0" aria-valuemax="100">
               <span :style="{width: setupPercent + '%'}" />
             </div>
@@ -141,6 +141,10 @@ const issue = ref('')
 const newVoice = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
+let statusRevision = 0
+let statusReadFailed = false
+let statusRequestPending = false
+let needsStatusRefresh = false
 const minSamples = 10
 const maxSamples = 200
 const maxName = 48
@@ -296,22 +300,39 @@ function update(r: Reply) {
 }
 async function refresh() {
   if (disposed || pending.value) return
+  const revision = ++statusRevision
+  statusRequestPending = true
+  needsStatusRefresh = false
   try {
     const r = await call('workshop_status')
-    if (disposed || pending.value) return
+    if (disposed || pending.value || revision !== statusRevision) return
+    if (statusReadFailed) { issue.value = ''; statusReadFailed = false }
     update(r)
 
   }
-  catch { if (!disposed) { issue.value = '暂时无法读取训练进度，正在重试。'; timer = setTimeout(refresh, 1600) } }
+  catch {
+    if (!disposed && !pending.value && revision === statusRevision) {
+      statusReadFailed = true
+      issue.value = '暂时无法读取训练进度，正在重试。'
+      clearTimeout(timer)
+      timer = setTimeout(refresh, 1600)
+    }
+  }
+  finally { if (revision === statusRevision) statusRequestPending = false }
 }
 async function act(operation: () => Promise<void>) {
   if (pending.value) return
+  // user:“优化现有的，但是不加新功能”+(操作开始后丢弃较早的状态查询，保留刚导入的音色)。
+  if (statusRequestPending) { needsStatusRefresh = true; statusRequestPending = false }
+  ++statusRevision
+  statusReadFailed = false
   pending.value = true
   issue.value = ''
   try { await operation() }
   catch { if (!disposed) issue.value = '暂时无法完成操作，请重试。' }
   finally {
     pending.value = false
+    if (needsStatusRefresh && !disposed) void refresh()
     if ((busy.value || checkingAssets.value) && !disposed) { clearTimeout(timer); timer = setTimeout(refresh, 800) }
   }
 }

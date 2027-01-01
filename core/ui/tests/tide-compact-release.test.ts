@@ -15,11 +15,11 @@ const page = () => mount(DesktopLocalModels, { props: { embedded: true, models: 
 it('makes supported Compact first and deploys with one click without sending a binary or a path', async () => {
   send.mockReset().mockResolvedValue(tide)
   const app = page(); await flushPromises()
-  expect(app.get('[data-local-tide-deploy]').exists()).toBe(true)
+  expect(app.find('[data-local-tide-deploy]').exists()).toBe(true)
   expect(app.text()).toContain('256K')
   await app.get('[data-local-tide-deploy]').trigger('click')
   await flushPromises()
-  expect(send.mock.calls.map(call => call[1])).toEqual([{ action: 'status' }, { action: 'tide_deploy' }])
+  expect(send.mock.calls.map(call => call[1])).toEqual([{ action: 'status' }, { action: 'tide_deploy', requestData: { visionEnabled: true } }])
 })
 
 it('opens only the native drop surface, leaving the ordinary model deployment available', async () => {
@@ -28,7 +28,7 @@ it('opens only the native drop surface, leaving the ordinary model deployment av
   await app.get('[data-local-tide-drop]').trigger('click')
   await flushPromises()
   expect(send.mock.calls.at(-1)?.[1]).toEqual({ action: 'tide_drop_zone' })
-  expect(app.get('[data-local-plan]').exists()).toBe(true)
+  expect(app.find('[data-local-plan]').exists()).toBe(true)
 })
 
 it('does not show Tide where the binary or hardware is unavailable', async () => {
@@ -43,6 +43,6 @@ it('recommends SSD on a detected HDD without moving any files or blocking the ol
   send.mockReset().mockResolvedValue({ ...tide, disk: { path: 'E:\\Models', free: 100, media: 'hdd' } })
   const app = page(); await flushPromises()
   expect(app.get('[data-local-tide-storage-note]').text()).toContain('SSD')
-  expect(app.get('[data-local-plan]').exists()).toBe(true)
+  expect(app.find('[data-local-plan]').exists()).toBe(true)
   expect(send.mock.calls.map(call => call[1])).toEqual([{ action: 'status' }])
 })
