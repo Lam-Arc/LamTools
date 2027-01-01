@@ -1492,7 +1492,8 @@ def create_core_agent_http_app(
         endpoint = advertised_url or os.environ.get("SUNDAY_CAPABILITY_BASE_URL") or (f"http://127.0.0.1:{port}" if port and port.isdigit() and 0 < int(port) < 65536 else "")
         from .sunday_api import bind_shell_manifest
 
-        with bind_shell_manifest(application.state.sunday_api_key, endpoint):
+        with bind_shell_manifest(application.state.sunday_api_key, endpoint,
+                                 requires_core_bearer=access_policy.allow_lan):
             async with http_pool, app_lifespan(application) as state:
                 try:
                     yield state
@@ -1546,7 +1547,9 @@ def create_core_agent_http_app(
         try:
             return resolve_scene_model(SCENE_CHAT).model_id
         except ModelResolutionError:
-            return llm_client.default_model_ref
+            # The boot config already resolved a stable model record ID.
+            # Do not reinterpret a missing/disabled record as another provider's alias.
+            return resolved_boot_model
 
     app.include_router(quick_tool_router(llm_client, lambda: app_state["direct_call_service"].catalog()["models"], quick_model_ref), prefix="/api/core")
     app.state.local_realtime = realtime
@@ -1751,38 +1754,58 @@ def create_core_agent_http_app(
         project = await app_state["core_db"].project_store.get(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        root = Path(project.work_root).resolve()
-        records = await app_state["core_db"].artifact_store.list(project_id)
+        from .file_references import MAX_REFERENCE_ENTRIES
+        candidates = await app_state["core_db"].artifact_store.reference_candidates(project_id)
         def search():
+            root = Path(project.work_root).resolve()
             found = {}
             query = q.casefold()
             def add(path, name):
+                # Most files do not match a typed query. Do not touch their
+                # contents or metadata, including indexed library records.
+                if query not in (name + ' ' + str(path)).casefold():
+                    return
                 candidate = Path(path)
-                if candidate.is_absolute() and candidate.is_file() and query in (name + ' ' + str(path)).casefold():
-                    found[str(candidate.resolve())] = {"name": name, "path": candidate.resolve().as_posix()}
-            for record in records:
-                raw = record.path
-                add(root / raw.removeprefix("workspace://") if raw.startswith("workspace://") else raw, record.name)
+                if not candidate.is_absolute():
+                    return
+                try:
+                    if not candidate.is_file():
+                        return
+                    resolved = candidate.resolve(strict=True)
+                except (OSError, RuntimeError, ValueError):
+                    return  # A stale/inaccessible entry must not ruin suggestions.
+                found[str(resolved)] = {"name": name, "path": resolved.as_posix()}
+            for raw, name in candidates:
+                add(root / raw.removeprefix("workspace://") if raw.startswith("workspace://") else raw, name)
+                if len(found) >= 30:
+                    return list(found.values())
             visited = 0
             for folder, dirs, files in os.walk(root):
+                # Count directories as well as files, so a tree with thousands
+                # of empty directories cannot defeat the existing search budget.
+                visited += 1
                 dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in {'node_modules', 'target', 'dist', '__pycache__'})
+                if visited >= MAX_REFERENCE_ENTRIES:
+                    return list(found.values())
                 for name in sorted(files):
                     visited += 1
                     add(Path(folder) / name, name)
-                    if visited >= 5000 or len(found) >= 30:
-                        return list(found.values())[:30]
-            return list(found.values())[:30]
+                    if visited >= MAX_REFERENCE_ENTRIES or len(found) >= 30:
+                        return list(found.values())
+            return list(found.values())
         import asyncio
         return {"items": await asyncio.to_thread(search)}
 
     async def actual_reference(path: str, work_root: str | None = None) -> Path:
         import asyncio
         from .file_references import resolve_file_reference, AmbiguousFileReference
-        root = Path(work_root or resolved_work_root)
-        if not root.is_absolute() or not root.is_dir():
-            raise HTTPException(status_code=400, detail="项目目录不存在")
+        def resolve():
+            root = Path(work_root or resolved_work_root)
+            if not root.is_absolute() or not root.is_dir():
+                raise HTTPException(status_code=400, detail="项目目录不存在")
+            return resolve_file_reference(path, root)
         try:
-            return await asyncio.to_thread(resolve_file_reference, path, root)
+            return await asyncio.to_thread(resolve)
         except AmbiguousFileReference as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (FileNotFoundError, OSError, ValueError) as exc:
@@ -1853,17 +1876,17 @@ def create_core_agent_http_app(
         # 由前端按预览族过滤，不在这里判断「哪个类型能翻」)。
         import asyncio
 
-        root = Path(work_root or resolved_work_root)
-        if not root.is_absolute() or not root.is_dir():
-            raise HTTPException(status_code=400, detail="项目目录不存在")
-        target = Path(path)
-        if not target.is_absolute():
-            target = (root / path).resolve()
-        if not target.is_dir():
-            raise HTTPException(status_code=404, detail="目录不存在")
         capped = max(1, min(int(limit), 2000))
 
-        def scan() -> list[dict[str, Any]]:
+        def scan() -> dict[str, Any]:
+            root = Path(work_root or resolved_work_root)
+            if not root.is_absolute() or not root.is_dir():
+                raise HTTPException(status_code=400, detail="项目目录不存在")
+            target = Path(path)
+            if not target.is_absolute():
+                target = (root / path).resolve()
+            if not target.is_dir():
+                raise HTTPException(status_code=404, detail="目录不存在")
             entries: list[dict[str, Any]] = []
             for item in sorted(target.iterdir(), key=lambda entry: entry.name.lower()):
                 try:
@@ -1872,9 +1895,9 @@ def create_core_agent_http_app(
                     continue
                 if len(entries) >= capped:
                     break
-            return entries
+            return {"path": target.as_posix(), "entries": entries}
 
-        return {"path": target.as_posix(), "entries": await asyncio.to_thread(scan)}
+        return await asyncio.to_thread(scan)
 
     @app.get("/api/core/files/preview-image")
     async def preview_image_reference(path: str, work_root: str | None = None) -> Response:
@@ -2474,12 +2497,22 @@ def _register_core_artifact_operations(
         if record is None or record.project_id != project.id:
             return OperationResult(name=request.name, status="error", payload={"error": "Artifact not found"})
         path = Path(record.work_root or project.work_root) / record.path.removeprefix("workspace://")
-        try:
+        def read_preview() -> str:
             resolved = path.resolve()
             resolved.relative_to(Path(record.work_root or project.work_root).resolve())
-            if not resolved.is_file() or resolved.stat().st_size > 400_000:
-                return OperationResult(name=request.name, status="error", payload={"error": "Not previewable"})
-            text = resolved.read_text(encoding="utf-8", errors="replace")
+            limit = 400_000
+            if not resolved.is_file() or resolved.stat().st_size > limit:
+                raise ValueError("Not previewable")
+            # A file may grow after the size probe. Cap the actual read as well
+            # so a preview cannot load arbitrarily large content into memory.
+            with resolved.open("rb") as stream:
+                raw = stream.read(limit + 1)
+            if len(raw) > limit:
+                raise ValueError("Not previewable")
+            return raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+        try:
+            text = await asyncio.to_thread(read_preview)
         except (OSError, ValueError) as exc:
             return OperationResult(name=request.name, status="error", payload={"error": str(exc)})
         return OperationResult(name=request.name, payload={"text": text, "path": record.path})
@@ -3031,12 +3064,12 @@ def _register_model_operations(
             else:
                 provider_ref = str(payload.get("provider_id") or payload.get("provider") or payload.get("provider_name") or "")
                 base_id = make_model_record_id(provider_ref, upstream_model_id)
-                record_id = base_id
-                suffix = 2
-                while store.get_by_id(record_id, work_root=root) is not None:
-                    record_id = f"{base_id[:124]}-{suffix}"
-                    suffix += 1
+                record_id = store.available_id(base_id, scope=scope, work_root=root)
             model = _payload_model_config(record_id, payload)
+            if original is not None:
+                from lamtools_core.config.operations import merge_model_update
+
+                model = merge_model_update(original, model, payload)
             retain_managed_catalog_preference(model, original, payload.get("enabled"), root)
             selected = payload.get("is_default")
             path = store.write_managed(
@@ -3125,6 +3158,9 @@ def _register_subagent_guide_operations(
     )
 
     async def subagent_guide_get(request: OperationRequest) -> OperationResult:
+        return await asyncio.to_thread(_subagent_guide_get, request)
+
+    def _subagent_guide_get(request: OperationRequest) -> OperationResult:
         # Payload may override the work root the server was started with.
         root = str(request.payload.get("work_root") or request.payload.get("workRoot") or "").strip()
         effective_root = root or str(work_root or "").strip() or None
@@ -3171,7 +3207,7 @@ def _register_subagent_guide_operations(
         resolved = resolve_subagent_guide_path(effective_root)
         if resolved is None:
             scope = "builtin"
-        elif dirs and resolved == (dirs[0] / "guide.md"):
+        elif effective_root and dirs and resolved == (dirs[0] / "guide.md"):
             scope = "project"
         else:
             scope = "global"
@@ -3214,6 +3250,9 @@ def _register_subagent_guide_operations(
         )
 
     async def subagent_settings_get(request: OperationRequest) -> OperationResult:
+        return await asyncio.to_thread(_subagent_settings_get, request)
+
+    def _subagent_settings_get(request: OperationRequest) -> OperationResult:
         from lamtools_core.config.subagent_prompt import (
             DEFAULT_SUBAGENT_SETTINGS,
             DELEGATION_STRATEGY_KEY,
@@ -3291,7 +3330,7 @@ def _register_subagent_guide_operations(
         dirs = subagent_guide_dirs(effective_root)
         if resolved is None:
             scope = "builtin"
-        elif dirs and resolved == (dirs[0] / "settings.json"):
+        elif effective_root and dirs and resolved == (dirs[0] / "settings.json"):
             scope = "project"
         else:
             scope = "global"
@@ -3396,7 +3435,7 @@ def _register_subagent_guide_operations(
     async def agents_md_get(request: OperationRequest) -> OperationResult:
         del request
         from lamtools_core.config.agents_md import read_global_agents_md
-        agents_md = read_global_agents_md()
+        agents_md = await asyncio.to_thread(read_global_agents_md)
         return OperationResult(name="config.agents_md.get", payload={"agents_md": agents_md})
 
     async def agents_md_set(request: OperationRequest) -> OperationResult:
@@ -3514,9 +3553,8 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
                 payload.update(_connections(scope, root or None, path))
             return payload
 
-        if args.get("include_links") is True:
-            return await asyncio.to_thread(_run, "memory.read", action)
-        return _run("memory.read", action)
+        # Even a plain note read can wait on remote or sleeping storage.
+        return await asyncio.to_thread(_run, "memory.read", action)
 
     async def memory_write(request: OperationRequest) -> OperationResult:
         args = _payload(request)
@@ -3639,7 +3677,7 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
                 })
             return {"projects": kept}
 
-        return _run("memory.projects", action)
+        return await asyncio.to_thread(_run, "memory.projects", action)
 
     async def memory_core_get(request: OperationRequest) -> OperationResult:
         """memory.core.get — the L1 cognition document of one tier.
@@ -3667,9 +3705,7 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
                 payload.update(_connections(normalized, document_root, memory.CORE_FILENAME))
             return payload
 
-        if args.get("include_links") is True:
-            return await asyncio.to_thread(_run, "memory.core.get", action)
-        return _run("memory.core.get", action)
+        return await asyncio.to_thread(_run, "memory.core.get", action)
 
     async def memory_core_set(request: OperationRequest) -> OperationResult:
         args = _payload(request)
@@ -3697,7 +3733,8 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
         args = _payload(request)
         scope = str(args.get("scope") or memory.SCOPE_PROJECT)
         root = _work_root(request) or None
-        return _run(
+        return await asyncio.to_thread(
+            _run,
             "memory.core.versions",
             lambda: {
                 "scope": memory.normalize_scope(scope),
@@ -3735,7 +3772,7 @@ def _register_memory_operations(catalog: OperationCatalog) -> None:
                 ),
             }
 
-        return _run("memory.dream.status", action)
+        return await asyncio.to_thread(_run, "memory.dream.status", action)
 
     async def memory_dream_run(request: OperationRequest) -> OperationResult:
         """memory.dream.run — "整理记忆" now; the pass itself stays in the background."""

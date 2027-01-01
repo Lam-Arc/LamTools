@@ -169,7 +169,12 @@ async def _older_active_candidates(db, *, source, boundary):
         ~select(lookup.event_id).where(lookup.thread_id == source,
             lookup.item_id == request.event_id, lookup.method == OUTCOME_METHOD,
             lookup.payload_json["kind"].as_string() == "completed").correlate(request).exists(),
-        ~status.in_({"failed", "cancelled", "skipped"}),
+        # A queue converted into guidance can belong to a later turn than its
+        # deletion event. Keep those candidates for the exact journal lookup
+        # below instead of excluding work based on the original turn.
+        or_(~status.in_({"failed", "cancelled", "skipped"}),
+            and_(dispatch.event_id.is_(None), deletion.payload_json["status"].as_string() == "sent",
+                 deletion.turn_id.is_not(None))),
         # Deleted queued work is terminal unless it was handed to a turn.
         or_(deletion.event_id.is_(None), dispatch.event_id.is_not(None),
             and_(deletion.payload_json["status"].as_string() == "sent", deletion.turn_id.is_not(None))),
@@ -205,35 +210,47 @@ async def list_delegations(context, *, source, before=None, limit=50):
             queue_item_id = ""
             if receipt is not None:
                 pending_guide = False
-                if receipt.method == "turn/steered":
-                    consumed = await context.persistence.find_client_event(db, thread_id=target,
-                        client_message_id=payload["target_client_message_id"], methods={GUIDANCE_CONSUMED_METHOD})
-                    if not consumed:
-                        handoff = await db.scalar(select(model).where(model.event_id ==
-                            _guidance_handoff_query(target, payload["target_client_message_id"], receipt.seq).scalar_subquery()))
-                        if handoff is not None:
-                            receipt = handoff
-                        else:
+                # Follow the actual acceptance chain. A user may convert queued
+                # work into guidance with a different client message ID; that
+                # guide can itself be handed into another turn or queue item.
+                # Each link advances the durable journal sequence.
+                while True:
+                    turn_id = str(receipt.turn_id or "")
+                    mode = "steered" if receipt.method == "turn/steered" else "started"
+                    status = "accepted"
+                    if receipt.method == "turn/steered":
+                        consumed = await context.persistence.find_client_event(db, thread_id=target,
+                            client_message_id=receipt.client_message_id, methods={GUIDANCE_CONSUMED_METHOD})
+                        if not consumed:
+                            handoff = await db.scalar(select(model).where(model.event_id ==
+                                _guidance_handoff_query(target, receipt.client_message_id, receipt.seq).scalar_subquery()))
+                            if handoff is not None:
+                                receipt = handoff
+                                continue
                             pending_guide = True
-                turn_id = str(receipt.turn_id or "")
-                mode = "steered" if receipt.method == "turn/steered" else "started"
-                status = "accepted"
-                if receipt.method == "queue/itemAccepted":
-                    mode, status = "queued", "queued"
-                    queue_item_id = str(receipt.item_id or "")
-                    dispatched = await context.persistence.find_client_event(db, thread_id=target,
-                        client_message_id=f"dispatch:{queue_item_id}", methods={"turn/accepted"})
-                    if dispatched:
-                        turn_id = str(dispatched.turn_id or "")
-                    else:
-                        deletion = (await db.execute(select(model.turn_id, model.payload_json).where(
-                            model.thread_id == target, model.item_id == queue_item_id,
-                            model.method == "queue/itemDeleted").order_by(model.seq.desc()).limit(1))).first()
-                        if deletion:
-                            if deletion.payload_json.get("status") == "sent" and deletion.turn_id:
-                                turn_id, mode = str(deletion.turn_id), "steered"
-                            else:
-                                status = "cancelled"
+                    elif receipt.method == "queue/itemAccepted":
+                        mode, status = "queued", "queued"
+                        queue_item_id = str(receipt.item_id or "")
+                        dispatched = await context.persistence.find_client_event(db, thread_id=target,
+                            client_message_id=f"dispatch:{queue_item_id}", methods={"turn/accepted"})
+                        if dispatched and dispatched.seq > receipt.seq:
+                            turn_id = str(dispatched.turn_id or "")
+                        else:
+                            deletion = await db.scalar(select(model).where(
+                                model.thread_id == target, model.item_id == queue_item_id,
+                                model.method == "queue/itemDeleted", model.seq > receipt.seq
+                            ).order_by(model.seq.desc()).limit(1))
+                            if deletion:
+                                if deletion.payload_json.get("status") == "sent" and deletion.turn_id:
+                                    turn_id, mode = str(deletion.turn_id), "steered"
+                                    guide = await context.persistence.find_client_event(db, thread_id=target,
+                                        client_message_id=deletion.client_message_id, methods={"turn/steered"}) if deletion.client_message_id else None
+                                    if guide and receipt.seq < guide.seq < deletion.seq and guide.turn_id == deletion.turn_id:
+                                        receipt = guide
+                                        continue
+                                else:
+                                    status, turn_id = "cancelled", ""
+                    break
                 if turn_id:
                     # A specific turn, not the current status of the whole N.
                     control = (await db.execute(select(CoreTurnControl.status, CoreTurnControl.active_run_id).where(

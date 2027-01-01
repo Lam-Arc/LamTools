@@ -1,6 +1,6 @@
 import { watch, type Ref } from 'vue'
 import { setUiLanguage } from '@/i18n/index.ts'
-import { normalizeCoreSendBehaviorMode, setCoreSendBehaviorMode } from './useCoreSendBehavior.ts'
+import { canApplyCoreSendBehaviorRead, coreSendBehaviorReadRevision, normalizeCoreSendBehaviorMode, setCoreSendBehaviorMode } from './useCoreSendBehavior.ts'
 import { normalizeAssistantDisplayPreferences, setAssistantDisplayPreferences } from './useAssistantDisplayPreferences.ts'
 
 const domains = ['core.language', 'core.sendBehavior', 'core.assistantDisplay', 'core.keepAwake', 'core.memoryResume', 'core.realtime'] as const
@@ -17,6 +17,7 @@ export function usePreferenceSync(
   async function refresh(namespace: Namespace) {
     const version = (versions.get(namespace) ?? 0) + 1
     versions.set(namespace, version)
+    const sendBehaviorRevision = coreSendBehaviorReadRevision()
     try {
       const result = await request('settings.get', { namespace })
       if (versions.get(namespace) !== version || connection.value !== 'open') return
@@ -25,6 +26,7 @@ export function usePreferenceSync(
       const record = value as Record<string, unknown>
       if (namespace === 'core.language') setUiLanguage(record.locale)
       if (namespace === 'core.sendBehavior') {
+        if (!canApplyCoreSendBehaviorRead(sendBehaviorRevision)) return
         const mode = normalizeCoreSendBehaviorMode(record.mode)
         if (mode) setCoreSendBehaviorMode(mode)
       }

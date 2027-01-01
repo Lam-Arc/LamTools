@@ -59,10 +59,11 @@ def scan_wiki() -> list[dict[str, Any]]:
         return []
     articles: list[dict[str, Any]] = []
     for path in sorted(root.rglob("*.md")):
-        if not path.is_file():
-            continue
         try:
+            if not path.is_file():
+                continue
             text = path.read_text(encoding="utf-8")
+            size = path.stat().st_size
         except (OSError, UnicodeDecodeError):
             continue
         title, summary = _parse_article(text)
@@ -73,7 +74,7 @@ def scan_wiki() -> list[dict[str, Any]]:
                 "title": title or relative.stem,
                 "summary": summary,
                 "section": relative.parent.as_posix() if relative.parent != Path(".") else "",
-                "size": path.stat().st_size,
+                "size": size,
             }
         )
     return articles

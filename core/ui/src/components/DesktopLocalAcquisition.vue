@@ -71,6 +71,11 @@ const providerList=computed(()=>source.value==='all'?providers:[source.value])
 const rows=computed(()=>providerList.value.flatMap(p=>results.value[p]||[]))
 const files=computed(()=> (detail.value?.files||[]).filter(x=>(showAllFiles.value||x.role!=='companion'&&x.format||chosen.value.includes(x.path))&&(!fileSearch.value||x.path.toLowerCase().includes(fileSearch.value.toLowerCase()))))
 let searchSeq=0, actionSeq=0
+// Results and selections describe the probed port, never an edited address.
+watch(port,(next,old)=>{
+  if(String(next)===String(old))return
+  services.value=[];selected.value=[]
+},{flush:'sync'})
 const assetStatus=(status?:string)=>t(({waiting:'等待中',active:'下载中',paused:'已暂停',recoverable:'可继续',complete:'已完成',error:'下载失败',removed:'已取消',missing:'文件缺失',unknown:'状态待刷新'} as Record<string,string>)[status||'']||'准备中')
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 const api=<T>(action:string,data:Record<string,unknown>={})=>splitNative<T>('native_local_models',{action,requestData:data})
@@ -152,52 +157,63 @@ function selectPrimary(file:CatalogFile){
 function toggleFile(file:CatalogFile){if(chosen.value.includes(file.path)){chosen.value=chosen.value.filter(x=>x!==file.path);if(primary.value===file.path)primary.value=''}else chosen.value=[...chosen.value,file.path]}
 async function enqueue(){
   if(!detail.value||!primary.value||busy.value)return
-  busy.value=true;issue.value=''
+  const seq=++actionSeq;busy.value=true;issue.value=''
   try{
     const row=detail.value
     const r=await api<{download:{ref:string;files:LibraryAsset[]}}>('library_download',{source:{provider:row.provider,repo:row.repo,revision:row.revision},primary:primary.value,files:chosen.value})
-    downloadRef.value=r.download.ref; route('download'); emit('refresh')
-  }catch(e){issue.value=errorText(e)}
-  finally{busy.value=false}
+    if(seq===actionSeq){downloadRef.value=r.download.ref;route('download')}
+    emit('refresh')
+  }catch(e){if(seq===actionSeq)issue.value=errorText(e)}
+  finally{if(seq===actionSeq)busy.value=false}
 }
 async function importFiles(action:string, paths?:string[]){
-  busy.value=true;issue.value=''
+  if(busy.value)return
+  const seq=++actionSeq;busy.value=true;issue.value=''
   try{
     const r=await api<{cancelled?:boolean;imported?:string[];errors?:{path:string;message:string}[]}>(action,paths?{paths}:{})
     if(r.cancelled)return
+    if(seq!==actionSeq){if(r.imported?.length)emit('refresh');return}
     if(r.errors?.length)issue.value=r.errors.map(x=>x.path+': '+x.message).join('\n')
     if(r.imported?.length){emit('refresh');if(!issue.value)emit('acquired',r.imported)}
     else if(!issue.value)issue.value=t('未找到可导入的模型文件')
-  }catch(e){issue.value=errorText(e)}
-  finally{busy.value=false}
+  }catch(e){if(seq===actionSeq)issue.value=errorText(e)}
+  finally{if(seq===actionSeq)busy.value=false}
 }
 async function discover(custom=false){
-  busy.value=true;issue.value='';selected.value=[]
+  if(busy.value)return
+  const seq=++actionSeq;busy.value=true;issue.value='';selected.value=[]
   try{
     const r=await api<{cancelled?:boolean;files?:string[]}>(custom?'library_scan_folder':'library_discover')
-    if(!r.cancelled)discovered.value=r.files||[]
-  }catch(e){issue.value=errorText(e)}
-  finally{busy.value=false}
+    if(seq===actionSeq&&!r.cancelled)discovered.value=r.files||[]
+  }catch(e){if(seq===actionSeq)issue.value=errorText(e)}
+  finally{if(seq===actionSeq)busy.value=false}
 }
 function selectPath(path:string){selected.value=selected.value.includes(path)?selected.value.filter(x=>x!==path):[...selected.value,path]}
 async function probe(p=port.value){
-  busy.value=true;issue.value='';services.value=[];selected.value=[];port.value=p
+  if(busy.value)return
+  const seq=++actionSeq;busy.value=true;issue.value='';services.value=[];selected.value=[];port.value=p
   try{
     const r=await splitNative<{items:string[]}>('native_local_models',{action:'discover',port:Number(p)})
+    if(seq!==actionSeq||Number(port.value)!==Number(p))return
     services.value=r.items;servicePorts.value[p]=r.items
-  }catch(e){issue.value=errorText(e)}
-  finally{busy.value=false}
+  }catch(e){if(seq===actionSeq)issue.value=errorText(e)}
+  finally{if(seq===actionSeq)busy.value=false}
 }
 async function probeKnown(){
-  busy.value=true;issue.value='';servicePorts.value={}
+  if(busy.value)return
+  const seq=++actionSeq;busy.value=true;issue.value='';servicePorts.value={}
   try{
     const all=await Promise.allSettled(['8080','1234','11434'].map(async p=>({p,items:(await splitNative<{items:string[]}>('native_local_models',{action:'discover',port:Number(p)})).items})))
+    if(seq!==actionSeq)return
     for(const r of all)if(r.status==='fulfilled'&&r.value.items.length)servicePorts.value[r.value.p]=r.value.items
     if(!Object.keys(servicePorts.value).length)issue.value=t('未在常用端口发现服务，可输入端口进行检测。')
-  }finally{busy.value=false}
+  }finally{if(seq===actionSeq)busy.value=false}
 }
-async function connect(){busy.value=true;issue.value='';try{
-  const connected=await api<{capabilities?:Record<string,'text'|'multimodal'>}>('library_connect',{port:Number(port.value),models:selected.value});emit('connect',Number(port.value),selected.value,connected.capabilities);emit('refresh')
+async function connect(){
+  if(busy.value||!selected.value.length)return
+  const p=Number(port.value),ids=[...selected.value]
+  busy.value=true;issue.value='';try{
+  const connected=await api<{capabilities?:Record<string,'text'|'multimodal'>}>('library_connect',{port:p,models:ids});emit('connect',p,ids,connected.capabilities);emit('refresh')
 }catch(e){issue.value=errorText(e)}finally{busy.value=false}}
 async function retryAdmission(){
   const data=retryAdmissionRequest(runningDownload.value)
@@ -285,7 +301,7 @@ onUnmounted(()=>{searchSeq++;actionSeq++;themeObserver?.disconnect();motionQuery
     </template>
     <template v-else-if="screen==='connect'">
       <header class="acq-heading"><h1>{{t('连接本机服务')}}</h1><p>{{t('接入正在运行的推理服务，无需重新下载权重。')}}</p></header>
-      <div class="acq-paper"><div class="acq-bar"><h2>{{t('服务地址')}}</h2><button class="btn btn--quiet" :disabled="busy" @click="probeKnown">{{t('发现常用服务')}}</button></div><form class="acq-inputrow" @submit.prevent="probe()"><span>127.0.0.1 :</span><input v-model="port" type="number" min="1024" max="65535" required aria-label="Port"/><button class="btn btn--primary" :disabled="busy">{{t('检测')}}</button></form><div class="acq-inline"><button v-for="p in ['11434','1234','8080']" :key="p" class="btn btn--quiet" :disabled="busy" @click="probe(p)">{{p==='11434'?'Ollama':p==='1234'?'LM Studio':'llama.cpp / Strata'}}<template v-if="servicePorts[p]"> · ✓</template></button></div></div>
+      <div class="acq-paper"><div class="acq-bar"><h2>{{t('服务地址')}}</h2><button class="btn btn--quiet" :disabled="busy" @click="probeKnown">{{t('发现常用服务')}}</button></div><form class="acq-inputrow" @submit.prevent="probe()"><span>127.0.0.1 :</span><input v-model="port" :disabled="busy" type="number" min="1024" max="65535" required aria-label="Port"/><button class="btn btn--primary" :disabled="busy">{{t('检测')}}</button></form><div class="acq-inline"><button v-for="p in ['11434','1234','8080']" :key="p" class="btn btn--quiet" :disabled="busy" @click="probe(p)">{{p==='11434'?'Ollama':p==='1234'?'LM Studio':'llama.cpp / Strata'}}<template v-if="servicePorts[p]"> · ✓</template></button></div></div>
       <div v-for="m in services" :key="m" class="acq-file"><input type="checkbox" :checked="selected.includes(m)" :aria-label="m" @change="selectPath(m)"/><div>{{m}}<small>{{t('本机服务')}}</small></div></div>
       <button v-if="services.length" class="btn btn--primary" :disabled="busy||!selected.length" @click="connect">{{t('连接所选模型')}}</button>
     </template>

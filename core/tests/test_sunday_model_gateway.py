@@ -221,3 +221,115 @@ def test_gateway_does_not_turn_provider_eof_into_success(tmp_path, monkeypatch, 
                 # One additional, deliberate SDK request; no transparent replay.
                 expected_attempts += 1
     assert len(attempted) == expected_attempts, "gateway must not repeat a partial model call"
+
+
+@pytest.mark.parametrize("protocol,stream,with_tools", [
+    ("anthropic-messages", True, True), ("openai-responses", True, True),
+    ("openai-responses", False, True), ("openai-chat-completions", True, True),
+    ("openai-responses", False, False),
+])
+def test_gateway_tool_indices_and_completion(tmp_path, monkeypatch, protocol, stream, with_tools):
+    import json
+    import httpx
+    from lamtools_core.llm import http_client
+    from lamtools_core.llm.http_client import CoreHttpLLMClient, LLMConfig
+
+    key = SundayApiKey(tmp_path / "key")
+    calls = [("call_a", "lookup", '{"x":1}'), ("call_b", "search", '{"q":"Tokyo"}')]
+    frames = []
+    expected_finish = "tool_calls"
+    if protocol == "anthropic-messages":
+        frames.append({"type": "content_block_delta", "index": 0,
+                       "delta": {"type": "text_delta", "text": "Working"}})
+        for index, (id_, name, _) in zip((1, 3), calls):
+            frames.append({"type": "content_block_start", "index": index,
+                           "content_block": {"type": "tool_use", "id": id_, "name": name, "input": {}}})
+        for pos in (slice(0, 5), slice(5, None)):
+            for index, (_, _, args) in zip((1, 3), calls):
+                frames.append({"type": "content_block_delta", "index": index,
+                               "delta": {"type": "input_json_delta", "partial_json": args[pos]}})
+        frames += [{"type": "message_delta", "delta": {"stop_reason": "tool_use"}}, {"type": "message_stop"}]
+    elif protocol == "openai-responses":
+        output = [{"type": "reasoning", "id":"rs1", "summary": []},
+                  {"type": "function_call", "id": "fc1", "call_id": calls[0][0],
+                   "name": calls[0][1], "arguments": calls[0][2]},
+                  {"type": "message", "id": "msg1", "role": "assistant",
+                   "content": [{"type": "output_text", "text": "Working"}]},
+                  {"type": "function_call", "id": "fc2", "call_id": calls[1][0],
+                   "name": calls[1][1], "arguments": calls[1][2]}]
+        completed = {"status": "completed", "output": output}
+        if not with_tools:
+            completed["output"] = [output[0], output[2]]
+            calls = []
+            expected_finish = "stop"
+        frames.append({"type": "response.output_text.delta", "output_index": 2, "delta": "Working"})
+        for index in (1, 3):
+            frames.append({"type": "response.output_item.added", "output_index": index,
+                           "item": {**output[index], "arguments": ""}})
+        for pos in (slice(0, 5), slice(5, None)):
+            for index, (_, _, args) in zip((1, 3), calls):
+                frames.append({"type": "response.function_call_arguments.delta", "output_index": index,
+                               "item_id": output[index]["id"], "delta": args[pos]})
+        frames.append({"type": "response.completed", "response": completed})
+    else:
+        # Native Chat indices are already dense; preserve non-success finishes even with tools.
+        expected_finish = "length"
+        frames = [{"choices": [{"index": 0, "delta": {"content": "Working"}}]}]
+        for index, (id_, name, args) in enumerate(calls):
+            frames.append({"choices": [{"index": 0, "delta": {"tool_calls": [
+                {"index": index, "id": id_, "type": "function",
+                 "function": {"name": name, "arguments": args}}]}}]})
+        frames.append({"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]})
+
+    attempted = []
+    def upstream(request):
+        attempted.append(request.method)
+        if not stream:
+            return httpx.Response(200, json=completed)
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                              text="".join("data: " + json.dumps(f) + "\n\n" for f in frames))
+
+    monkeypatch.setattr(http_client, "httpx_client_kwargs", lambda _: {
+        "transport": httpx.MockTransport(upstream), "trust_env": False})
+    monkeypatch.setattr(CoreHttpLLMClient, "_record_usage", lambda *_: None)
+    owner = CoreHttpLLMClient(
+        config=LLMConfig(provider_id="fixture", provider_name="Fixture", base_url="https://example.test",
+                         provider_api_type="openai", model_record_id="record", api_key="fixture",
+                         model_id="test", display_name="Test"),
+        adapter_profile={"protocol": protocol}, thinking_enabled=False,
+        thinking_budget=0, max_tokens=128, temperature=0.1)
+    rows = [{"model_record_id": "record", "model_id": "test", "provider_id": "fixture",
+             "display_name": "Test", "output_type": "text", "capability": "text"}]
+    app = FastAPI()
+    app.include_router(create_model_gateway(key=key, service=lambda: SimpleNamespace(
+        catalog=lambda: {"models": rows}), client=owner))
+    with TestClient(app) as http:
+        res = http.post("/v1/chat/completions", headers={"Authorization": "Bearer " + key.read()},
+                        json={"model": "record", "messages": [{"role": "user", "content": "fixture"}],
+                              "stream": stream})
+    assert res.status_code == 200, res.text
+    if stream:
+        assert res.text.endswith("data: [DONE]\n\n"), res.text
+        chunks = [json.loads(line[6:]) for line in res.text.splitlines()
+                  if line.startswith("data: ") and line != "data: [DONE]"]
+        # Strict OpenAI consumer: a new call's index is its position in the tool array.
+        assembled = []
+        reasons = []
+        for chunk in chunks:
+            choice = chunk["choices"][0]
+            if choice.get("finish_reason") is not None:
+                reasons.append(choice["finish_reason"])
+            for delta in choice["delta"].get("tool_calls", []):
+                index = delta["index"]
+                if index == len(assembled):
+                    assembled.append([delta["id"], delta["function"]["name"], ""])
+                assert 0 <= index < len(assembled), "provider block index is not a tool array position"
+                assembled[index][2] += delta.get("function", {}).get("arguments", "")
+        assert [tuple(call) for call in assembled] == calls
+        assert reasons == [expected_finish]
+    else:
+        choice = res.json()["choices"][0]
+        assert [(c["id"], c["function"]["name"], json.loads(c["function"]["arguments"]))
+                for c in choice["message"].get("tool_calls", [])] == [(id_, name, json.loads(args)) for id_, name, args in calls]
+        assert choice["finish_reason"] == expected_finish
+    assert attempted == ["POST"]

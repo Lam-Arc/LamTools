@@ -119,3 +119,57 @@ async def test_queue_update_is_not_rejected_when_the_revision_advanced(tmp_path)
         ]
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prior_reorder", [False, True])
+async def test_queue_edit_preserves_acceptance_order(tmp_path, prior_reorder):
+    from lamtools_core.app.queue_state import queue_order_key, next_dispatchable_queue_item
+
+    engine, context = await _context(tmp_path)
+    thread_id = "queue-edit-fifo"
+    async def create(text):
+        outcome = await handle_queue_create_operation(
+            request_id=1, params={"thread_id": thread_id, "client_message_id": text,
+                                   "input": [{"type": "text", "text": text}]},
+            context=context,
+        )
+        return outcome.response["result"]["queue_item"]["queue_item_id"]
+    async def snapshot():
+        async with context.session_factory() as db:
+            return await context.persistence.load_metadata(db, thread_id)
+
+    try:
+        known = [await create("a"), await create("b")]
+        if prior_reorder:
+            reorder = await context.host.execute(
+                "queue.reorder", request_id=2,
+                params={"thread_id": thread_id, "order": known[::-1]}, context=context,
+            )
+            assert reorder.response["result"]["applied"] is True, reorder.response
+            target, last = await create("c"), await create("d")
+            expected = known[::-1] + [target, last]
+        else:
+            target = known[0]
+            expected = known
+        before = await snapshot()
+        seq_before = next(i["seq"] for i in before["queue"] if i["queue_item_id"] == target)
+        result = await context.host.execute(
+            "queue.update", request_id=3,
+            params={"thread_id": thread_id, "queue_item_id": target,
+                    "text": "edited", "include_snapshot": False}, context=context,
+        )
+        assert "result" in result.response, result.response
+        assert result.response["result"]["events"][0]["seq"] > seq_before
+        after = await snapshot()
+        ordered = sorted(after["queue"], key=queue_order_key)
+        assert [item["queue_item_id"] for item in ordered] == expected
+        edited = next(item for item in ordered if item["queue_item_id"] == target)
+        assert edited["seq"] == seq_before
+        assert after["snapshot_seq"] > before["snapshot_seq"]
+        assert edited["input"] == [{"type": "text", "text": "edited"}]
+        if prior_reorder:
+            after = {**after, "queue": [item for item in ordered if item["queue_item_id"] not in known]}
+        assert next_dispatchable_queue_item(after)["queue_item_id"] == target
+    finally:
+        await engine.dispose()

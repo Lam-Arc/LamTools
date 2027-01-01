@@ -4,10 +4,11 @@ import DirectCallView from '../src/components/DirectCallView.vue'
 
 // user:“确保视觉、功能和交互不退化”+(历史筛选只显示最近一次请求，旧响应不能覆盖)。
 it('ignores stale history responses after switching filters', async () => {
-  const requests: Array<{ filter: string; finish: (value: unknown) => void }> = []
+  // user:“优化现有的，但是不加新功能”+(延迟的模拟请求与实际接口一样返回对象。)
+  const requests: Array<{ filter: string; finish: (value: Record<string, unknown>) => void }> = []
   const rpc = vi.fn((method: string, params?: Record<string, unknown>) => {
     if (method === 'direct.catalog') return Promise.resolve({ models: [{ model_record_id: 'sample', model_id: 'sample', display_name: '示例', provider_id: 'demo', provider_name: '示例', output_type: 'text', has_api_key: true }] })
-    if (method === 'direct.list') return new Promise(resolve => requests.push({ filter: String(params?.output_type || ''), finish: resolve }))
+    if (method === 'direct.list') return new Promise<Record<string, unknown>>(resolve => requests.push({ filter: String(params?.output_type || ''), finish: resolve }))
     return Promise.resolve({})
   })
   const wrapper = mount(DirectCallView, { props: { requestRpc: rpc } })
@@ -24,11 +25,11 @@ it('ignores stale history responses after switching filters', async () => {
 
 it('does not request the same history page twice', async () => {
   const records = Array.from({ length: 20 }, (_, index) => ({ id: `call-${index}`, display_name: '示例', status: 'completed', created_at: '2026-01-01', results: [], prompts: [] }))
-  let finish!: (value: unknown) => void
+  let finish!: (value: Record<string, unknown>) => void
   const rpc = vi.fn((method: string, params?: Record<string, unknown>) => {
     if (method === 'direct.catalog') return Promise.resolve({ models: [{ model_record_id: 'sample', model_id: 'sample', display_name: '示例', provider_id: 'demo', provider_name: '示例', output_type: 'text', has_api_key: true }] })
     if (method === 'direct.list' && !params?.offset) return Promise.resolve({ calls: records })
-    if (method === 'direct.list') return new Promise(resolve => { finish = resolve })
+    if (method === 'direct.list') return new Promise<Record<string, unknown>>(resolve => { finish = resolve })
     return Promise.resolve({})
   })
   const wrapper = mount(DirectCallView, { props: { requestRpc: rpc } }); await flushPromises()

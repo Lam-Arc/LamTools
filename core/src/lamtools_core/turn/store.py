@@ -731,6 +731,16 @@ class TurnStore:
                 )
             ).scalars().first()
             if existing is not None:
+                if existing.status == "preflight_failed":
+                    # Exact resubmission of a decision that never reached the
+                    # operation. Keep the original job identity and attempt
+                    # counter (lease fencing); never reopen ordinary failures.
+                    existing.status = "pending"
+                    existing.available_at_ms = now
+                    existing.last_error = ""
+                    existing.payload_json = dict(payload)
+                    existing.updated_at = _now_datetime()
+                    await db.flush()
                 return _job_dict(existing)
             row = CoreTurnJob(
                 job_id=job_id,

@@ -28,6 +28,7 @@
 .workspace-shell--mobile-chat-detail {
   --mobile-bottom-nav-height: 0px;
 }
+.workspace-shell--mobile-chat-detail.workspace-shell--mobile-primary-assistant { --mobile-bottom-nav-height: 56px; }
 
 .workspace-shell--mobile-chat-detail .thread {
   padding-top: var(--space-3);
@@ -47,4 +48,41 @@
     calc(var(--mobile-bottom-nav-height, 56px) + var(--safe-area-bottom) + 1px),
     var(--native-keyboard-inset, 0px)
   );
+}
+
+/* The workspace already consumes the keyboard inset. The scrolling thread
+   keeps only its own internal clearance, so keyboard opening cannot jump history. */
+.workspace-shell--mobile-chat-detail .thread:has(> .thread-bottom-sentinel) {
+  -webkit-mask-image: linear-gradient(transparent, #000 8px);
+  mask-image: linear-gradient(transparent, #000 8px);
+}
+.workspace-shell--mobile-chat-detail .workspace-main:not(.workspace-main--no-composer) .thread:has(> .thread-bottom-sentinel) {
+  padding-bottom: var(--composer-clearance, 24px);
+  margin-block-end: var(--composer-queue-clearance, 0px);
+}
+.workspace-shell--mobile-chat-detail .workspace-main:not(.workspace-main--no-composer) .thread-bottom-sentinel {
+  transform: translateY(calc(var(--composer-clearance, 24px) - 1px));
+}
+.workspace-shell--mobile-chat-detail .workspace-main:has(> .mobile-chat-header--personal):has(.thread-bottom-sentinel):not(.workspace-main--no-composer) {
+  --personal-header-overlap: max(0px, calc(var(--mobile-personal-header-height, 0px) - var(--native-safe-area-top, 0px)));
+}
+.workspace-shell--mobile-chat-detail .workspace-main:has(> .mobile-chat-header--personal):has(.thread-bottom-sentinel):not(.workspace-main--no-composer) .thread:has(> .thread-bottom-sentinel) {
+  padding-top: calc(var(--space-3) + var(--personal-header-overlap));
+  margin-block-start: calc(-1 * var(--personal-header-overlap));
+}
+.workspace-shell--mobile-chat-detail .workspace-main:has(.thread-bottom-sentinel) > .mobile-chat-header--personal {
+  z-index: 2;
+  pointer-events: none;
+  position: relative;
+}
+.workspace-shell--mobile-chat-detail .mobile-chat-header--personal :is(.personal-status-card, .mobile-chat-header__button) {
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--theme-main-solid, var(--theme-main-background)) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-main-text, currentColor) 12%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.12);
+  backdrop-filter: blur(16px) saturate(1.12);
+  box-shadow: 0 2px 5px #0000000b, 0 9px 24px #0000000e;
+}
+.workspace-shell--mobile-chat-detail .mobile-chat-header--personal :is(.personal-status-card, .mobile-chat-header__button):active {
+  background: color-mix(in srgb, var(--theme-main-solid, var(--theme-main-background)) 84%, transparent);
 }

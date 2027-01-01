@@ -11,7 +11,13 @@ const rec: Recommendation = {id:refId,name:'Qwen 35B-A3B · GGUF',repo,quant:'Q4
 const detail: CatalogDetail = {provider:'huggingface',repo,name:rec.name,url:'https://example.invalid/models',
   revision:rec.revision,nativeContext:262144,files:[{path:filename,bytes,format:'gguf',role:'primary'}]}
 
-export function createLocalModelLab(now = () => Date.now()) {
+export const COMPOSER_FIXTURE_MODELS = [
+  { ref:'fixture-composer-a',name:'Qwen 35B-A3B · GGUF',configured:true },
+  { ref:'fixture-composer-b',name:'Qwen 8B · GGUF',configured:true },
+  { ref:'fixture-composer-configure',name:'示例未配置模型',configured:false },
+] as const
+
+export function createLocalModelLab(now = () => Date.now(), seedComposer = false) {
   let library: LibraryRecord[] = []
   let due = 0
   let pendingRef = ''
@@ -45,6 +51,13 @@ export function createLocalModelLab(now = () => Date.now()) {
     state.saved=library.filter(x=>x.configured&&x.engine!=='external').map(x=>({ref:x.ref,name:x.name,
       engine:x.engine,context:x.context,backend:x.backend,custom:true}))
   }
+  if (seedComposer) {
+    for (const entry of COMPOSER_FIXTURE_MODELS) {
+      const row=install('D:/示例/Models/'+entry.ref+'.gguf', entry.ref)
+      row.name=entry.name; row.configured=entry.configured
+    }
+    saved()
+  }
   function advance() {
     const tick=now(), elapsed=Math.max(0,tick-lastTick)
     lastTick=tick
@@ -62,12 +75,12 @@ export function createLocalModelLab(now = () => Date.now()) {
       const row=find(pendingRef)
       state.busy=false;state.loading=null
       if(failStart) {
-        row.runtimeState='stopped';state.error='模拟显存不足：保留原模型，可重试';state.retryable=true
+        row.runtimeState='stopped';state.error='模拟显存不足：可在本地模型中重试';state.retryable=true
         state.failedModel={name:row.name,engine:row.engine,context:row.context}
       } else {
         row.runtimeState='running';row.configured=true
         state.active={ref:row.ref,name:row.name,engine:row.engine,context:row.context,
-          backend:row.backend,port:8080,model:'preview-qwen-35b',capability:'text'}
+          backend:row.backend,port:8080,model:seedComposer?row.ref:'preview-qwen-35b',capability:'text'}
         state.error='';state.retryable=false;state.connectionStatus='owned';saved()
       }
     }
@@ -94,7 +107,7 @@ export function createLocalModelLab(now = () => Date.now()) {
     advance()
     // Polls do not consume the user's deliberately selected failure.
     if(action==='status')return snapshot()
-    if(action==='library_status')return {library:structuredClone(library)}
+    if(action==='library_status')return {library:structuredClone(library),activeRef:state.active?.ref??null,loadingRef:state.loading?.ref??null,busy:state.busy}
     if(action==='catalog_search')return {catalog:{items:String(data.query||'').trim() &&
       !rec.name.toLowerCase().includes(String(data.query).toLowerCase()) ? [] : [{...detail,provider:data.provider}],next:null}}
     if(action==='catalog_detail'||action==='catalog_link') {

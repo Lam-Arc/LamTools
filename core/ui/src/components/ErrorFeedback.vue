@@ -6,7 +6,7 @@ import { getAppVersion } from '@/helpers/update'
 import { t } from '@/i18n'
 import { buildErrorFeedback, errorFeedbackKey } from '@/helpers/errorFeedback'
 
-const props = defineProps<{ area: string; error?: string; diagnostics?: string }>()
+const props = defineProps<{ area: string; error?: string; diagnostics?: string; steps?: string; expected?: string }>()
 const host = inject(errorFeedbackKey, null)
 const localDraft = ref<string | null>(null)
 function show() {
@@ -14,7 +14,7 @@ function show() {
   const ua = navigator.userAgent
   const platform = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS'
     : /Windows/i.test(ua) ? 'Windows' : /Mac/i.test(ua) ? 'macOS' : /Linux/i.test(ua) ? 'Linux' : 'Web'
-  const draft = buildErrorFeedback({ area: props.area, error: props.error, version: getAppVersion(), platform, diagnostics: props.diagnostics })
+  const draft = buildErrorFeedback({ area: props.area, error: props.error, version: getAppVersion(), platform, diagnostics: props.diagnostics, steps: props.steps, expected: props.expected })
   if (host) host(draft)
   else localDraft.value = draft
 }

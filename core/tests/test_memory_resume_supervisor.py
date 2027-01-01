@@ -76,11 +76,17 @@ def recorded_starts(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     starts: list[dict[str, Any]] = []
 
     async def _fake_start(*, request_id: Any, params: dict[str, Any], context: Any):
-        del request_id, context
+        del request_id
         starts.append(params)
+        # A successfully accepted turn owns the marker consumption, not the
+        # watchdog. Simulate the durable receipt and kernel takeover together.
+        if params.get("origin") == "memory_resume":
+            state = await context.runtime_state_store.get(params["thread_id"])
+            guard.clear_pending_memory_resume(state)
+            await context.runtime_state_store.save(state)
 
         class _Outcome:
-            response: dict[str, Any] = {"result": {}}
+            response: dict[str, Any] = {"result": {"events": [{"method": "turn/accepted"}]}}
 
         return _Outcome()
 
@@ -122,10 +128,35 @@ async def test_resumes_the_same_session_once_memory_recovers(
         # Its own distinct origin so the interface can tell it from user input.
         assert params["origin"] == "memory_resume"
 
-        # Disarmed before starting: a later tick must not continue it twice.
+        # The accepted kernel start consumes the marker; later sweeps cannot repeat it.
         assert guard.pending_memory_resume(await store.get("thread-1")) is None
         assert await runner.tick() == 0
         assert len(recorded_starts) == 1
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_missing_durable_receipt_keeps_resume_armed_and_reuses_key(
+    tmp_path: Path, allow_memory: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    async def no_receipt(*, request_id, params, context):
+        calls.append(params["client_message_id"])
+        class Outcome:
+            response = {"result": {}}
+        return Outcome()
+
+    monkeypatch.setattr(supervisor, "handle_turn_start_operation", no_receipt)
+    db, context, store = await _open(tmp_path)
+    try:
+        runner = supervisor.MemoryResumeSupervisor(context=context)
+        assert await runner.tick() == 0
+        assert guard.pending_memory_resume(await store.get("thread-1")) is not None
+        assert await runner.tick() == 0
+        assert len(calls) == 2 and calls[0] == calls[1]
+        assert guard.pending_memory_resume(await store.get("thread-1")) is not None
     finally:
         await db.close()
 
@@ -367,17 +398,17 @@ async def test_paused_member_never_wakes(
 async def test_interruption_alone_does_not_restart_the_parent(
     tmp_path: Path, recorded_starts: list[dict[str, Any]]
 ) -> None:
-    from lamtools_core.sub_agent_supervisor import peek_member_events
+    from lamtools_core.sub_agent_supervisor import drain_parent_mailbox
 
     db, context, store, data_dir = await _open_members(tmp_path, event="member_interrupted")
     try:
         runner = supervisor.MemoryResumeSupervisor(context=context, sub_agent_data_dir=data_dir)
         assert await runner.tick() == 0
         assert recorded_starts == []
-        # An interruption remains durable until a suitable turn can report it.
-        pending = peek_member_events(data_dir / "sub_agents.sqlite3", "thread-1")
+        # The mailbox is the delivery carrier; the event table is audit only.
+        pending = drain_parent_mailbox(data_dir / "sub_agents.sqlite3", "thread-1", mark_delivered=False)
         assert len(pending) == 1
-        assert pending[0]["payload"]["event"] == "member_interrupted"
+        assert "中断" in pending[0]["body"]
     finally:
         await db.close()
 
@@ -402,7 +433,7 @@ async def test_recovery_cancelled_parent_can_receive_finished_member(
 async def test_user_cancelled_session_is_not_woken(
     tmp_path: Path, recorded_starts: list[dict[str, Any]], caplog: pytest.LogCaptureFixture
 ) -> None:
-    from lamtools_core.sub_agent_supervisor import peek_member_events
+    from lamtools_core.sub_agent_supervisor import peek_wake_messages
 
     caplog.set_level("INFO", logger=supervisor.__name__)
     db, context, store, data_dir = await _open_members(
@@ -415,9 +446,9 @@ async def test_user_cancelled_session_is_not_woken(
         assert recorded_starts == []
         # User cancellation is the stop boundary: keep the event pending for a
         # later user-owned turn, and explain the safe skip in the watchdog log.
-        pending = peek_member_events(data_dir / "sub_agents.sqlite3", "thread-1")
+        pending = peek_wake_messages(data_dir / "sub_agents.sqlite3", "thread-1")
         assert len(pending) == 1
-        assert pending[0]["payload"]["event"] == "member_finished"
+        assert pending[0]["tags"] == "member_finished"
         assert "safely skipping user-cancelled" in caplog.text
         assert "remain unclaimed for a later user-owned turn" in caplog.text
     finally:
@@ -507,7 +538,7 @@ async def test_two_member_completions_are_delivered_in_one_wake_turn(
 async def test_wake_reports_interruption_reason_and_claims_only_reported_events(
     tmp_path: Path, recorded_starts: list[dict[str, Any]]
 ) -> None:
-    from lamtools_core.sub_agent_supervisor import peek_member_events
+    from lamtools_core.sub_agent_supervisor import drain_parent_mailbox, peek_wake_messages
 
     db, context, store, data_dir = await _open_members(tmp_path)
     database = data_dir / "sub_agents.sqlite3"
@@ -523,15 +554,19 @@ async def test_wake_reports_interruption_reason_and_claims_only_reported_events(
         assert await runner.tick() == 1
         text = recorded_starts[0]["input"][0]["text"]
         assert "worker 已完成" in text
-        assert "interrupted_worker 已中断" in text
-        assert "原因：进程重启时该成员仍在运行" in text
         assert "approval_worker" not in text
+        assert "interrupted_worker" not in text
 
-        # Only delivered facts are claimed. Human-gated work is still pending.
-        pending = peek_member_events(database, "thread-1")
-        assert [(item["payload"]["event"], item["payload"]["name"]) for item in pending] == [
-            ("member_paused", "approval_worker"),
-        ]
+        # The fake turn start does not drain normal mailbox guidance. In the
+        # real agent it is read at turn start; the interruption reason stays
+        # durable until then, without becoming a standalone wake.
+        pending = drain_parent_mailbox(database, "thread-1", mark_delivered=False)
+        assert {item["name"] for item in pending} == {"interrupted_worker", "approval_worker"}
+        interrupted = next(item for item in pending if item["name"] == "interrupted_worker")
+        assert "中断" in interrupted["body"]
+        assert "原因：进程重启时该成员仍在运行" in interrupted["body"]
+        assert peek_wake_messages(database, "thread-1") == []
+        assert await runner.tick() == 0
     finally:
         await db.close()
 

@@ -11,7 +11,8 @@ describe('message process disclosure', () => {
       { id: 'tool', partType: 'tool_call', status: 'completed', content: '', label: '读取文件', toolName: 'read_file' },
       { id: 'answer', partType: 'model_text', status: 'completed', content: '完成', label: '正文' },
     ] }
-    const wrapper = mount(MessageView, { props: { msg, transport: createFakeTransport(), processExpandedIds: new Set() } })
+    // user:“优化现有的，但是不加新功能”+(展开状态保存字符串消息编号。)
+    const wrapper = mount(MessageView, { props: { msg, transport: createFakeTransport(), processExpandedIds: new Set<string>() } })
     const disclosure = wrapper.get('.process-summary')
     expect(disclosure.attributes('aria-expanded')).toBe('false')
     await disclosure.trigger('click'); expect(wrapper.emitted('toggle-process')).toEqual([['m']])

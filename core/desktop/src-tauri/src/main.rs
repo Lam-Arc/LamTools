@@ -3,12 +3,11 @@
 use std::{
     env,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
-    net::{TcpListener, TcpStream},
+    io::{self, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
         Mutex,
     },
     thread,
@@ -109,34 +108,11 @@ unsafe extern "C" {
     fn prctl(option: i32, arg2: usize, arg3: usize, arg4: usize, arg5: usize) -> i32;
 }
 
-pub(crate) struct BackendState {
-    pub(crate) api_base: Mutex<Option<String>>,
-    startup_error: Mutex<Option<String>>,
-    child: Mutex<Option<Child>>,
-    #[cfg(windows)]
-    backend_job: Mutex<Option<OwnedHandle>>,
-    quitting: AtomicBool,
-}
+pub(crate) use backend_startup::BackendState;
 
 #[tauri::command]
 fn get_api_base(state: tauri::State<'_, BackendState>) -> Result<String, String> {
-    if state.quitting.load(Ordering::SeqCst) {
-        return Err("app is quitting".into());
-    }
-    if let Some(error) = state
-        .startup_error
-        .lock()
-        .map_err(|_| "backend state lock failed")?
-        .clone()
-    {
-        return Err(error);
-    }
-    state
-        .api_base
-        .lock()
-        .map_err(|_| "backend state lock failed".to_string())?
-        .clone()
-        .ok_or_else(|| "backend not yet started".to_string())
+    state.endpoint()
 }
 
 #[tauri::command]
@@ -1106,14 +1082,7 @@ fn main() {
     // attempts a TLS handshake.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    let state = BackendState {
-        api_base: Mutex::new(None),
-        startup_error: Mutex::new(None),
-        child: Mutex::new(None),
-        #[cfg(windows)]
-        backend_job: Mutex::new(None),
-        quitting: AtomicBool::new(false),
-    };
+    let state = BackendState::default();
 
     let builder = tauri::Builder::default();
     // Single-instance guard: two instances would each spawn a backend
@@ -1180,15 +1149,9 @@ fn main() {
                 let state = app.state::<BackendState>();
                 match start_backend(&app, state.inner()) {
                     Ok(api_base) => {
-                        if state.quitting.load(Ordering::SeqCst) {
+                        if !state.publish(&api_base) {
                             return;
                         }
-                        let Ok(mut api_slot) = state.api_base.lock() else {
-                            eprintln!("[sunday] backend state lock failed");
-                            return;
-                        };
-                        *api_slot = Some(api_base.clone());
-                        drop(api_slot);
                         // user:“发布版本启动后 P2P 服务能真的起来：给出启动状况的可见状态”+
                         // (正式版启动就尝试拉起传输进程，不再等用户打开设备页；成功与失败
                         // 都进 `p2p_status`，设备页直接显示运行状态或失败原因)。
@@ -1248,11 +1211,8 @@ fn main() {
                         ()
                     }
                     Err(e) => {
-                        if state.quitting.load(Ordering::SeqCst) {
+                        if !state.fail(format!("Sunday 后端启动失败：{e}")) {
                             return;
-                        }
-                        if let Ok(mut error) = state.startup_error.lock() {
-                            *error = Some(format!("Sunday 后端启动失败：{e}"));
                         }
                         stop_backend(state.inner());
                         let msg = format!("Sunday 后端启动失败：\n\n{}", e);
@@ -1485,6 +1445,7 @@ fn main() {
                     let _ = window.hide();
                 }
                 tauri::WindowEvent::Destroyed if window.label() == "main" => {
+                    state.quitting.store(true, Ordering::SeqCst);
                     stop_backend(state.inner());
                     p2p_host::stop(window.state::<p2p_host::P2pHostState>().inner());
                 }
@@ -1528,17 +1489,14 @@ fn start_backend_attempt(
     let started_at = Instant::now();
     // user:“你给开发版改一下端口吧”+(开发实例优先用固定端口，被占时才退回随机空闲端口，
     // 避免和其它实例抢同一个监听。)
-    let port = if let Some(port) = preferred.filter(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok()) {
-        port
-    } else if cfg!(debug_assertions) {
+    let dev_port = if cfg!(debug_assertions) {
         std::env::var("LAMTOOLS_DEV_BACKEND_PORT")
             .ok()
             .and_then(|value| value.parse::<u16>().ok())
-            .filter(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok())
-            .unwrap_or(pick_free_port()?)
     } else {
-        pick_free_port()?
+        None
     };
+    let port = backend_startup::pick_port(preferred, dev_port)?;
     let api_base = format!("http://127.0.0.1:{port}");
 
     let mut cmd = if cfg!(debug_assertions) {
@@ -1937,9 +1895,10 @@ fn find_backend_exe(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::erro
 // Utility helpers
 // ---------------------------------------------------------------------------
 
-fn pick_free_port() -> Result<u16, Box<dyn std::error::Error>> {
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    Ok(listener.local_addr()?.port())
+fn backend_responding(port: u16) -> bool {
+    // user:“优化现有的，但是不加新功能”+(复用限时健康检查，后台仍在恢复时也允许打开界面。)
+    use p2p_host::CoreState;
+    matches!(p2p_host::probe_core(port), CoreState::Ready | CoreState::Starting | CoreState::Reduced)
 }
 
 fn wait_for_health(port: u16, state: &BackendState) -> Result<(), Box<dyn std::error::Error>> {
@@ -1947,7 +1906,7 @@ fn wait_for_health(port: u16, state: &BackendState) -> Result<(), Box<dyn std::e
     // to start (uvicorn --reload + stale-turn recovery), and failing here
     // blocks the whole app on an error dialog for no reason.
     let deadline = Instant::now() + Duration::from_secs(90);
-    while Instant::now() < deadline {
+    let check = || -> Result<(), Box<dyn std::error::Error>> {
         if state.quitting.load(Ordering::SeqCst) {
             return Err("app is quitting".into());
         }
@@ -1962,16 +1921,11 @@ fn wait_for_health(port: u16, state: &BackendState) -> Result<(), Box<dyn std::e
         if let Some(status) = exited {
             return Err(backend_startup::exited_backend_error(port, status));
         }
-        if let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) {
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-            let request =
-                b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-            if stream.write_all(request).is_ok() {
-                let mut response = String::new();
-                if stream.read_to_string(&mut response).is_ok() && response.contains("200") {
-                    return Ok(());
-                }
-            }
+        Ok(())
+    };
+    while Instant::now() < deadline {
+        if backend_startup::probe_while_running(check, || backend_responding(port))? {
+            return Ok(());
         }
         thread::sleep(Duration::from_millis(250));
     }
@@ -2125,9 +2079,11 @@ fn spawn_backend_watcher(app_handle: tauri::AppHandle) {
                 Ok(None) => continue,
                 Err(error) => format!("backend exit reason=wait_failed pid={pid} error={error}"),
             };
+            // Retire only the process we observed, before another spawn can register.
+            let previous = state.withdraw();
             *guard = None;
-            drop(guard);
             close_backend_job(state.inner());
+            drop(guard);
             append_shell_log(&format!("{diagnosis} at={}", iso_stamp()));
             // Capture the exited instance's stderr before a restart can rotate it.
             append_backend_stderr_tail(20);
@@ -2136,27 +2092,27 @@ fn spawn_backend_watcher(app_handle: tauri::AppHandle) {
             }
             // user:“全部处理并继续寻找”+(Core 崩溃后有限恢复，优先重用原来的本机地址)。
             if last_recovery.is_some_and(|started| started.elapsed() < Duration::from_secs(60)) {
-                let _ = app_handle.emit("backend-crashed", ());
+                if state.fail("Sunday 后端多次退出，请重新启动应用".to_owned()) {
+                    let _ = app_handle.emit("backend-crashed", ());
+                }
                 return;
             }
             last_recovery = Some(Instant::now());
-            let previous = state.api_base.lock().ok().and_then(|value| value.clone());
             let preferred = previous.as_deref()
                 .and_then(|base| url::Url::parse(base).ok())
                 .and_then(|url| url.port());
             let api_base = match start_backend_with_preferred_port(&app_handle, state.inner(), preferred) {
-                Ok(api_base) if !state.quitting.load(Ordering::SeqCst) => api_base,
+                Ok(api_base) if state.publish(&api_base) => api_base,
                 Ok(_) => return,
                 Err(error) => {
                     append_shell_log(&format!("backend restart failed: {error}"));
                     append_backend_stderr_tail(20);
-                    let _ = app_handle.emit("backend-crashed", ());
+                    if state.fail(format!("Sunday 后端重启失败：{error}")) {
+                        let _ = app_handle.emit("backend-crashed", ());
+                    }
                     return;
                 }
             };
-            if let Ok(mut slot) = state.api_base.lock() {
-                *slot = Some(api_base.clone());
-            }
             if previous.as_deref() != Some(api_base.as_str()) {
                 let _ = app_handle.emit("backend-address-changed", ());
             }
@@ -2169,6 +2125,56 @@ fn spawn_backend_watcher(app_handle: tauri::AppHandle) {
 mod desktop_shell_tests {
     use super::{backend_executable_names, prod_backend_storage_paths, ProdBackendStoragePaths};
     use std::path::Path;
+
+    #[test]
+    fn readiness_requires_a_complete_core_response_even_across_tcp_fragments() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        fn probe(status: &str, body: &str) -> bool {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let response = format!(
+                "HTTP/1.1 {status}\r\nRetry-After: 200\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let worker = std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(std::time::Instant::now() < deadline, "missing health request");
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("health listener: {error}"),
+                    }
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut request = BufReader::new(&stream).lines();
+                assert_eq!(request.next().unwrap().unwrap(), "GET /api/health HTTP/1.1");
+                for line in request {
+                    if line.unwrap().is_empty() { break; }
+                }
+                let (headers, tail) = response.split_at(10);
+                stream.write_all(headers.as_bytes()).unwrap();
+                std::thread::sleep(Duration::from_millis(10));
+                stream.write_all(tail.as_bytes()).unwrap();
+            });
+            let ready = super::backend_responding(port);
+            worker.join().unwrap();
+            ready
+        }
+
+        assert!(!probe("503 Unavailable", r#"{"status":"ok"}"#));
+        assert!(!probe("200 OK", r#"{"status":"ok""#));
+        for state in ["starting", "ok", "degraded", "failed"] {
+            assert!(probe("200 OK", &format!(r#"{{"status":"{state}"}}"#)));
+        }
+    }
 
     #[test]
     #[cfg(target_os = "windows")]

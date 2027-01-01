@@ -20,9 +20,8 @@ from __future__ import annotations
 
 import json
 import os
-
-from collections import Counter
 import tempfile
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -106,6 +105,16 @@ def _unique_target(base: Path, name: str, taken: set[str]) -> Path:
     return candidate
 
 
+def _nested_project_paths(paths: set[Path]) -> set[Path]:
+    """Find both ends of every nested pair of resolved project paths."""
+    nested: set[Path] = set()
+    for path in paths:
+        for parent in path.parents:
+            if parent in paths:
+                nested.update((path, parent))
+    return nested
+
+
 async def plan_project_migration(session: Any) -> list[MigrationAction]:
     """Compute the planned actions for every project row without touching the DB."""
     from lamtools_core.app.core_db import CoreProject
@@ -116,11 +125,22 @@ async def plan_project_migration(session: Any) -> list[MigrationAction]:
 
     target_root = default_projects_root().resolve()
     occurrences = Counter(Path(row.work_root).resolve() for row in rows)
+    nested = _nested_project_paths(set(occurrences))
+    # A registered project can be temporarily offline. Reserve its top-level
+    # folder even when there is no directory entry to catch the collision.
     taken: set[str] = set()
+    for path in occurrences:
+        if path != target_root and path.is_relative_to(target_root):
+            first = path.relative_to(target_root).parts[0]
+            taken.add(os.path.normcase(str(target_root / first)))
     actions: list[MigrationAction] = []
     for row in rows:
         old = Path(row.work_root)
         resolved = old.resolve()
+        # user:“优化现有的，但是不加新功能”“不要改别人要实现的功能”+(重叠项目保留原路径和会话，避免移动父目录后误删子项目)。
+        if resolved in nested:
+            actions.append(MigrationAction(row.id, row.name, "unchanged", str(old), str(old), "nested project folders; automatic migration refused"))
+            continue
         if resolved.is_relative_to(target_root):
             actions.append(MigrationAction(row.id, row.name, "unchanged", str(old), str(old), "already in projects root"))
             continue
@@ -250,6 +270,21 @@ async def _apply_action(
     project = await session.get(CoreProject, action.project_id, populate_existing=True)
     if project is None:
         raise RuntimeError(f"Project disappeared since planning: {action.project_id}")
+    # user:“优化现有的，但是不加新功能”“不要改别人要实现的功能”+(执行或恢复前复查重叠，防止计划后新增项目导致目录和会话失联)。
+    old = Path(action.old_work_root).resolve()
+    protected = [old]
+    if action.new_work_root:
+        protected.append(Path(action.new_work_root).resolve())
+    others = (await session.execute(select(CoreProject.id, CoreProject.work_root))).all()
+    for other_id, other_root in others:
+        if other_id == action.project_id:
+            continue
+        other = Path(other_root).resolve()
+        if any(path.is_relative_to(other) or other.is_relative_to(path) for path in protected):
+            if recovery is not None:
+                raise RuntimeError("Project migration journal overlaps another project; manual reconciliation required")
+            return replace(action, action="unchanged", new_work_root=action.old_work_root,
+                           reason="nested project folders; automatic migration refused")
     if recovery is not None and project.work_root == action.new_work_root:
         identity = tuple(recovery["identity"])
         cross = recovery.get("cross")

@@ -284,17 +284,28 @@ async def test_rpc_models_delete_removes_file(tmp_path, isolated_config_root):
     work = tmp_path / "work"
     catalog = _model_catalog(work)
     # First create, then delete.
-    await catalog.execute("config.models.upsert", {
+    created = await catalog.execute("config.models.upsert", {
         "scope": "global", "model_id": "doomed", "display_name": "Doomed",
         "provider": "P", "context_window": 128000, "max_output_tokens": 4096,
         "temperature": 0.2,
     })
-    result = await catalog.execute("config.models.delete", {
+    assert created.status == "ok"
+    # user:“不要改别人要实现的功能”+(用本地记录编号删除，不能按同名的上游模型猜测。)
+    record_id = created.payload["model_record_id"]
+    path = isolated_config_root / "models" / f"{record_id}.jsonc"
+    assert path.is_file()
+    ambiguous = await catalog.execute("config.models.delete", {
         "scope": "global", "model_id": "doomed",
     })
+    assert ambiguous.status == "error"
+    assert path.is_file()
+    result = await catalog.execute("config.models.delete", {
+        "scope": "global", "model_record_id": record_id,
+    })
     assert result.status == "ok"
+    assert not path.exists()
     # Second delete should fail (file gone).
     again = await catalog.execute("config.models.delete", {
-        "scope": "global", "model_id": "doomed",
+        "scope": "global", "model_record_id": record_id,
     })
     assert again.status == "error"

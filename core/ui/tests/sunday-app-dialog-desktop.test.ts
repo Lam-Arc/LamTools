@@ -15,6 +15,35 @@ afterEach(() => vi.restoreAllMocks())
 const activeDialog = () => document.querySelector<HTMLDialogElement>('dialog[data-sunday-app-dialog][open]')!
 const tabs = [{ id: 'repo', title: '原标签', resource: 'https://example.com', kind: 'browser' as const }]
 
+  it('Back dismisses the last opened dialog, even when mounted first and focus is lost', async()=>{
+    const child=mount(SundayAppDialog,{props:{open:false,title:'Child',variant:'ledger',ledgerDetail:true},attachTo:document.body})
+    const parent=mount(SundayAppDialog,{props:{open:true,title:'Parent',variant:'ledger',ledgerDetail:true},attachTo:document.body})
+    try {
+      await flushPromises()
+      await child.setProps({open:true}); await flushPromises();
+      (document.activeElement as HTMLElement)?.blur()
+      const event=new CustomEvent('sunday:back',{cancelable:true})
+      window.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      expect(child.emitted('cancel')).toHaveLength(1)
+      expect(parent.emitted('cancel')).toBeUndefined()
+      await child.setProps({open:false});await flushPromises()
+      window.dispatchEvent(new CustomEvent('sunday:back',{cancelable:true}))
+      expect(parent.emitted('cancel')).toHaveLength(1)
+    } finally {child.unmount();parent.unmount()}
+  })
+  it('Back is consumed by a busy topmost dialog without closing its parent',async()=>{
+    const child=mount(SundayAppDialog,{props:{open:false,title:'Child',busy:true},attachTo:document.body})
+    const parent=mount(SundayAppDialog,{props:{open:true,title:'Parent'},attachTo:document.body})
+    try {
+      await flushPromises();await child.setProps({open:true});await flushPromises()
+      const event=new CustomEvent('sunday:back',{cancelable:true})
+      window.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      expect(child.emitted('cancel')).toBeUndefined()
+      expect(parent.emitted('cancel')).toBeUndefined()
+    } finally {child.unmount();parent.unmount()}
+  })
 it('renames the exact tab through a real themed dialog and rejects Cancel, blank, stale and duplicate confirmation', async () => {
   const nativePrompt = vi.spyOn(window, 'prompt').mockImplementation(() => { throw new Error('native prompt forbidden') })
   const wrapper = mount(CoreWorkspaceTabs, { attachTo: document.body, props: { areaId: 'main', axis: 'horizontal', tabs, activeId: 'repo' } })
@@ -96,4 +125,37 @@ it('keeps notice and custom action slots flexible instead of forcing a two-butto
   await wrapper.setProps({ mode: 'confirm' })
   expect(actions.classList.contains('is-confirm-pair')).toBe(false)
   expect(actions.querySelectorAll('button')).toHaveLength(3)
+})
+
+
+it('dismisses a ledger card without a fake back arrow and retains real detail navigation', async () => {
+  const wrapper = mount(SundayAppDialog, { attachTo: document.body, props: { open: true, title: 'Ledger', mode: 'notice', variant: 'ledger', confirmLabel: 'Close' } })
+  await flushPromises()
+  expect(activeDialog().querySelector('.sunday-app-dialog__ledger-close')).toBeNull()
+  expect(activeDialog().querySelector('[data-sunday-dialog-confirm]')?.textContent).toBe('Close')
+  activeDialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  expect(wrapper.emitted('cancel')).toHaveLength(1)
+  await wrapper.setProps({ open: false })
+  await wrapper.setProps({ open: true, ledgerDetail: true, confirmLabel: 'Back' })
+  await flushPromises()
+  expect(activeDialog().querySelector('.sunday-app-dialog__actions')).toBeNull()
+  const back = activeDialog().querySelector<HTMLButtonElement>('.sunday-app-dialog__ledger-close')!
+  expect(back.getAttribute('aria-label')).toBe('Back')
+  back.click()
+  expect(wrapper.emitted('confirm')).toHaveLength(1)
+})
+
+it('keeps personal-center subpages in the same surface without registering another modal', async()=>{
+  const parent=mount(SundayAppDialog,{props:{open:true,title:'Center',variant:'ledger',ledgerDetail:true,keepOpenOnCancel:true,keepOpenOnConfirm:true},attachTo:document.body})
+  const nested=mount(SundayAppDialog,{props:{open:true,title:'Archive',embedded:true,variant:'ledger',showActions:true},attachTo:document.body})
+  await flushPromises()
+  expect(document.querySelectorAll('dialog[data-sunday-app-dialog][open]')).toHaveLength(1)
+  expect(nested.get('section[data-sunday-app-dialog]').attributes('aria-modal')).toBeUndefined()
+  await nested.get('[data-center-inline-back]').trigger('click')
+  expect(nested.emitted('cancel')).toHaveLength(1)
+  for(let i=0;i<2;i++)window.dispatchEvent(new CustomEvent('sunday:back',{cancelable:true}))
+  expect(parent.emitted('cancel')).toHaveLength(2)
+  expect(nested.emitted('cancel')).toHaveLength(1)
+  await nested.setProps({open:false})
+  expect(nested.find('section[data-sunday-app-dialog]').exists()).toBe(false)
 })

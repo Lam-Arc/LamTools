@@ -41,8 +41,12 @@ pub fn reserve(rows: &mut Vec<Value>, spec: &Value, gid: String) -> Result<Value
     }) {
         if is_http(row) && row["sha256"] == hash && row["source"] == source {
             // Only an explicit new reserve can reuse the original identity
-            // for a missing output (e.g. a consumed temporary voice archive).
-            if row["status"] == "complete" && !std::path::Path::new(directory).join(filename).is_file() {
+            // for a missing output (e.g. a consumed temporary voice archive)
+            // or a verified invalid completion. A stale repair request must
+            // not reset a newer generation of this same download.
+            let repair = spec["repair_generation"].as_u64()
+                .is_some_and(|generation| row["generation"].as_u64() == Some(generation));
+            if row["status"] == "complete" && (repair || !std::path::Path::new(directory).join(filename).is_file()) {
                 invalidate(row);
                 row["status"] = json!("waiting");
                 row["completedLength"] = json!("0");

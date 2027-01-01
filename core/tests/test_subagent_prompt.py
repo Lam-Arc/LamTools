@@ -932,3 +932,14 @@ async def test_text_model_capability_prompt_omits_concrete_model_when_none(tmp_p
     assert 'model="' not in runtime_prompt
     assert "Kimi-K2.6" not in runtime_prompt
     assert "Kimi-K2.6" not in str(request.messages[0].content)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["config.subagent.guide.get", "config.subagent.settings.get"])
+async def test_merged_rpc_without_work_root_reports_global_scope(isolated_config_root, operation):
+    write_subagent_guide("global guide", scope="global", work_root=None)
+    write_subagent_settings({"delegation_strategy": "low"}, scope="global", work_root=None)
+    catalog = _guide_catalog(None)
+    result = await catalog.execute(operation, {})
+    assert result.status == "ok"
+    assert result.payload["scope"] == "global"
+    assert result.payload["is_builtin"] is False

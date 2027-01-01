@@ -28,9 +28,21 @@ DANGEROUS_OPEN_EXTENSIONS = frozenset({
 })
 
 
+def portable_basename(name: str) -> str:
+    """Make an uploaded basename usable by Windows without changing valid names."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(". ")
+    if not name:
+        return "attachment"
+    # Windows reserves device names even with a file extension. Superscript
+    # 1/2/3 also count as digits for COM and LPT device names.
+    stem = name.split(".", 1)[0].rstrip(" ").upper()
+    if re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3]", stem):
+        name = "_" + name
+    return name
+
+
 def safe_filename(filename: str) -> str:
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", Path(filename or "attachment").name.strip()).strip(". ")
-    return name or "attachment"
+    return portable_basename(Path(filename or "attachment").name.strip().lstrip(". "))
 
 
 def decode_transport_filename(filename: str) -> str:
@@ -155,4 +167,4 @@ def open_with_default_app(path: Path) -> "ForegroundResult":
     return open_and_raise(str(path))
 
 
-__all__ = ["assert_safe_default_open", "attachment_modality", "decode_transport_filename", "detect_mime", "open_with_default_app", "preview_type", "read_text_preview", "safe_filename", "unique_path"]
+__all__ = ["assert_safe_default_open", "attachment_modality", "decode_transport_filename", "detect_mime", "open_with_default_app", "preview_type", "read_text_preview", "safe_filename", "portable_basename", "unique_path"]

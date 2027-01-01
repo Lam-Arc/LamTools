@@ -18,10 +18,13 @@ import pytest
 
 from lamtools_core.app.live_operations import (
     handle_turn_start_operation,
+    handle_queue_create_operation,
+    handle_queue_guidance_operation,
     handle_turn_steer_operation,
+    handle_thread_resume_operation,
     wait_live_background_tasks,
 )
-from lamtools_core.app.steering import GUIDANCE_CONSUMED_METHOD, pending_steering
+from lamtools_core.app.steering import GUIDANCE_HANDOFF_IDS, pending_steering
 from lamtools_core.kernel import CoreLoopKernel
 from lamtools_core.llm import LLMStreamEvent, LLMToolCall
 from lamtools_core.runtime import RuntimeTaskRegistry
@@ -156,7 +159,8 @@ class TailModel:
 
 
 @pytest.mark.asyncio
-async def test_live_tail_guidance_opens_a_new_turn(tmp_path, monkeypatch):
+@pytest.mark.parametrize("source", ["direct", "queue"])
+async def test_live_tail_guidance_opens_a_new_turn(tmp_path, monkeypatch, source):
     """答复已经在出的时候插进来的引导：不进本回合，另开一个新回合。"""
     _model_dir(tmp_path)
     model = TailModel()
@@ -175,11 +179,23 @@ async def test_live_tail_guidance_opens_a_new_turn(tmp_path, monkeypatch):
         first_turn = accepted.runtime_start["turn_id"]
         await asyncio.wait_for(model.entered.wait(), 10)
 
-        steered = await handle_turn_steer_operation(request_id=2, params={
-            "thread_id": "thread", "turn_id": first_turn, "client_message_id": "g-tail",
-            "input": [{"type": "text", "text": "NEXT_TURN_TEXT"}], "include_snapshot": False,
-        }, context=context)
+        if source == "direct":
+            steered = await handle_turn_steer_operation(request_id=2, params={
+                "thread_id": "thread", "turn_id": first_turn, "client_message_id": "g-tail",
+                "input": [{"type": "text", "text": "NEXT_TURN_TEXT"}], "include_snapshot": False,
+            }, context=context)
+        else:
+            queued = await handle_queue_create_operation(request_id=2, params={
+                "thread_id": "thread", "client_message_id": "q-tail",
+                "input": [{"type": "text", "text": "NEXT_TURN_TEXT"}], "include_snapshot": False,
+            }, context=context)
+            queue_id = queued.response["result"]["queue_item"]["queue_item_id"]
+            steered = await handle_queue_guidance_operation(request_id=3, params={
+                "thread_id": "thread", "turn_id": first_turn, "queue_item_id": queue_id,
+                "client_message_id": "g-tail", "include_snapshot": False,
+            }, context=context)
         assert steered.response["result"]["applied"] is True, steered.response
+        assert steered.response["result"]["events"][0]["method"] == "turn/steered"
 
         model.release.set()
         task = context.runtime_task_registry.task("thread")
@@ -207,13 +223,47 @@ async def test_live_tail_guidance_opens_a_new_turn(tmp_path, monkeypatch):
         assert str(accepted_turns[1].client_message_id or "") == "g-tail"
         assert len(model.requests) == 2
 
-        consumed = [
-            event for event in events
-            if event.method == GUIDANCE_CONSUMED_METHOD
-            and "g-tail" in (event.payload or {}).get("guidance_ids", [])
-        ]
-        assert consumed, "移交必须留下回执，否则下一回合会重复消费"
-        assert consumed[0].turn_id == accepted_turns[1].turn_id
+        # The handoff receipt is part of the accepted turn transaction, not a
+        # separate guidance/consumed event. Check the actual input and model
+        # request as well as durable ownership (not merely a successful RPC).
+        assert accepted_turns[1].payload[GUIDANCE_HANDOFF_IDS] == ["g-tail"]
+        assert accepted_turns[1].payload["input"] == [{"type": "text", "text": "NEXT_TURN_TEXT"}]
+        assert not any("NEXT_TURN_TEXT" in str(msg.content) for msg in model.requests[0].messages)
+        assert sum(msg.role == "user" and "NEXT_TURN_TEXT" in str(msg.content)
+                   for msg in model.requests[1].messages) == 1
+        new_turn = accepted_turns[1].turn_id
+        bubbles = [e for e in events if e.method == "item/started" and e.turn_id == new_turn
+                   and e.payload.get("type") == "userMessage"]
+        assert len(bubbles) == 1
+        first_text = [e.seq for e in events if e.turn_id == first_turn and
+                      str(e.item_id or "").endswith(":text")]
+        second_text = [e.seq for e in events if e.turn_id == new_turn and
+                       str(e.item_id or "").endswith(":text")]
+        assert first_text and second_text
+        assert max(first_text) < bubbles[0].seq < min(second_text)
+        if source == "queue":
+            deleted = [e for e in events if e.method == "queue/itemDeleted" and e.item_id == queue_id]
+            assert len(deleted) == 1 and deleted[0].payload["status"] == "sent"
+        replay = await handle_thread_resume_operation(request_id=4, params={
+            "thread_id": "thread", "last_seen_seq": 0, "include_snapshot": False,
+        }, context=context)
+        assert any(e["method"] == "turn/steered" and e["client_message_id"] == "g-tail"
+                   for e in replay.response["result"]["events"])
+        assert context.runtime_task_registry.inject_guidance("thread", "late", run_id=first_turn) is False
+        if source == "direct":
+            duplicate = await handle_turn_steer_operation(request_id=5, params={
+                "thread_id": "thread", "turn_id": first_turn, "client_message_id": "g-tail",
+                "input": [{"type": "text", "text": "NEXT_TURN_TEXT"}], "include_snapshot": False,
+            }, context=context)
+        else:
+            duplicate = await handle_queue_guidance_operation(request_id=5, params={
+                "thread_id": "thread", "turn_id": first_turn, "queue_item_id": queue_id,
+                "client_message_id": "g-tail", "include_snapshot": False,
+            }, context=context)
+        assert duplicate.response["result"]["applied"] is True
+        await wait_live_background_tasks()
+        assert len(model.requests) == 2
+
 
         # 旧回合里不出现引导项（界面项只在被回合消费时才产生）。
         guide_items = [

@@ -67,9 +67,8 @@ describe('CoreGeneralEditor assistant avatar upload', () => {
       }
     }
     vi.stubGlobal('Image', FakeImage)
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-      drawImage: vi.fn(),
-    } as unknown as CanvasRenderingContext2D)
+    const canvas: {getContext(type: '2d'): Pick<CanvasRenderingContext2D, 'drawImage'> | null} = HTMLCanvasElement.prototype
+    vi.spyOn(canvas, 'getContext').mockReturnValue({drawImage: vi.fn()})
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,cropped-avatar')
   })
 

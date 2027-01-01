@@ -147,12 +147,14 @@ async def _project_rename_source(core: Any, project: Any, relative: str) -> tupl
     if (parts[0].casefold() == PLAN_LIBRARY_DIRNAME.casefold()
             or any(part.casefold() in {".lam", ".git", ".sunday"} for part in parts)):
         raise ValueError("此文件由方案库或项目元数据管理，请使用对应页面")
-    root = Path(project.work_root).resolve(strict=True)
+    root = await asyncio.to_thread(Path(project.work_root).resolve, strict=True)
     source = await asyncio.to_thread(_within, root, *parts)
     info = await asyncio.to_thread(source.lstat)
     if _is_link(info) or not stat.S_ISREG(info.st_mode):
         raise ValueError("此处只支持普通项目文件，不支持目录或链接")
-    normalized, _, _ = _normalize_path(root, "workspace://" + source.relative_to(root).as_posix())
+    normalized, _, _ = await asyncio.to_thread(
+        _normalize_path, root, "workspace://" + source.relative_to(root).as_posix(),
+    )
     async with core.artifact_store.session_factory() as db:
         registered = await db.scalar(select(CoreArtifact.id).where(
             CoreArtifact.project_id == project.id,
@@ -265,9 +267,9 @@ def create_file_library_router(core_handle: Callable[[], Any], data_dir: Path, l
             store: ArtifactStore = core.artifact_store
             # A durable receipt is historical. A later edit or removal does
             # not trigger another copy or make the old ingest unacknowledged.
-            record = await store.get(key)
+            record = await store.get(key, check_availability=False)
             if record is None:
-                root = Path(project.work_root).resolve(strict=True)
+                root = await asyncio.to_thread(Path(project.work_root).resolve, strict=True)
                 published, revision = await asyncio.to_thread(_publish, root, data_dir, item, key, identity)
                 if published != path:
                     raise ImportConflict("收件落点与所选项目不一致")
@@ -275,11 +277,11 @@ def create_file_library_router(core_handle: Callable[[], Any], data_dir: Path, l
 
                 async def register(db: Any):
                     current = await db.get(CoreProject, project.id)
-                    if current is None or Path(current.work_root).resolve() != root:
+                    if current is None or await asyncio.to_thread(Path(current.work_root).resolve) != root:
                         raise ImportConflict("项目在导入期间换了位置；原件仍在，不会登记到别处")
                     if await db.get(CoreArtifact, key) is not None:
                         return None
-                    normalized, _, _ = _normalize_path(root, "workspace://" + path)
+                    normalized, _, _ = await asyncio.to_thread(_normalize_path, root, "workspace://" + path)
                     present = await db.scalar(select(CoreArtifact.id).where(
                         CoreArtifact.project_id == project.id, CoreArtifact.normalized_path == normalized,
                     ))
@@ -291,10 +293,10 @@ def create_file_library_router(core_handle: Callable[[], Any], data_dir: Path, l
                         source="user_upload", role="input", preferred_id=key, reactivate=False,
                         provenance={"origin": "device_transfer", "receive_receipt": key,
                                     "receive_identity": intent, "revision": revision},
-                        transaction=db,
+                        transaction=db, check_availability=False,
                     )
 
-                record = await store.write_coordinator.run(register) or await store.get(key)
+                record = await store.write_coordinator.run(register) or await store.get(key, check_availability=False)
             if record is None:
                 raise ImportConflict("尚未确认入库，可重试同一条收件")
             if record.project_id != project.id or record.path != "workspace://" + path or record.provenance.get("receive_identity") != intent:
@@ -402,7 +404,8 @@ def create_file_library_router(core_handle: Callable[[], Any], data_dir: Path, l
                 target = source.with_name(name)
                 if target == source:
                     raise HTTPException(422, "请选择不同的名称；此设备不支持仅改大小写")
-                relative = target.relative_to(root.resolve(strict=True)).as_posix()
+                resolved_root = await asyncio.to_thread(root.resolve, strict=True)
+                relative = target.relative_to(resolved_root).as_posix()
                 warning = ""
                 try:
                     result = await service.operate({
@@ -432,14 +435,15 @@ def create_file_library_router(core_handle: Callable[[], Any], data_dir: Path, l
             sources = [await asyncio.to_thread(_within, root, *value.split("/")) for value in dict.fromkeys(paths)]
             # This surface is file selection only; a folder cannot become an
             # unreviewed recursive delete or copy.
-            if any(not source.is_file() for source in sources):
+            if await asyncio.to_thread(lambda: any(not source.is_file() for source in sources)):
                 raise ValueError("只能处理仍在项目里的文件")
             if action == "copy":
                 folder = body.get("directory", "")
                 if type(folder) is not str or len(folder) > 4096:
                     raise ValueError("请选择复制目标")
-                dest = await asyncio.to_thread(_within, root, *folder.split("/")) if folder else root.resolve(strict=True)
-                if not dest.is_dir():
+                dest = (await asyncio.to_thread(_within, root, *folder.split("/"))
+                        if folder else await asyncio.to_thread(root.resolve, strict=True))
+                if not await asyncio.to_thread(dest.is_dir):
                     raise ValueError("复制目标不是文件夹")
                 # Copy into a chosen folder; avoid accidental mutation of the
                 # original or treating a self-copy as successful.

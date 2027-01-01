@@ -52,8 +52,9 @@ describe('MessageView bubble surface', () => {
       'message-bubble--user',
     ]))
     // 旧的光学玻璃类不再由气泡自己声明，材质只剩一份
-    // 角色色用内联变量兜底：类名缺失或构建缓存过期也不会退回灰色
-    expect(bubble.attributes('style')).toContain('--message-surface-color')
+    // 默认角色色由共享主题变量提供，不写死内联填充。
+    expect(bubble.classes()).toContain('message-surface--chat')
+    expect(bubble.attributes('style') ?? '').not.toContain('--message-surface-fill')
     expect(bubble.classes()).not.toContain('optical-glass')
   })
 

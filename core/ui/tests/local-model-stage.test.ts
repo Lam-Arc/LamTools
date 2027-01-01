@@ -99,7 +99,7 @@ it('applies a GGUF projector using the active deployment ticket and displays the
   await flushPromises()
   expect(bridge.mock.calls.at(-1)?.[1]).toEqual({action:'gguf_projector_pick',ticket:'vision-pick'})
   expect(app.text()).toContain('mmproj.gguf')
-  expect(app.get('[data-local-vision-clear]').exists()).toBe(true)
+  expect(app.find('[data-local-vision-clear]').exists()).toBe(true)
 })
 it('lets a user opt out of Tide visual dependencies from the existing import plan',async()=>{
   const plan={engine:'strata',ticket:'vision-plan',name:'Compact',context:262144,free:80,gb:.9,warnings:[],tideImport:true,visionEnabled:true}

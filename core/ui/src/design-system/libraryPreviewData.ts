@@ -22,10 +22,13 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
     { path: '示例目录', is_dir: true, size: 0, modified: '', summary: '', content: '' },
     { path: '示例目录/调研记录.md', is_dir: false, size: 36, modified: '', summary: '最小范围试验记录。', content: '# 调研记录\n\n记录环境、结果和限制。' },
   ]
-  let entries = [{ name: '示例方案.md', path: '方案/示例方案.md', folder: '', title: '示例方案', status: 'draft', design_status: 'draft', impl_status: 'none', type: '', type_label: '未分类', topic: '', related: [] as string[], summary: '本地预览内容', favorite: false, size: 12, updated_at: 0 }]
+  // user:“优化现有的，但是不加新功能”+(示例方案也要带版本，编辑器才能安全保存到当前预览。)
+  let version = 0
+  const nextRevision = () => 'preview-' + (++version)
+  let entries = [{ name: '示例方案.md', path: '方案/示例方案.md', folder: '', title: '示例方案', status: 'draft', design_status: 'draft', impl_status: 'none', type: '', type_label: '未分类', topic: '', related: [] as string[], summary: '本地预览内容', favorite: false, size: 12, updated_at: 0, revision: nextRevision() }]
   let folders = [{ name: '示例目录', path: '方案/示例目录', dir: '示例目录', parent: '', count: 0 }]
   const contents = new Map([['方案/示例方案.md', '# 示例方案\n\n## 目标\n\n把资料库的预览入口收拢到同一个工作区。\n\n## 实施步骤\n\n先验证文件浏览，再验证阅读和编辑流程。\n\n## 验收\n\n检查目录导航、元数据与保存结果。']])
-  entries.push({ ...entries[0], name: '实施联调.md', path: '方案/实施联调.md', title: '实施联调', summary: '验证工作区的阅读与编辑流程。', status: 'executing', design_status: 'active', impl_status: 'doing' })
+  entries.push({ ...entries[0], name: '实施联调.md', path: '方案/实施联调.md', title: '实施联调', summary: '验证工作区的阅读与编辑流程。', status: 'executing', design_status: 'active', impl_status: 'doing', revision: nextRevision() })
   contents.set('方案/实施联调.md', '# 实施联调\n\n## 验证\n\n- [x] 验证读取\n- [ ] 验证保存\n\n```md\n- [x] 示例语法\n```')
   let memoryCore = '优先保存可反复使用的偏好和决定。当前项目的实现细节保存在项目记忆中。'
   const clone = <T>(value: T): T => structuredClone(value)
@@ -472,12 +475,22 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
   const client = {
     list: async () => [],
     listPlanLibrary: async () => ({ dir: '方案', entries: clone(entries), folders: clone(folders.map(folder => ({ ...folder, count: entries.filter(entry => entry.folder === folder.dir || entry.folder.startsWith(`${folder.dir}/`)).length }))) }),
-    readFile: async (_project: string, path: string) => { getEntry(path); return { path, content: contents.get(path) ?? '' } },
-    writeFile: async (_project: string, path: string, content: string) => { getEntry(path); contents.set(path, content); return { path, content } },
+    readFile: async (_project: string, path: string) => {
+      const { revision } = getEntry(path)
+      return { path, content: contents.get(path) ?? '', revision }
+    },
+    writeFile: async (_project: string, path: string, content: string, expectedRevision?: string) => {
+      const entry = getEntry(path)
+      if (expectedRevision !== undefined && expectedRevision !== entry.revision) throw new Error('示例方案版本已变化，请重新打开')
+      contents.set(path, content)
+      entry.size = new TextEncoder().encode(content).length
+      entry.revision = nextRevision()
+      return { path, content, revision: entry.revision }
+    },
     createPlanLibraryFile: async (_project: string, title: string, folder = '', type = '', topic = '') => {
       const name = markdownName(title); const path = pathFor(folder, name)
       if (entries.some(entry => entry.path === path)) throw new Error('示例名称已存在')
-      const entry = { name, path, folder, title: name.replace(/\.md$/i, ''), status: 'draft', design_status: 'draft', impl_status: 'none', type, type_label: type || '未分类', topic, related: [] as string[], summary: '', favorite: false, size: 0, updated_at: 0 }
+      const entry = { name, path, folder, title: name.replace(/\.md$/i, ''), status: 'draft', design_status: 'draft', impl_status: 'none', type, type_label: type || '未分类', topic, related: [] as string[], summary: '', favorite: false, size: 0, updated_at: 0, revision: nextRevision() }
       entries.push(entry); contents.set(path, ''); return { entry: clone(entry) }
     },
     setPlanLibraryMeta: async (_project: string, path: string, patch: Record<string, unknown>) => {
@@ -501,7 +514,7 @@ export function createLibraryPreviewData({ bundledSearch = false, officeSample, 
       const base = source.split(/[\/]/).pop() || '导入的方案.md'
       const name = markdownName(base.replace(/\.md$/i, '')); const path = pathFor(folder, name)
       if (entries.some(entry => entry.path === path)) throw new Error('示例名称已存在')
-      const entry = { name, path, folder, title: name.replace(/\.md$/i, ''), status: 'draft', design_status: 'draft', impl_status: 'none', type: '', type_label: '未分类', topic: '', related: [] as string[], summary: '', favorite: false, size: 0, updated_at: 0 }
+      const entry = { name, path, folder, title: name.replace(/\.md$/i, ''), status: 'draft', design_status: 'draft', impl_status: 'none', type: '', type_label: '未分类', topic: '', related: [] as string[], summary: '', favorite: false, size: 0, updated_at: 0, revision: nextRevision() }
       entries.push(entry); contents.set(path, '# 导入的示例'); return { entry: clone(entry) }
     },
     createPlanLibraryFolder: async (_project: string, dir: string) => {

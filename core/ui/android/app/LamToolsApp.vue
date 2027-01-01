@@ -194,6 +194,8 @@
       <SessionSidebar
         v-else
         :project-groups="sidebarGroups"
+        :shared-order="activePluginMode ? undefined : sharedSidebarOrder"
+        @order-change="saveSharedSidebarOrder"
         :has-projects="sidebarHasProjects"
         :project-session-limit="8"
         pin-storage-key="lamtools-core.sidebar.pinned-projects"
@@ -308,7 +310,8 @@
            当前项目只做标记；长按项目标题进项目菜单，新建项目在列表底部)。 -->
       <MobileChatList
         v-if="mobileChatListOpen"
-        :groups="coreProjectGroups"
+        :groups="mobileOrderedProjectGroups"
+        preserve-order
         :active-session-id="sidebarActiveSessionId"
         :active-project-id="currentProjectGroup?.id"
         :environment-name="mobileDeviceLabel"
@@ -800,6 +803,7 @@
 </template>
 
 <script setup lang="ts">
+import { projectGroupsInSharedOrder, useSidebarOrderSync, type SidebarOrder } from '@/composables/useSidebarOrderSync.ts'
 import RemoteControlConsent from '@/components/RemoteControlConsent.vue'
 import { encodeMultipartFile } from '@/composer/upload'
 import { isLocalPickedPath, localPickedFile, postFileMultipart, postLocalFile, postLocalFileRef } from '@/file-library/android-picker'
@@ -1093,6 +1097,7 @@ const emit = defineEmits<{
 
 // user:“点远程连接后看起来没反应”+(手机上的图标排开的是整版界面，打开后先把抽屉收起)。
 function onLeftDrawerChange(value: boolean): void {
+  if (value && appRuntime.platform !== 'mobile') void sidebarOrderSync.refresh()
   emit('left-drawer-change', value)
 }
 const appRuntime = props.runtime
@@ -2569,6 +2574,35 @@ function syncLatestActivityMotion(): void {
 watch([activeTurnRunning, latestActivityIndicator], syncLatestActivityMotion, { flush: 'post' })
 
 const coreProjectGroups = computed(() => buildCoreProjectGroups(projects.value, coreSessions.value))
+// user:手机端和桌面端的会话和项目排序同步（访问时）
+const sidebarOrderSync = useSidebarOrderSync(appRuntime.requestRpc, coreProjectGroups, appRuntime.platform === 'desktop')
+const sharedSidebarOrder = sidebarOrderSync.order
+const mobileOrderedProjectGroups = computed(() => {
+  const order = sharedSidebarOrder.value || {}
+  const pinned = new Set(order.pinnedProjects || [])
+  const ordered = projectGroupsInSharedOrder(coreProjectGroups.value, order)
+  return [...ordered.filter(group => pinned.has(group.id)), ...ordered.filter(group => !pinned.has(group.id))]
+})
+function saveSharedSidebarOrder(patch: SidebarOrder): void {
+  if (!activePluginMode.value) void sidebarOrderSync.save(patch).then(saved => {
+    if (!saved && workbench.connectionState.value === 'open') setLoadError('排序同步失败，请重新打开列表后重试。')
+  })
+}
+watch(workbench.connectionState, state => {
+  if (state === 'open') void sidebarOrderSync.refresh()
+  else sidebarOrderSync.reset()
+})
+if (appRuntime.workspaceControl) watch(appRuntime.workspaceControl.activeId, () => {
+  sidebarOrderSync.reset()
+  if (workbench.connectionState.value === 'open') void sidebarOrderSync.refresh()
+})
+function refreshSidebarOrderOnFocus(): void {
+  if (workbench.connectionState.value === 'open') void sidebarOrderSync.refresh()
+}
+watch(sharedSidebarOrder, value => {
+  if (value) pinnedSessionIds.value = [...(value.pinnedSessions || [])]
+})
+
 const showCoreStartPage = computed(() => !activePluginMode.value && !activeSessionId.value)
 /**
  * user:“聊天优先：用户首先看到会话”+
@@ -2618,6 +2652,7 @@ function toggleMobileSessionPin(sessionId: string): void {
     ? pinnedSessionIds.value.filter((id) => id !== sessionId)
     : [...pinnedSessionIds.value, sessionId]
   persistPinnedSessionIds()
+  saveSharedSidebarOrder({ pinnedSessions: pinnedSessionIds.value })
 }
 const mobileSessionRecord = computed(() => sessions.value.find((session) => session.id === activeSessionId.value) || null)
 const mobileSessionPinned = computed(() => Boolean(activeSessionId.value && pinnedSessionIds.value.includes(activeSessionId.value)))
@@ -2790,6 +2825,7 @@ const mobileChatListOpen = computed(() => (
   && !fullAreaView.value
   && !activePluginMode.value
 ))
+watch(mobileChatListOpen, visible => { if (visible) void sidebarOrderSync.refresh() })
 const mobileNavActive = computed<MobileNavKey>(() => {
   if (fullAreaView.value === 'arrange') return 'task'
   if (fullAreaView.value === 'settings' || fullAreaView.value === 'account' || fullAreaView.value === 'plugins' || activePluginMode.value) return 'settings'
@@ -3586,6 +3622,7 @@ async function refreshProjects() {
 
 function handleProjectsSynced(): void {
   void refreshProjects()
+  void sidebarOrderSync.refresh()
 }
 
 async function refreshSessions() {
@@ -5821,7 +5858,8 @@ onMounted(() => {
     threadScroll.reset()
     void threadScroll.scrollToBottom(true)
   }, { immediate: true })
-  void loadInitialData()
+  window.addEventListener('focus', refreshSidebarOrderOnFocus)
+  void loadInitialData().then(() => sidebarOrderSync.refresh())
   // user:“类似的时序问题不要再犯，检查”+(手机从后台回来时隧道可能已经断了、数据可能
   // 还是启动前那份：给没读到的启动数据一次立刻补齐的机会，而不是等用户重开应用)。
   document.addEventListener('visibilitychange', () => {
@@ -5830,6 +5868,7 @@ onMounted(() => {
     scheduleStartupReconcile(true)
     // 回到前台先对一次会话列表：期间可能有别的设备动过它。
     void refreshSessions().catch(() => undefined)
+    void sidebarOrderSync.refresh()
   })
   startSessionListPolling()
   // External config edits and model substitutions must reach the user even
@@ -5873,6 +5912,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('focus', refreshSidebarOrderOnFocus)
+  sidebarOrderSync.reset()
   window.removeEventListener('dragover', handleWindowDragOver)
   window.removeEventListener('dragleave', handleWindowDragLeave)
   window.removeEventListener('drop', handleWindowDrop)

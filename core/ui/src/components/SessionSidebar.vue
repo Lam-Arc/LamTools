@@ -344,6 +344,7 @@ import { defaultUiText } from '@/i18n/index.ts'
 import { t } from '@/i18n/index.ts'
 
 import { computed, nextTick, onBeforeUnmount, ref, reactive, watch } from 'vue'
+import type { SidebarOrder } from '@/composables/useSidebarOrderSync.ts'
 import {
   ChevronDown,
   ChevronUp,
@@ -396,6 +397,7 @@ interface DragOverTarget {
 const props = withDefaults(
   defineProps<{
     projectGroups: ProjectGroup[]
+    sharedOrder?: SidebarOrder | null
     protagonist?: { id: string; title?: string; status?: string }
     /** Whether real projects exist; separate from compatibility groups. */
     hasProjects?: boolean
@@ -452,6 +454,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  'order-change': [patch: SidebarOrder]
   'select-session': [id: string]
   'select-project': [id: string]
   'new-session': [projectGroupId: string]
@@ -731,14 +734,15 @@ function sameOrder(left: readonly string[], right: readonly string[]): boolean {
 }
 
 function syncOrderWithProps(groups: ProjectGroup[]): void {
-  const nextProjects = normalizeOrder(groups.map((group) => group.id), projectOrderIds.value)
+  const nextProjects = normalizeOrder(groups.map((group) => group.id), props.sharedOrder ? props.sharedOrder.projectIds || [] : projectOrderIds.value)
   if (!sameOrder(nextProjects, projectOrderIds.value)) projectOrderIds.value = nextProjects
 
   const nextSessions = { ...sessionOrderIds.value }
   let changed = false
   for (const group of groups) {
     const current = sessionOrderIds.value[group.id] || []
-    const next = normalizeSessionOrder(group.sessions, current)
+    const preferred = props.sharedOrder ? props.sharedOrder.sessionOrders?.[group.id] || [] : current
+    const next = normalizeSessionOrder(group.sessions, preferred)
     if (!sameOrder(next, current)) {
       nextSessions[group.id] = next
       changed = true
@@ -748,6 +752,14 @@ function syncOrderWithProps(groups: ProjectGroup[]): void {
 }
 
 watch(() => props.projectGroups, syncOrderWithProps, { immediate: true })
+watch(() => props.sharedOrder, value => {
+  if (!value) return
+  projectOrderIds.value = [...(value.projectIds || [])]
+  sessionOrderIds.value = { ...(value.sessionOrders || {}) }
+  pinnedProjectIds.value = [...(value.pinnedProjects || [])]
+  pinnedSessionIds.value = [...(value.pinnedSessions || [])]
+  syncOrderWithProps(props.projectGroups)
+}, { immediate: true })
 
 function isPinned(groupId: string): boolean {
   return pinnedProjectIds.value.includes(groupId)
@@ -757,6 +769,7 @@ function toggleProjectPin(groupId: string) {
   pinnedProjectIds.value = isPinned(groupId)
     ? pinnedProjectIds.value.filter((id) => id !== groupId)
     : [...pinnedProjectIds.value, groupId]
+  emit('order-change', { pinnedProjects: pinnedProjectIds.value })
   if (!props.pinStorageKey || typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(props.pinStorageKey, JSON.stringify(pinnedProjectIds.value))
@@ -818,6 +831,7 @@ function toggleSessionPin(sessionId: string) {
   pinnedSessionIds.value = isSessionPinned(sessionId)
     ? pinnedSessionIds.value.filter((id) => id !== sessionId)
     : [...pinnedSessionIds.value, sessionId]
+  emit('order-change', { pinnedSessions: pinnedSessionIds.value })
   if (!props.pinStorageKey || typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(`${props.pinStorageKey}.sessions`, JSON.stringify(pinnedSessionIds.value))
@@ -1209,6 +1223,7 @@ function dropProject(groupId: string, sectionId: string): void {
   if (next.some((id, index) => id !== current[index])) {
     projectOrderIds.value = next
     persistSidebarOrder('order.projects', next)
+    emit('order-change', { projectIds: next })
   }
   finishDrag()
 }
@@ -1246,6 +1261,7 @@ function dropSession(groupId: string, sessionId: string, sectionId: string): voi
   if (next.some((id, index) => id !== current[index])) {
     sessionOrderIds.value = { ...sessionOrderIds.value, [groupId]: next }
     persistSidebarOrder('order.sessions', sessionOrderIds.value)
+    emit('order-change', { sessionOrders: { [groupId]: next } })
   }
   finishDrag()
 }

@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { effectScope, ref } from 'vue'
+import { mount } from '@vue/test-utils'
+import CoreWorkspaceTabDrawer from '../src/components/CoreWorkspaceTabDrawer.vue'
+import { useWorkspace } from '../src/workspace/useWorkspace'
 import {
   browserProfileKey,
   isTemporaryProfile,
@@ -18,7 +22,8 @@ import {
   downloadStateLabel,
   downloadSummary,
 } from '../src/split/browserSession'
-import { restoreSplitState, sameTab, type SplitState } from '../src/workspace/types'
+import { areasOf, createWorkspace, type WorkspaceModel } from '../src/workspace/model'
+import { parseWorkspace, serializeWorkspace } from '../src/workspace/persist'
 import { browserTabIcon, browserTabInitial, forgetBrowserTabIcon, setBrowserTabIcon } from '../src/split/browserIcons'
 
 // user:“会话三态与恢复策略”+(前端只做显示与选择；这里盯住「临时标签不恢复」和「同址不同会话不合并」两条)。
@@ -57,11 +62,86 @@ describe('browser session profiles', () => {
   })
 
   it('keeps same-url tabs apart when their sessions differ', () => {
-    const base = { id: 'a', kind: 'browser' as const, title: 'A', resource: 'https://example.com/' }
+    const base = { id: 'a', profile: undefined, kind: 'browser' as const, title: 'A', resource: 'https://example.com/' }
     // user:“临时标签与普通标签互不影响”+(同一个地址、不同会话必须是两个标签)
-    expect(sameTab(base, { ...base, id: 'b' })).toBe(true)
-    expect(sameTab(base, { ...base, id: 'b', profile: 'incognito' })).toBe(false)
-    expect(sameTab({ ...base, profile: 'incognito' }, { ...base, id: 'b', profile: 'incognito' })).toBe(true)
+    const other = { ...base, id: 'b' }
+    const temporary = { ...other, profile: 'incognito' }
+    expect(browserProfileKey(base)).toBe(browserProfileKey(other))
+    expect(browserProfileKey(base)).not.toBe(browserProfileKey(temporary))
+    expect(browserProfileKey({ ...base, profile: 'incognito' })).toBe(browserProfileKey(temporary))
+  })
+})
+
+// user:“临时标签与普通标签互不影响”+(从真实的工作区入口验证同址复用，包含尚未导航的空白标签。)
+describe('browser tab reuse across profiles', () => {
+  const url = 'https://example.com/'
+  function workspace() {
+    const controller = useWorkspace(ref('session-reuse'), undefined, undefined, { persist: false })
+    controller.setBounds({ x: 0, y: 0, width: 1400, height: 900 })
+    return controller
+  }
+
+  it.each(['incognito', 'custom:webview2/temp-7'])('keeps profile %s separate when reusing a normal tab by URL', profile => {
+    const controller = workspace()
+    const existing = controller.add('browser', url, 'existing')!
+    existing.profile = profile
+    const normal = controller.openBrowserTab('browser', url, 'normal', {}, true)!
+    expect(normal.id).not.toBe(existing.id)
+    expect(browserProfileKey(normal)).toBe('normal')
+    expect(controller.openBrowserTab('browser', url, 'again', {}, true)).toBe(normal)
+    expect(controller.state.mainTab?.id).toBe(normal.id)
+    expect(existing.profile).toBe(profile)
+    expect(controller.tabs.value.filter(entry => entry.tab.kind === 'browser')).toHaveLength(2)
+  })
+
+  it('leaves a temporary split in place and reuses its normal counterpart in the main area', () => {
+    const controller = workspace()
+    const side = controller.split('main', 'right')!
+    const temporary = controller.add('browser', url, 'temporary', side)!
+    temporary.profile = 'incognito'
+    controller.openInMain('browser', url, 'normal')
+    const normal = controller.state.mainTab!
+    expect(normal.id).not.toBe(temporary.id)
+    expect(browserProfileKey(normal)).toBe('normal')
+    controller.openInMain('browser', url, 'again')
+    expect(controller.state.mainTab?.id).toBe(normal.id)
+    expect(controller.placementOf(temporary.id)).toMatchObject({ kind: 'area', areaId: side })
+    const child = controller.addAgentBrowserTab(url, 'child', temporary.id)!
+    expect(child.profile).toBe('incognito')
+    expect(controller.placementOf(child.id)).toMatchObject({ kind: 'area', areaId: side })
+  })
+
+  it('does not promote a temporary float to the main area during normal URL reuse', () => {
+    const controller = workspace()
+    const temporary = controller.add('browser', url, 'temporary')!
+    temporary.profile = 'incognito'
+    controller.setSurfaceMode(temporary.id, 'float')
+    const normal = controller.openBrowserTab('browser', url, 'normal', {}, true)!
+    expect(normal.id).not.toBe(temporary.id)
+    expect(controller.state.mainTab?.id).toBe(normal.id)
+    expect(controller.floatOrder.value).toEqual([temporary.id])
+  })
+
+  it('opens a normal blank float from the drawer without moving the temporary blank tab', async () => {
+    const controller = workspace()
+    const temporary = controller.add('browser', '', 'temporary')!
+    temporary.profile = 'incognito'
+    const drawer = mount(CoreWorkspaceTabDrawer, { props: { controller } })
+    try {
+      await drawer.get('[data-ws2-tab-drawer-trigger]').trigger('click')
+      await drawer.get('[data-ws2-drawer-new-float]').trigger('click')
+      expect(drawer.find('[data-ws2-tab-drawer]').exists()).toBe(false)
+    } finally { drawer.unmount() }
+    expect(controller.floats.value).toHaveLength(1)
+    const normal = controller.floats.value[0].tab
+    expect(normal.id).not.toBe(temporary.id)
+    expect(browserProfileKey(normal)).toBe('normal')
+    expect(controller.placementOf(temporary.id)).toMatchObject({ kind: 'area', areaId: 'main' })
+    controller.openFloat('browser', '', '新标签')
+    expect(controller.floatOrder.value).toEqual([normal.id])
+    expect(controller.openBrowserTab('browser', '', 'normal', {}, true)).toBe(normal)
+    expect(controller.floatOrder.value).toEqual([])
+    expect(temporary.profile).toBe('incognito')
   })
 })
 
@@ -97,29 +177,94 @@ describe('split layout restore with sessions', () => {
     })
   }
 
-  function browserTabIds(state: SplitState): string[] {
-    return state.panes.p1?.tabs.map(tab => tab.id) ?? []
+  function restore(raw: string) {
+    return parseWorkspace(raw, createWorkspace([], '')).model
   }
 
+  function browserTabIds(state: WorkspaceModel): string[] {
+    return areasOf(state).find(area => area.id === 'p1')?.tabs ?? []
+  }
+
+  // user:“优化现有的，但是不加新功能”+(当前存档、旧版迁移和损坏条目都要遵守临时会话约定。)
+  it('removes temporary pages from saved tabs, floats and unused surface records without changing the live model', () => {
+    const model = restore(stateWith([{ id: 'keep' }, { id: 'temp' }]))
+    model.surfaces.temp.profile = 'incognito'
+    const secret = { ...model.surfaces.temp, id: 'private', resource: 'https://example.com/private' }
+    model.surfaces.private = secret
+    model.surfaces.unused = { ...secret, id: 'unused' }
+    const rect = { x: 0, y: 0, width: 400, height: 300 }
+    model.floats.push({ id: 'private', rect, yieldEnabled: false })
+    model.floatFocus = 'private'
+    model.lastFloatRect.private = rect
+    const before = JSON.stringify(model)
+    const saved = serializeWorkspace(model)
+    expect(saved).not.toContain('https://example.com/temp')
+    expect(saved).not.toContain('private')
+    expect(saved).not.toContain('unused')
+    expect(JSON.stringify(model)).toBe(before)
+    for (const snapshot of [saved, before]) {
+      const restored = restore(snapshot)
+      expect(browserTabIds(restored)).toEqual(['keep'])
+      expect(restored.floats).toEqual([])
+      expect(restored.floatFocus).toBeNull()
+      expect(restored.lastFloatRect).toEqual({})
+      expect(Object.keys(restored.surfaces)).toEqual(['keep'])
+    }
+  })
+
+  it('uses the live profile of a new tab and a native popup before navigation sends any metadata', () => {
+    const key = 'browser-session-test'
+    const scope = effectScope()
+    try {
+      const controller = scope.run(() => useWorkspace(ref(key)))!
+      const normal = controller.add('browser', 'https://example.com/keep', 'normal')!
+      const temporary = controller.add('browser', '', 'temporary')!
+      temporary.profile = 'incognito'
+      const popup = controller.add('browser', 'https://example.com/secret', 'popup')!
+      popup.profile = 'incognito'
+      const sameUrl = controller.add('browser', normal.resource, 'temporary with matching address')!
+      sameUrl.profile = 'incognito'
+      expect(controller.tabs.value.filter(entry => entry.tab.resource === normal.resource).map(entry => entry.tab.id)).toEqual([normal.id, sameUrl.id])
+      window.dispatchEvent(new Event('pagehide'))
+      const saved = localStorage.getItem(key)!
+      expect(saved).not.toContain('secret')
+      expect(saved).not.toContain('temporary')
+      expect(restore(saved).surfaces[normal.id]).toMatchObject({ resource: normal.resource, title: normal.title })
+      expect(controller.model.value.surfaces[popup.id].resource).toBe(popup.resource)
+      controller.updateTabMetadata(temporary.id, { resource: 'https://example.com/secret' })
+      controller.updateTabMetadata(normal.id, { title: 'new title' })
+      window.dispatchEvent(new Event('pagehide'))
+      const current = localStorage.getItem(key)!
+      expect(current).not.toContain('secret')
+      expect(restore(current).surfaces[normal.id].title).toBe('new title')
+      expect(localStorage.getItem(key + '.prev')).toBe(saved)
+    } finally {
+      scope.stop()
+      localStorage.removeItem(key)
+      localStorage.removeItem(key + '.prev')
+    }
+  })
+
   it('drops temporary tabs and keeps the rest', () => {
-    const restored = restoreSplitState(stateWith([{ id: 'keep' }, { id: 'temp', profile: 'incognito' }, { id: 'custom', profile: 'custom:webview2/temp-2' }]))
+    const restored = restore(stateWith([{ id: 'keep' }, { id: 'temp', profile: 'incognito' }, { id: 'custom', profile: 'custom:webview2/temp-2' }]))
     expect(browserTabIds(restored)).toEqual(['keep', 'custom'])
     // 活动标签是临时标签时，恢复后要落回第一个可恢复的标签
-    const activeTemporary = restoreSplitState(stateWith([{ id: 'temp', profile: 'incognito' }, { id: 'keep' }]))
-    expect(activeTemporary.panes.p1.activeTab).toBe('keep')
+    const activeTemporary = restore(stateWith([{ id: 'temp', profile: 'incognito' }, { id: 'keep' }]))
+    expect(areasOf(activeTemporary).find(area => area.id === 'p1')?.active).toBe('keep')
   })
 
   it('drops every temporary tab instead of keeping an empty pane', () => {
-    const restored = restoreSplitState(stateWith([{ id: 'temp', profile: 'incognito' }]))
+    const restored = restore(stateWith([{ id: 'temp', profile: 'incognito' }]))
     expect(browserTabIds(restored)).toEqual([])
+    expect(areasOf(restored).map(area => area.id)).toEqual(['main'])
   })
 
   it('rejects a corrupted profile field instead of restoring it', () => {
     const raw = stateWith([{ id: 'a' }]).replace('"resource":"https://example.com/a"', '"resource":"https://example.com/a","profile":42')
-    const restored = restoreSplitState(raw)
-    // 整份布局校验失败 → 回到空布局，不带着非法字段恢复
+    const restored = restore(raw)
+    // 不把不明会话降级成普通标签后重新打开。
     expect(browserTabIds(restored)).toEqual([])
-    expect(restored.panes.p1).toBeUndefined()
+    expect(areasOf(restored).find(area => area.id === 'p1')).toBeUndefined()
   })
 })
 
@@ -213,7 +358,7 @@ describe('download list wording', () => {
   })
 
   it('explains why a dangerous file needs confirmation', () => {
-    const text = downloadApprovalText({ ...base, filename: 'setup.exe', needsApproval: true })
+    const text = downloadApprovalText({ ...base, filename: 'setup.exe', needsApproval: true, state: 'finished' })
     expect(text).toContain('setup.exe')
     expect(text).toContain('可执行')
   })

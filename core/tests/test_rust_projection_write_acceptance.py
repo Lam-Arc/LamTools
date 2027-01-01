@@ -557,3 +557,36 @@ async def test_concurrent_streaming_and_multi_session_writes_keep_cache_warm(
             assert snap["snapshot_seq"] == 31
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_native_queue_edit_keeps_fifo_sequence(tmp_path, monkeypatch):
+    from lamtools_core.app.queue_state import next_dispatchable_queue_item
+
+    monkeypatch.delenv("LAMTOOLS_DISABLE_RUST_DB", raising=False)
+    db = await open_core_app_db(tmp_path / "queue-edit-native.db", workspace_id="ws-queue")
+    try:
+        assert db.rust_db is not None
+        assert db.persistence.can_use_rust_write is True
+        thread_id = "native-edit"
+        events = []
+        for name in ("a", "b"):
+            events.append(AppEventInput(
+                event_id=f"queue-{name}", thread_id=thread_id, method="queue/itemAccepted",
+                item_id=name, payload={"queue_item_id": name, "status": "queued",
+                                       "mode": "next_turn",
+                                       "input": [{"type": "text", "text": name}]},
+            ))
+        accepted = await db.persistence.append_batch_atomic(app_events=events, run_item_events=[])
+        changed = await db.persistence.append_batch_atomic(app_events=[AppEventInput(
+            event_id="queue-edit-a", thread_id=thread_id, method="queue/itemUpdated",
+            item_id="a", payload={"queue_item_id": "a", "input": [{"type": "text", "text": "edited"}]},
+        )], run_item_events=[])
+        dump = await _dump_db_state(db, thread_id)
+        assert changed[0].seq > accepted[0].seq
+        assert dump["snapshot_seq"] == changed[0].seq
+        queue = dump["snapshot_json"]["queue"]
+        assert next(i["seq"] for i in queue if i["queue_item_id"] == "a") == accepted[0].seq
+        assert next_dispatchable_queue_item({"status": "completed", "queue": queue})["queue_item_id"] == "a"
+    finally:
+        await db.close()

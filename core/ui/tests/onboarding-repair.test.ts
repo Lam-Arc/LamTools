@@ -16,7 +16,7 @@ it('opens directly on configuration and retries a failed save without losing the
     global: { stubs: { Teleport: true } },
   })
   try {
-    expect(wrapper.get('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(wrapper.find('[data-onboarding-api-key]').exists()).toBe(false)
     await wrapper.getComponent(UiSelect).vm.$emit('update:modelValue', 'custom')
     await wrapper.get('[data-onboarding-provider-name]').setValue('My provider')

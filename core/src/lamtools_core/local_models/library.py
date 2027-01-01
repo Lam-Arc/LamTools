@@ -273,8 +273,23 @@ async def enqueue(manager, source: dict, files: list[str], primary: str) -> dict
     return {"ref": key, "files": paths}
 
 
+def _asset_size(path: Path) -> int | None:
+    # A move or removal may race a status poll; disappearance is a missing file.
+    try:
+        return path.stat().st_size if path.is_file() else None
+    except FileNotFoundError:
+        return None
+
+
+def _asset_sizes(assets: list[dict]) -> list[int | None]:
+    return [_asset_size(Path(asset["path"])) for asset in assets]
+
+
 async def snapshot(manager) -> list[dict]:
-    records = manager._registry()
+    # Status is polled from the model picker and library. Keep slow filesystem
+    # probes off Core's loop; queue reconciliation and registry writes remain
+    # on the owning loop with their existing freshness checks.
+    records = await asyncio.to_thread(manager._registry)
     pending = any(row.get("acquisition") in ("downloading","interrupted") for row in records.values())
     tasks = None
     if pending and manager.download_call is not None:
@@ -306,7 +321,7 @@ async def snapshot(manager) -> list[dict]:
                     latest[key].update(assetFiles=restored, acquisition="downloading")
                     persist(manager, latest)
                     row = latest[key]
-        item = {**enrich(manager,key,row), "ref": key, "configured": row.get("configured", bool(row.get("model")))}
+        item = {**await asyncio.to_thread(enrich, manager, key, row), "ref": key, "configured": row.get("configured", bool(row.get("model")))}
         item["files"] = []
         if ref_move:=manager.library_moves.get(key):
             item["migration"]={k:v for k,v in ref_move.items() if k!="task"}
@@ -315,8 +330,8 @@ async def snapshot(manager) -> list[dict]:
             for asset in row.get("assetFiles", []):
                 task = tasks.get(asset.get("gid"))
                 path = Path(asset["path"])
-                received = bool((asset.get("reused") or task and task.get("status") == "complete") and path.is_file()
-                                and (asset.get("bytes") is None or path.stat().st_size == asset["bytes"]))
+                size = await asyncio.to_thread(_asset_size, path) if asset.get("reused") or task and task.get("status") == "complete" else None
+                received = size is not None and (asset.get("bytes") is None or size == asset["bytes"])
                 all_ready = all_ready and received
                 # Only a successful queue snapshot with no admission in progress
                 # proves an unassigned task needs a retry. An offline queue is unknown.
@@ -344,26 +359,32 @@ async def snapshot(manager) -> list[dict]:
             terminal={"error","removed"}
             if item["files"] and all(f.get("status") in terminal|{"complete"} for f in item["files"]) and any(f.get("status") in terminal for f in item["files"]):
                 latest=manager._registry()
-                if key in latest and latest[key].get("assetFiles")==row.get("assetFiles"):
+                if key in latest and latest[key].get("acquisition") in ("downloading", "interrupted") and latest[key].get("assetFiles")==row.get("assetFiles"):
                     latest[key]["acquisition"]="interrupted";persist(manager,latest);item["acquisition"]="interrupted"
         if row.get("acquisition") in ("downloading","interrupted") and tasks is None:
             item["transferUnknown"] = True
         if item.get("acquisition") == "ready":
             item["files"]=[]
-            for asset in item.get("assetFiles",[]):
-                path=Path(asset["path"])
-                actual=path.stat().st_size if path.is_file() else None
+            assets = item.get("assetFiles", [])
+            sizes = await asyncio.to_thread(_asset_sizes, assets) if assets else []
+            for asset, actual in zip(assets, sizes):
                 complete=actual is not None and (asset.get("bytes") is None or actual==asset["bytes"])
                 item["files"].append({**asset,"status":"complete" if complete else "missing",
                     "completedBytes":actual if complete else None,"totalBytes":asset.get("bytes") if asset.get("bytes") is not None else actual})
 
+        primary_missing = False
+        if (row.get("engine") != "external" and row.get("path")
+                and row.get("acquisition") != "downloading"
+                and not (manager.active and manager.active.get("ref") == key)
+                and not (manager.loading and manager.loading.get("ref") == key)):
+            primary_missing = not await asyncio.to_thread(Path(row["path"]).is_file)
         if row.get("engine") == "external":
             item["runtimeState"] = "external"
         elif manager.active and manager.active.get("ref") == key:
             item["runtimeState"] = "running"
         elif manager.loading and manager.loading.get("ref") == key:
             item["runtimeState"] = "loading"
-        elif row.get("path") and not Path(row["path"]).is_file() and row.get("acquisition") != "downloading":
+        elif primary_missing:
             item["runtimeState"] = "missing"
         elif item["configured"]:
             item["runtimeState"] = "stopped"
@@ -400,10 +421,21 @@ def _stopped(manager, ref, row):
         raise ValueError("请先完成或停止此模型的运行和下载。")
 
 
-def paths_for(row):
+def _registered_paths(row):
     if row.get("assetFiles"):
-        return [Path(x["path"]).resolve() for x in row["assetFiles"]]
-    return [Path(row["path"]).resolve()] if row.get("path") else []
+        return [Path(x["path"]) for x in row["assetFiles"]]
+    return [Path(row["path"])] if row.get("path") else []
+
+
+def paths_for(row):
+    return [path.resolve() for path in _registered_paths(row)]
+
+
+def _unchanged_location(path: Path) -> bool:
+    # Imports are canonicalized when registered. A later link/junction in
+    # either the filename or its parent is not authorization to mutate the
+    # newly resolved target, even if its size and stamp are otherwise valid.
+    return not path.is_symlink() and normalized(path.absolute()) == normalized(path.resolve())
 
 
 def removable(records, ref, row):
@@ -414,7 +446,15 @@ def removable(records, ref, row):
                   if key != ref for field in ("path", "mmproj") if item.get(field))
     # Reused verified companion files also belong to the engine's shared cache.
     shared.update(normalized(asset["path"]) for asset in row.get("assetFiles",[]) if asset.get("reused") and asset.get("path")!=row.get("path"))
-    return [p for p in paths_for(row) if normalized(p) not in shared]
+    independent = []
+    for path in _registered_paths(row):
+        resolved = path.resolve()
+        if normalized(resolved) in shared:
+            continue
+        if normalized(path.absolute()) != normalized(resolved) or not _unchanged_location(path):
+            raise ValueError("模型文件路径已被链接或重定向，未删除或移动文件。请重新登记模型。")
+        independent.append(resolved)
+    return independent
 
 
 def remove(manager, ref, delete_files=False):
@@ -441,7 +481,7 @@ def remove(manager, ref, delete_files=False):
     deleted = []
     for path, stamp in stamps.items():
         try:
-            if path.is_symlink() or not stamp.file_id or stamp_path(path) != stamp:
+            if not _unchanged_location(path) or not stamp.file_id or stamp_path(path) != stamp:
                 retained.append(str(path))
                 continue
             path.unlink()
@@ -601,7 +641,7 @@ async def move(manager, ref, directory, *, progress=None):
         try:
             # Registry commit does not authorize deleting a replacement source,
             # or the last intact copy if the destination changed afterwards.
-            if (src.is_symlink() or target.is_symlink() or not source_stamps[src].file_id
+            if (not _unchanged_location(src) or not _unchanged_location(target) or not source_stamps[src].file_id
                     or stamp_path(src) != source_stamps[src] or stamp_path(target) != copied[target]):
                 residue.append(str(src))
                 continue

@@ -280,14 +280,34 @@ class SuperagentService:
         return await self.get_ticket(ticket_id) or approved
 
     async def reject(self, ticket_id: str, *, reason: str = "") -> Ticket:
-        return await self._set_stage(ticket_id, "closed", reason=f"rejected:{reason}")
+        """Reject a ticket only after its owned running job is confirmed stopped."""
+        ticket = await self.get_ticket(ticket_id)
+        if ticket is None:
+            raise LookupError(f"ticket not found: {ticket_id}")
+        if ticket.stage == "running":
+            if not ticket.job_id or not await self._cancel_job(ticket.job_id):
+                raise ValueError("尚未确认任务停止，工单未拒绝")
+            await self._mark_cancelled_assignment(ticket, reason="rejected-by-user")
+        decision_reason = f"rejected:{reason}"
+        updated = await self._patch_ticket_if(
+            ticket_id, lambda current: current.stage == ticket.stage
+            and current.assignment_id == ticket.assignment_id and current.job_id == ticket.job_id
+            and (ticket.stage == "running" or current.revision == ticket.revision),
+            stage="closed", decision_reason=decision_reason,
+        )
+        if updated is None:
+            raise ValueError("工单已变化，未拒绝新的执行")
+        await self._audit(f"stage:{ticket_id}", {"stage": "closed", "reason": decision_reason})
+        return updated
 
     async def stop(self, ticket_id: str) -> Ticket:
         ticket = await self.get_ticket(ticket_id)
         if ticket is None:
             raise LookupError(f"ticket not found: {ticket_id}")
-        if ticket.stage == "running" and (not ticket.job_id or not await self._cancel_job(ticket.job_id)):
-            raise ValueError("尚未确认任务停止，工单状态未更改")
+        if ticket.stage == "running":
+            if not ticket.job_id or not await self._cancel_job(ticket.job_id):
+                raise ValueError("尚未确认任务停止，工单状态未更改")
+            await self._mark_cancelled_assignment(ticket, reason="stopped-by-user")
         updated = await self._patch_ticket_if(
             ticket_id, lambda current: current.stage == ticket.stage
             and current.assignment_id == ticket.assignment_id and current.job_id == ticket.job_id,
@@ -596,8 +616,10 @@ class SuperagentService:
         ticket = await self.get_ticket(ticket_id)
         if ticket is None:
             raise LookupError(f"ticket not found: {ticket_id}")
-        if ticket.stage == "running" and (not ticket.job_id or not await self._cancel_job(ticket.job_id)):
-            raise ValueError("该任务仍在运行，未关闭工单")
+        if ticket.stage == "running":
+            if not ticket.job_id or not await self._cancel_job(ticket.job_id):
+                raise ValueError("该任务仍在运行，未关闭工单")
+            await self._mark_cancelled_assignment(ticket, reason=reason)
         updated = await self._patch_ticket_if(
             ticket_id, lambda current: current.assignment_id == ticket.assignment_id and current.job_id == ticket.job_id,
             stage="closed", decision_reason=reason,
@@ -721,6 +743,22 @@ class SuperagentService:
         return outcome
 
     # ------------------------------------------------------------------ 内部
+    async def _mark_cancelled_assignment(self, ticket: Ticket, *, reason: str) -> None:
+        """After confirmed cancellation, finish only the captured attempt."""
+        if not ticket.assignment_id:
+            return
+        for attempt in range(2):
+            try:
+                await self.finish_assignment(
+                    ticket.assignment_id, status="stopped",
+                    report={"job_id": ticket.job_id, "reason": reason},
+                )
+                return
+            except ConcurrentUpdate:
+                # A terminal receipt may have won the same assignment's CAS.
+                if attempt:
+                    raise
+
     async def _cancel_job(self, job_id: str) -> bool:
         clean = str(job_id or "").strip()
         if not clean or self.job_canceller is None:

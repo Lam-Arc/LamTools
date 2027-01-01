@@ -20,6 +20,10 @@ _logger = logging.getLogger(__name__)
 JobHandler = Callable[[dict[str, Any]], Awaitable[None]]
 
 
+class ContinuationPreflightError(RuntimeError):
+    """Preparation failed before the approval or any tool was executed."""
+
+
 class TurnWorker:
     def __init__(
         self,
@@ -123,6 +127,14 @@ class TurnWorker:
                     retry_after_ms=self.retry_delay_ms,
                 )
             raise
+        except ContinuationPreflightError as exc:
+            # Only an explicit resubmission may reopen this job. A failed
+            # preflight must not be retried by startup or a polling worker.
+            await self.store.finish_job(
+                job_id, status="preflight_failed", attempt=attempt, error=str(exc)
+            )
+            if propagate:
+                raise
         except Exception as exc:
             _logger.exception(
                 "[turn-worker] job failed thread_id=%s job_id=%s kind=%s",

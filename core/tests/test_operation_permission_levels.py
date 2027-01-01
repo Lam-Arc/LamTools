@@ -191,3 +191,37 @@ def test_switching_to_auto_does_not_release_a_level_three_approval():
     assert pending_auto_approvable(call, "full_access")
     call["metadata"]["approval"]["available_level"] = 1
     assert not pending_auto_approvable(call, "full_access")
+
+
+@pytest.mark.parametrize("mode", ["chat", "consider"])
+def test_chat_mode_advertises_and_enforces_read_only_on_legacy_resume(tmp_path, mode):
+    from lamtools_core.tool import ToolCall
+    from lamtools_core.tool.default_toolbox import build_core_toolbox
+    from lamtools_core.tool.loadtools import default_load_tools, mode_prompt_line
+
+    tools = default_load_tools()
+    toolbox = build_core_toolbox(work_root=tmp_path, permission_preset="full_access",
+                                 active_mode=mode, load_tools=tools)
+    implicit = {entry["function"]["name"] for entry in toolbox.model_tools()}
+    explicit = {entry["function"]["name"] for entry in toolbox.model_tools(active_mode=mode)}
+    assert implicit == explicit
+    assert "run_command" in implicit
+    assert "write_file" not in implicit and "edit_file" not in implicit
+    assert mode_prompt_line(tools, mode) == mode_prompt_line(tools, "chat")
+    for command, blocked in [("git status", False), ("npm run build", True)]:
+        call = toolbox.prepare_call(ToolCall(id=command, name="run_command", arguments={"command": command}))
+        assert call.metadata["approval"]["blocked"] is blocked
+
+
+@pytest.mark.parametrize("mode", ["auto", "superagent"])
+def test_legacy_router_mode_has_same_tool_boundary(tmp_path, mode):
+    from lamtools_core.tool import ToolCall
+    from lamtools_core.tool.default_toolbox import build_core_toolbox
+    from lamtools_core.tool.loadtools import default_load_tools
+
+    toolbox = build_core_toolbox(work_root=tmp_path, permission_preset="full_access",
+                                 active_mode=mode, load_tools=default_load_tools())
+    visible = {entry["function"]["name"] for entry in toolbox.model_tools(active_mode=mode)}
+    assert "run_command" not in visible and "write_file" not in visible
+    command = toolbox.prepare_call(ToolCall(id="r", name="run_command", arguments={"command": "git status"}))
+    assert command.metadata["approval"]["blocked"]

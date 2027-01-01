@@ -8,6 +8,7 @@ user:“实现，先读现在的模型配置与管理的代码，尽可能复用
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from lamtools_core.app.operation_catalog import OperationCatalog, OperationRequest, OperationResult
@@ -35,7 +36,7 @@ def build_direct_operation_catalog(
             if project is None:
                 return _error(request, f"项目不存在：{project_id}")
             work_root = str(project.work_root)
-        return OperationResult(name=request.name, payload=service.catalog(work_root=work_root))
+        return OperationResult(name=request.name, payload=await asyncio.to_thread(service.catalog, work_root=work_root))
 
     async def direct_run(request: OperationRequest) -> OperationResult:
         payload = request.payload if isinstance(request.payload, dict) else {}

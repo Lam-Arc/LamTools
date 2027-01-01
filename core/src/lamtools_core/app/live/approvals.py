@@ -125,6 +125,33 @@ async def handle_approval_respond_operation(
     pending_call = pending.get("tool_call") if isinstance(pending.get("tool_call"), dict) else {}
     expected_request_id = str(pending.get("request_id") or "").strip()
     expected_tool_call_id = str(pending_call.get("id") or "").strip()
+    card = None
+    if approval_request_id and approval_request_id not in {expected_request_id, expected_tool_call_id}:
+        # The pool can contain a child's live card even while its parent is
+        # waiting on a different decision. Resolve this card's recorded owner
+        # before classifying it as superseded. Do not scan unrelated sessions
+        # for a matching provider tool-call ID.
+        card = await _interaction_for_request(context, thread_id, approval_request_id)
+        if card is not None and not card.terminal and card.thread_id == thread_id:
+            owner = str(card.agent_session_id or "").strip()
+            if owner and owner != thread_id:
+                child_state = await state_store.get(owner)
+                child_pending = _pending_approval_record(child_state)
+                child_call = (child_pending or {}).get("tool_call")
+                child_request_id = str((child_pending or {}).get("request_id") or "").strip()
+                child_call_id = str(child_call.get("id") or "").strip() if isinstance(child_call, dict) else ""
+                if (
+                    child_pending is not None
+                    and child_request_id
+                    and card.interaction_id == child_request_id
+                    and approval_request_id in {child_request_id, child_call_id}
+                ):
+                    state, pending = child_state, child_pending
+                    expected_request_id, expected_tool_call_id = child_request_id, child_call_id
+                    # Always enqueue using the composite identity; a legacy
+                    # alias could be reused by a different agent's provider.
+                    approval_request_id = child_request_id
+                    params = {**params, "request_id": child_request_id}
     if (
         approval_request_id
         and approval_request_id not in {expected_request_id, expected_tool_call_id}
@@ -132,7 +159,7 @@ async def handle_approval_respond_operation(
         # A stale card from an old run can stay visible after pause/resume or
         # after the model re-asks. It is no longer the active request: close it
         # instead of returning "approval request mismatch" to the user.
-        stale = await _interaction_for_request(context, thread_id, approval_request_id)
+        stale = card
         if stale is not None:
             if not stale.terminal:
                 await context.turn_store.resolve_interaction(

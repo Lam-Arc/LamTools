@@ -12,13 +12,14 @@ import ctypes
 import errno
 import hashlib
 import os
-import sys
-from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
-from typing import Any, Iterable
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
 
 from .identity import normalize_path
 
@@ -108,6 +109,24 @@ def _require_version(path: Path, expected: tuple[int, int, int, int]) -> None:
         raise OSError(f"文件在操作过程中已更改，未继续覆盖：{path}")
 
 
+def _remove_copied_file(
+    source: Path, final: Path, source_version: tuple[int, int, int, int], incoming_version: tuple[int, int, int, int],
+) -> None:
+    # user:“优化现有的，但是不加新功能”+(跨盘移动逐块核对副本，同大小、同修改时间也可能是不同内容。)
+    _require_version(source, source_version)
+    _require_version(final, incoming_version)
+    with source.open("rb") as left, final.open("rb") as right:
+        while True:
+            block = left.read(1024 * 1024)
+            if block != right.read(1024 * 1024):
+                raise OSError(f"跨盘移动时文件内容不一致，已保留原件：{source}")
+            if not block:
+                break
+    _require_version(source, source_version)
+    _require_version(final, incoming_version)
+    source.unlink()
+
+
 def _overwrite_file(source: Path, final: Path, *, moving: bool) -> None:
     source_version = _regular_version(source)
     target_version = _regular_version(final)
@@ -127,6 +146,8 @@ def _overwrite_file(source: Path, final: Path, *, moving: bool) -> None:
         shutil.copy2(source, incoming)
         incoming_version = _regular_version(incoming)
         if moving:
+            with incoming.open("rb") as staged:
+                incoming_digest = hashlib.file_digest(staged, "sha256").digest()
             try:
                 os.link(final, previous)
             except OSError:
@@ -136,10 +157,14 @@ def _overwrite_file(source: Path, final: Path, *, moving: bool) -> None:
         os.replace(incoming, final)
         if moving:
             try:
-                _require_version(source, source_version)
-                source.unlink()
+                _remove_copied_file(source, final, source_version, incoming_version)
             except OSError as exc:
                 try:
+                    _require_version(final, incoming_version)
+                    # Never roll back over an edit to the newly published file.
+                    with final.open("rb") as published:
+                        if hashlib.file_digest(published, "sha256").digest() != incoming_digest:
+                            raise OSError(f"新目标内容已更改，未覆盖：{final}")
                     _require_version(final, incoming_version)
                     os.replace(previous, final)
                 except OSError as restore_error:
@@ -159,32 +184,105 @@ def _overwrite_file(source: Path, final: Path, *, moving: bool) -> None:
             pass
 
 
+_MoveEntry = tuple[int, int, int, int, int]
+
+
+def _move_entry(path: Path) -> _MoveEntry:
+    info = path.lstat()
+    kind = stat.S_IFMT(info.st_mode)
+    # A junction must not make the copy or cleanup descend into another tree.
+    if not stat.S_ISLNK(kind) and getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise OSError(f"无法安全跨盘移动重解析点：{path}")
+    if stat.S_ISDIR(kind):
+        # Removing verified children changes the directory size and timestamp.
+        return kind, info.st_dev, info.st_ino, 0, 0
+    if not (stat.S_ISREG(kind) or stat.S_ISLNK(kind)):
+        raise OSError(f"无法安全跨盘移动特殊文件：{path}")
+    return kind, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _move_manifest(root: Path) -> dict[str, _MoveEntry]:
+    entries = {}
+    pending = [root]
+    while pending:
+        path = pending.pop()
+        entry = _move_entry(path)
+        entries[str(path.relative_to(root))] = entry
+        if stat.S_ISDIR(entry[0]):
+            pending.extend(path.iterdir())
+    return entries
+
+
+def _remove_copied_tree(source: Path, final: Path, manifest: dict[str, _MoveEntry]) -> None:
+    # user:“不要改别人要实现的功能”+(跨盘移动只清理已核对的原件，不能递归删除复制后新增的文件。)
+    if _move_entry(source) != manifest["."] or _move_manifest(source) != manifest:
+        raise OSError(f"复制后源目录已更改，已保留原目录和副本：{source}")
+    # Check all parent directories before reading through them, including the destination root.
+    destinations = {}
+    for relative, entry in manifest.items():
+        destination = _move_entry(final / relative)
+        if destination[0] != entry[0]:
+            raise OSError(f"跨盘移动期间目标目录已更改：{final / relative}")
+        destinations[relative] = destination
+    # Children precede their parents. rmdir refuses to remove any late arrival.
+    for relative, expected in reversed(manifest.items()):
+        original, copied = source / relative, final / relative
+        destination = destinations[relative]
+        kind = expected[0]
+        if stat.S_ISREG(kind):
+            _remove_copied_file(original, copied, expected[1:], destination[1:])
+            continue
+        if _move_entry(original) != expected:
+            raise OSError(f"跨盘移动期间源文件已更改：{original}")
+        if _move_entry(copied) != destination:
+            raise OSError(f"跨盘移动期间目标已更改：{copied}")
+        if stat.S_ISDIR(kind):
+            original.rmdir()
+            continue
+        if os.readlink(original) != os.readlink(copied):
+            raise OSError(f"跨盘移动期间链接已更改：{original}")
+        if _move_entry(original) != expected or _move_entry(copied) != destination:
+            raise OSError(f"跨盘移动期间文件已更改：{original}")
+        original.unlink()
+
+
 def _copy_without_replacing(source: Path, final: Path, *, moving: bool = False) -> None:
     """Publish a complete copy under an absent name, without clobbering a concurrent writer."""
     staging = Path(tempfile.mkdtemp(prefix=".sunday-copy-", dir=final.parent))
     incoming = staging / "incoming"
     try:
         source_version = None
+        manifest = None
         if moving and source.is_symlink():
+            # user:“优化现有的，但是不加新功能”+(独立链接也按单项清单核对，不能删除发布期间替换它的文件。)
+            manifest = {".": _move_entry(source)}
+            if not stat.S_ISLNK(manifest["."][0]):
+                raise OSError(f"跨盘移动期间链接已更改：{source}")
             incoming.symlink_to(os.readlink(source), target_is_directory=source.is_dir())
         elif source.is_dir():
-            shutil.copytree(source, incoming)
+            if moving:
+                manifest = _move_manifest(source)
+                shutil.copytree(source, incoming, symlinks=True)
+            else:
+                shutil.copytree(source, incoming)
+            if manifest is not None and _move_manifest(source) != manifest:
+                raise OSError(f"复制期间源目录已更改，请重试：{source}")
         else:
             if moving:
                 source_version = _regular_version(source)
             shutil.copy2(source, incoming)
         if source_version is not None:
             _require_version(source, source_version)
+            incoming_version = _regular_version(incoming)
         _rename_without_replacing(incoming, final)
         if moving:
             # The source is removed only after the complete destination is published.
             # If removal fails, retain both and report failure rather than discard a copy.
             if source_version is not None:
-                _require_version(source, source_version)
-            if source.is_dir() and not source.is_symlink():
-                shutil.rmtree(source)
+                _remove_copied_file(source, final, source_version, incoming_version)
             else:
-                source.unlink()
+                assert manifest is not None
+                _remove_copied_tree(source, final, manifest)
     finally:
         try:
             shutil.rmtree(staging)

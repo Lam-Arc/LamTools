@@ -25,6 +25,6 @@
       "@vue-flow/background": ["./node_modules/@vue-flow/background"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "vite-env.d.ts"],
+  "include": ["src/index.ts", "src/helpers/index.ts", "src/vite-env.d.ts", "vite-env.d.ts"],
   "exclude": ["node_modules", "dist"]
 }

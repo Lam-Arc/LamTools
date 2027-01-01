@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 from lamtools_core.runtime.goal_continuation import should_continue_goal
+from lamtools_core.turn.worker import ContinuationPreflightError
 from ..runtime_permissions import overlay_runtime_permissions
 from .context import CoreLiveContext
 
@@ -36,13 +37,13 @@ def _approval_job_key(
 
 
 def _settle_continuation_waiters(
-    context: CoreLiveContext, job_id: str, outcome: dict[str, Any]
+    context: CoreLiveContext, job_id: str, outcome: dict[str, Any], *, cache: bool = True
 ) -> None:
-    # Keep the terminal outcome so a duplicate click that registers a waiter
-    # after the first one was resolved still receives an acknowledgement.
-    context._job_outcomes[job_id] = outcome
-    while len(context._job_outcomes) > 512:
-        context._job_outcomes.pop(next(iter(context._job_outcomes)))
+    # Cache terminal outcomes, not a preparation error that can be retried.
+    if cache:
+        context._job_outcomes[job_id] = outcome
+        while len(context._job_outcomes) > 512:
+            context._job_outcomes.pop(next(iter(context._job_outcomes)))
     for waiter in context._job_waiters.pop(job_id, []):
         if not waiter.done():
             waiter.set_result(outcome)
@@ -178,9 +179,14 @@ async def _execute_continuation_job(
         raise RuntimeError(f"unsupported continuation job: {kind}")
     raw_payload = job.get("payload")
     payload = raw_payload if isinstance(raw_payload, dict) else {}
-    approval_params = await _approval_continuation_params(
-        context=context, params=dict(payload.get("params") or {})
-    )
+    try:
+        approval_params = await _approval_continuation_params(
+            context=context, params=dict(payload.get("params") or {})
+        )
+    except Exception as exc:
+        # No decision, card transition, or tool has been executed yet.
+        # A fresh click on the same pending request can safely try again.
+        raise ContinuationPreflightError(str(exc)) from exc
     fallback_thread_id = str(job.get("thread_id") or "")
     fallback_run_id = str(job.get("run_id") or "")
     # A pause or terminate may have settled the turn between enqueue and
@@ -406,6 +412,11 @@ async def _run_continuation_job(
             context, job_id, {"type": "error", "error": asyncio.CancelledError()}
         )
         raise
+    except ContinuationPreflightError as exc:
+        _settle_continuation_waiters(
+            context, job_id, {"type": "error", "error": exc}, cache=False
+        )
+        return
     except BaseException as exc:
         _settle_continuation_waiters(
             context, job_id, {"type": "error", "error": exc}
@@ -416,7 +427,15 @@ async def _run_continuation_job(
     # Another task owns the job. If it already finished (duplicate click), do
     # not leave the caller waiting on a handler that will never run again.
     job = await context.turn_store.get_job(job_id)
-    if job is None or str(job.get("status") or "") in {"completed", "failed"}:
+    status = str(job.get("status") or "") if job is not None else ""
+    if status == "completed":
         _settle_continuation_waiters(
             context, job_id, {"type": "accepted", "info": fallback_info}
+        )
+    elif job is None or status in {"failed", "preflight_failed", "cancelled"}:
+        # A missing or failed job is not proof that a decision landed.
+        error = (job or {}).get("last_error") or "Approval continuation did not complete"
+        _settle_continuation_waiters(
+            context, job_id, {"type": "error", "error": error},
+            cache=status != "preflight_failed",
         )

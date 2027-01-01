@@ -11,6 +11,7 @@ const flows=[
  ['首次使用 · 模型与偏好','真实首次使用界面：语言、跳过、已有模型、模拟连接及偏好失败重试；示例密钥，不访问真实服务','onboarding-lab.html'],
  ['设备配对 · 本机与其他设备','真实设备卡和配对页，模拟出码、重新生成、输入校验、错误重试和对方确认；不访问实际设备','pairing-lab.html'],
  ['本地模型 · 获取和部署','模拟搜索、导入、下载、配置、启动/停止、验证工具及添加目录；真实桌面组件，不运行模型','local-model-lab.html'],
+ ['会话 · 本地模型启动','真实模型选择器：就地启动、切换、失败反馈及配置跳转；保留草稿；模拟运行','local-model-lab.html?scenario=composer'],
  ['库 · 文件与资产','真实桌面/手机库界面：索引、收藏、评分、集合、文件操作、离线资产重关联；无实盘访问','?mode=library'],
  ['模型与供应商 · 完整目录','搜索、筛选、供应商添加、模型添加及编辑、启停、分组、兜底、错误恢复；真实组件／隔离数据','model-lab.html'],
  ['Easy Net · 完整工作区','首页提交下载 → 下载列表管理、失败重试、代理订阅与开关、加速与设置；使用真实页面，后端隔离模拟','?mode=network'],
@@ -36,12 +37,24 @@ const flows=[
  ['长输入与键盘','单行到多行、滚动、清空后回胶囊；真实编辑器','?editor=production'],
  ['暗色主题','主题、聊天、附件、菜单及浮层','?theme=dark'],
 ];
+// Optional, prebuilt Android production renderer with a synthetic-only native bridge.
+const mobileDist=process.env.SUNDAY_MOBILE_LAB_DIST;
+if(mobileDist){
+ const app=resolve(out,'mobile-app');
+ await cp(resolve(mobileDist),app,{recursive:true});
+ const entry=resolve(app,'index-android.html'), page=await readFile(entry,'utf8');
+ if(!page.includes('<script type="module"'))throw new Error('Android renderer entry not found');
+ await writeFile(entry,page.replace('<script type="module"','<script src="./preview-fixture.js"></script>\n<script type="module"'),'utf8');
+ await cp(resolve(root,'scripts/ui-lab-mobile-fixture.js'),resolve(app,'preview-fixture.js'));
+ await cp(resolve(root,'scripts/ui-lab-mobile.html'),resolve(out,'mobile-lab.html'));
+ flows.unshift(['手机版 · 完整导航与对话','真实 Android 渲染入口，模拟数据：底栏切换、更多、重置确认、归档回看','mobile-lab.html']);
+}
 const gallery=[['新手引导与首次配置','FirstRun'],['会话列表和项目管理','CoreProject'],['完整输入控件','Composer'],['历史、消息与 Markdown','MessageView'],['审批、发送状态与执行控制','CorePendingDecisionPanel'],['文件与多媒体预览','Preview'],['库、材料、笔记与图谱','Materials'],['模型下载、部署、配置','DesktopLocalModels'],['模型目录','CoreModelCatalog'],['设置、账户、主题','CoreSettings'],['插件市场、配置','Plugin'],['Easy Net 网络与下载','Network'],['远程设备、配对、桌面','Remote'],['STT / TTS 与实时交互','Voice'],['工作流、任务和计划','Workflow'],['自动化','CoreArrangeManager'],['截图、标注','CaptureEditor'],['工具、技能、钩子','CoreSkillsEditor'],['所有公共控件与过渡','SundayMotion']];
 const native=[['实机/OS','安装/升级、系统窗口、通知、系统文件选择/保存、IME、摄像头、麦克风、后台服务'],['真实后端','API 配置、模型推理、音视频与 STT/TTS、实际下载、远端配对与数据同步、权限执行、跨用户建联'],['动画完整性','JS/原生运行时分支、动态测量、设备掉帧与触觉反馈必须在对应产品路径逐项实测。']];
 const paths=[];async function walk(dir){for(const e of await readdir(dir,{withFileTypes:true})){if(['node_modules','dist','archived','design-system','ui-lab','demo'].includes(e.name))continue;const p=resolve(dir,e.name);if(e.isDirectory())await walk(p);else if(/\.(vue|css|ts|tsx|js|html)$/.test(e.name)&&!e.name.endsWith('.d.ts'))paths.push(p)}}
 await walk(resolve(ui,'src'));await walk(resolve(root,'core/desktop/src'));const plugins=resolve(root,'core/src/lamtools_core/plugins/bundled');for(const e of await readdir(plugins,{withFileTypes:true})){if(e.isDirectory())try{await walk(resolve(plugins,e.name,'ui'))}catch(err){if(err.code!=='ENOENT')throw err}}
 const motions=[],components=[];for(const path of paths.sort()){const source=await readFile(path,'utf8'),rel=relative(root,path).replaceAll('\\','/');if(path.endsWith('.vue'))components.push({path:rel,events:[...new Set([...source.matchAll(/@([\w:-]+)(?:\.[\w-]+)*\s*=/g)].map(m=>m[1]))].sort()});const keyframes=[...new Set([...source.matchAll(/@(?:-webkit-)?keyframes\s+([\w-]+)/g)].map(m=>m[1]))];const vue=[...new Set([...source.matchAll(/<Transition(?:Group)?\b[^>]*?\bname=["']([^"']+)["']/gs)].map(m=>m[1]))];const css=[...new Set([...source.matchAll(/(?:^|[;{\n])\s*(?:transition(?:-property|-duration|-timing-function)?|animation(?:-name|-duration|-timing-function)?)\s*:\s*([^;{}\n]+)/gm)].map(m=>m[1].trim()).filter(v=>v.length<300))];const js=[...new Set([...source.matchAll(/\b(requestAnimationFrame|animate\s*\(|gsap\.|spring\s*\(|cubic-bezier\s*\()/g)].map(m=>m[1]))];if(keyframes.length||vue.length||css.length||js.length)motions.push({path:rel,keyframes,vue,css,js})}
-const rows=flows.map(([title,steps,query])=>`<article><div><h3>${escape(title)}</h3><p>${escape(steps)}</p></div><a href="./${query.endsWith('.html')?escape(query):'index.html'+escape(query)}">打开流程</a></article>`).join('');
+const rows=flows.map(([title,steps,query])=>`<article><div><h3>${escape(title)}</h3><p>${escape(steps)}</p></div><a href="./${query.split('?')[0].endsWith('.html')?escape(query):'index.html'+escape(query)}">打开流程</a></article>`).join('');
 const galleryRows=gallery.map(([title,query])=>`<article><div><h3>${escape(title)}</h3><p>查看实际组件示例；未匹配的入口仍需实装。</p></div><a href="./gallery/design-system.html?q=${encodeURIComponent(query)}&inventory=1">查找展项</a></article>`).join('');
 const inventory=components.map(x=>`<details class="searchable"><summary>${escape(x.path.split('/').pop())}</summary><p>${escape(x.path)}</p><p>${escape(x.events.join(' · ')||'静态展示；需要检查父组件入口')}</p></details>`).join('');
 const motion=motions.map(x=>`<details class="searchable"><summary>${escape(x.path.split('/').pop())} <small>${x.keyframes.length+x.vue.length+x.css.length+x.js.length} 项线索</small></summary><p>${escape(x.path)}</p>${[['关键帧',x.keyframes],['Vue 过渡',x.vue],['CSS 参数',x.css],['JS 动效',x.js]].filter(([,v])=>v.length).map(([k,v])=>`<p><b>${k}</b> ${escape(v.join(' · '))}</p>`).join('')}</details>`).join('');

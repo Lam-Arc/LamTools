@@ -381,12 +381,20 @@ async def _run_impl(
             on_error = node.config.get("on_error") or {}
             strategy = str(on_error.get("strategy") or "abort") if isinstance(on_error, dict) else "abort"
             if strategy == "fallback":
-                # Emit a value on the fallback port so downstream can proceed.
                 fb_port = str(on_error.get("fallback_port") or _default_output_port(node) or "error")
+                declared_outputs = {port.name for port in node.output_ports()}
+                if declared_outputs and fb_port not in declared_outputs:
+                    # A mistyped fallback must not silently skip every real route.
+                    strategy = "abort"
+                    error_msg = f"Invalid fallback output port '{fb_port}': {error_msg}"
+            if strategy == "fallback":
                 fb_value = on_error.get("error_value")
                 if fb_value is None:
                     fb_value = SKIP_SENTINEL
-                outputs = {fb_port: fb_value}
+                # Every downstream edge needs a settled value. Only the
+                # configured fallback is live; the remaining routes are skipped.
+                outputs = {port.name: SKIP_SENTINEL for port in node.output_ports()}
+                outputs[fb_port] = fb_value
                 state.status = "done"
                 state.error = error_msg
                 state.output = outputs.get(fb_port)

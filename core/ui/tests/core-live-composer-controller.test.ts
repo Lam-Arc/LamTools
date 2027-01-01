@@ -999,6 +999,7 @@ describe('Sunday personal input', () => {
       text: ref('new request'), cursor: ref(11), status: ref(status), sendMode: ref('queue'),
       attachments: ref<CoreInputItem[]>([]), connect: async () => undefined,
       startTurn: async () => { calls.push('start') },
+      pauseTurn: async () => { calls.push('pause') },
       resumeTurn: async () => { calls.push('resume') },
       steerTurn: async () => { calls.push('guide'); return {ok:true} },
       queueInput: async () => { calls.push('queue') },

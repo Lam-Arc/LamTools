@@ -68,22 +68,8 @@ class ConversationExportService:
                 messages = [(None, item) for item in raw] if isinstance(raw, list) else []
             else:
                 messages = [(row.created_at, row.message_json) for row in rows]
-        entries: list[TranscriptEntry] = []
-        previous: tuple[str, str] | None = None
-        for timestamp, message in messages:
-            if not isinstance(message, dict) or message.get("role") not in {"user", "assistant"}:
-                continue
-            text = _visible_text(message.get("content"))
-            if not text:
-                continue
-            role = str(message["role"])
-            # Repeated assistant deltas occasionally leak into legacy history;
-            # suppress only exact adjacent duplicates, preserving real repeats.
-            if previous == (role, text):
-                continue
-            previous = (role, text)
-            entries.append(TranscriptEntry(export_time(timestamp), role, text))
-        return TranscriptExport("lamtools.transcript", 1, _now(), thread_id, tuple(entries))
+        # Process the detached history snapshot without delaying the Core loop.
+        return await asyncio.to_thread(_build_transcript, thread_id, messages)
 
     async def full(self, thread_id: str, *, operation_id: str | None = None) -> FullConversationExport:
         export_id = operation_id or uuid.uuid4().hex[:8]
@@ -400,11 +386,34 @@ class ConversationExportService:
                 f"No captured model context is available for session {thread_id}; "
                 "run the session once before exporting Handoff"
             )
-        payload = sanitize_handoff_context(captured)
+        payload = await asyncio.to_thread(sanitize_handoff_context, captured)
         raw_context = payload.get("context")
         if not isinstance(raw_context, list):
             raise LookupError(f"Captured model context is invalid for session {thread_id}")
         return ContextHandoffExport(tuple(item for item in raw_context if isinstance(item, dict)))
+
+
+def _build_transcript(thread_id: str, messages: list[tuple[datetime | None, Any]]) -> TranscriptExport:
+    entries: list[TranscriptEntry] = []
+    previous: tuple[str, str] | None = None
+    for timestamp, message in messages:
+        if not isinstance(message, dict) or message.get("role") not in {"user", "assistant"}:
+            continue
+        role = str(message["role"])
+        # Every user message is a separate input, even if its text repeats
+        # or it contains only an attachment. It also ends the scope in which
+        # legacy assistant deltas may be duplicates.
+        if role == "user":
+            previous = None
+        text = _visible_text(message.get("content"))
+        if not text:
+            continue
+        # Preserve the existing assistant-delta cleanup within one exchange.
+        if role == "assistant" and previous == (role, text):
+            continue
+        previous = (role, text)
+        entries.append(TranscriptEntry(export_time(timestamp), role, text))
+    return TranscriptExport("lamtools.transcript", 1, _now(), thread_id, tuple(entries))
 
 
 def _now() -> str:

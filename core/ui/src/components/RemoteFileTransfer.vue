@@ -7,7 +7,7 @@ import { trapDialogTab } from '@/composables/trapDialogTab'
 import { formatBytes } from '@/transfer/shape'
 import type { RemoteFileTransferService, RemoteLibraryEntry } from '@/remote-desktop/file-transfer'
 
-const props = defineProps<{ service: RemoteFileTransferService; sendOnly?: boolean; targetName?: string; closeLabel?: string }>()
+const props = defineProps<{ service: RemoteFileTransferService; embedded?:boolean; sendOnly?: boolean; targetName?: string; closeLabel?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const backButton = ref<HTMLButtonElement>()
 const mode = ref('send')
@@ -87,7 +87,7 @@ async function download(entry: RemoteLibraryEntry) {
 
 <template>
   <!-- user:“文件传输：全屏页面（和libary合作）：发送文件/下载文件”+(保留远控会话，单独全屏浏览与选择文件)。 -->
-  <section class="remote-files" role="dialog" aria-modal="true" aria-label="文件传输" @keydown.esc.stop.prevent="emit('close')" @keydown.tab="trapDialogTab">
+  <section class="remote-files" :class="{'is-inline-transfer':embedded}" :role="embedded ? undefined : 'dialog'" :aria-modal="embedded ? undefined : true" aria-label="文件传输" @keydown.esc="!embedded && ($event.stopPropagation(),$event.preventDefault(),emit('close'))" @keydown.tab="!embedded && trapDialogTab($event)">
     <header class="remote-files__header">
       <button ref="backButton" type="button" class="btn btn--ghost" :aria-label="closeLabel || '返回远控'" @click="emit('close')"><ArrowLeft :size="20" aria-hidden="true" /></button>
       <div><h2>文件传输</h2><p v-if="targetName" class="remote-files__target">{{ targetName }}</p></div>
@@ -144,4 +144,5 @@ async function download(entry: RemoteLibraryEntry) {
 .remote-files__list button small { flex-shrink: 0; }
 .remote-files__error { color: var(--red, #f5555d); overflow-wrap: anywhere; }
 .remote-files__target { margin: 3px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.remote-files.is-inline-transfer{position:static;inset:auto;z-index:auto;padding:0;background:transparent;overflow:visible;}
 </style>

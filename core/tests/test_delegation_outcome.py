@@ -136,3 +136,83 @@ async def test_outcome_shell_http_and_skill_contract(tmp_path):
             assert len(state.json()["recent_outcomes"]) == 1
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["python", "rust"])
+async def test_mail_reused_id_cannot_silently_drop_new_report(tmp_path, monkeypatch, backend):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from lamtools_core.app.sunday_api import SundayApiKey, create_sunday_router
+    from lamtools_core.app.operation_catalog import OperationCatalog
+    from lamtools_core.sub_agent_supervisor import SubAgentSupervisor
+
+    if backend == "python":
+        monkeypatch.setenv("LAMTOOLS_DISABLE_RUST_DB", "1")
+    else:
+        monkeypatch.delenv("LAMTOOLS_DISABLE_RUST_DB", raising=False)
+    mailbox = tmp_path / "mailbox.db"
+    probe = SubAgentSupervisor(parent_thread_id="qa-probe", runner=None, database_path=mailbox)
+    try:
+        if backend == "rust" and probe._active_rust_db() is None:
+            pytest.skip("Native database library not available in this checkout")
+        assert (probe._active_rust_db() is not None) == (backend == "rust")
+    finally:
+        probe.release_db()
+
+    db = await open_core_app_db(tmp_path / "core.db")
+    try:
+        _, home = await db.project_store.ensure_protagonist(tmp_path / "home")
+        _, target, _ = await db.project_store.create_with_initial_session(tmp_path / "project")
+        ctx = context_for(db)
+        ctx.operations = OperationCatalog()
+        ctx.host.operation_handlers = lambda: {}
+        first, _ = await register_delegation(ctx, source=home.id, target=target.id,
+            target_title="Project", text="First task", client_id="first")
+        second, _ = await register_delegation(ctx, source=home.id, target=target.id,
+            target_title="Project", text="Second task", client_id="second")
+        key = SundayApiKey(tmp_path / "api.key")
+        app = FastAPI()
+        app.include_router(create_sunday_router(key=key, context=lambda: ctx, mailbox_path=mailbox))
+        auth = {"Authorization": "Bearer " + key.read()}
+        path = "/api/sunday/v1/operations/conversation.mail"
+        body = {"thread_id":home.id, "sender_thread_id":target.id,
+                "delegation_id":first, "text":"First verified report", "client_message_id":"report"}
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            async def post(data):
+                return await client.post(path, headers=auth, json=data)
+            result = await post(body)
+            assert result.status_code == 200, result.text
+            assert result.json()["status"] == "stored"
+            replay = await post(body)
+            assert replay.json()["status"] == "duplicate"
+            assert replay.json()["message_id"] == result.json()["message_id"]
+            # Both callers must learn that the original key already represents
+            # other evidence, rather than receiving a false delivery receipt.
+            conflicts = await asyncio.gather(
+                post({**body, "text":"Revised report"}),
+                post({**body, "delegation_id":second, "text":"Second verified report"}),
+            )
+            assert [r.status_code for r in conflicts] == [409, 409]
+            assert len(peek_wake_messages(mailbox, home.id)) == 1
+            fresh = await post({**body, "delegation_id":second,
+                                "text":"Second verified report", "client_message_id":"report-2"})
+            assert fresh.status_code == 200 and fresh.json()["status"] == "stored"
+            assert fresh.json()["message_id"] != result.json()["message_id"]
+            assert len(peek_wake_messages(mailbox, home.id)) == 2
+            from lamtools_core.sub_agent_supervisor import mark_mailbox_wake_delivered
+            mark_mailbox_wake_delivered(mailbox, home.id, [result.json()["message_id"]])
+            replay_after_delivery = await post(body)
+            assert replay_after_delivery.json() == replay.json()
+            # A retry never raises a second wake for already delivered mail.
+            assert len(peek_wake_messages(mailbox, home.id)) == 1
+            race = await asyncio.gather(
+                post({**body, "client_message_id":"race", "text":"Concurrent A"}),
+                post({**body, "client_message_id":"race", "text":"Concurrent B"}),
+            )
+            assert sorted(r.status_code for r in race) == [200, 409]
+            assert len(peek_wake_messages(mailbox, home.id)) == 2
+            ordinary = {k: v for k, v in body.items() if k != "delegation_id"}
+            assert (await post(ordinary)).status_code == 409
+    finally:
+        await db.close()

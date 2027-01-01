@@ -21,6 +21,7 @@ function runtime(config = defaultConfig()) {
     report: vi.fn(),
     notify: vi.fn(),
     openSessionPicker: vi.fn(),
+    customActions: {},
   })
 }
 

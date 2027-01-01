@@ -2,21 +2,21 @@
 
 由 `node scripts/ui-inventory.mjs` 从源码生成。范围包括 Sunday 桌面入口、界面及随附插件界面；不扫描移动端、官网、独立插件和归档。文件存在或匹配某种写法不等于该界面一定可达、组件可复用或存在缺陷。需要结合调用关系、实际状态和主题逐项核对。
 
-共 858 个文件。标记是粗略线索，不是问题数量：
+共 898 个文件。标记是粗略线索，不是问题数量：
 
-- button: 252
+- button: 264
 - checkbox: 42
-- switch: 28
+- switch: 31
 - range: 14
 - select: 50
-- dialog: 39
-- event: 336
-- grid: 220
-- flex: 235
-- animation: 119
-- reduced-motion: 152
-- theme: 238
-- tokens: 234
+- dialog: 36
+- event: 352
+- grid: 228
+- flex: 249
+- animation: 121
+- reduced-motion: 159
+- theme: 251
+- tokens: 236
 
 ## 原生控件候选
 
@@ -134,14 +134,19 @@
 | [core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowSwitchGuard.vue](../core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowSwitchGuard.vue) | button、dialog、event、grid、flex、theme、tokens |
 | [core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowTriggersPanel.vue](../core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowTriggersPanel.vue) | button、checkbox、range、select、event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowView.vue](../core/src/lamtools_core/plugins/bundled/workflow/ui/WorkflowView.vue) | button、dialog、event、grid、flex、animation、reduced-motion、theme、tokens |
+| [core/ui/arrange-lab.html](../core/ui/arrange-lab.html) | — |
 | [core/ui/composite-lab.html](../core/ui/composite-lab.html) | grid、flex、theme |
 | [core/ui/design-system.html](../core/ui/design-system.html) | — |
 | [core/ui/easynet-preview.html](../core/ui/easynet-preview.html) | — |
 | [core/ui/index-core.html](../core/ui/index-core.html) | — |
 | [core/ui/index.html](../core/ui/index.html) | — |
+| [core/ui/local-model-lab.html](../core/ui/local-model-lab.html) | flex、theme |
 | [core/ui/materials-lab.html](../core/ui/materials-lab.html) | animation、theme |
-| [core/ui/model-lab.html](../core/ui/model-lab.html) | — |
+| [core/ui/model-lab.html](../core/ui/model-lab.html) | flex、theme |
+| [core/ui/onboarding-lab.html](../core/ui/onboarding-lab.html) | — |
+| [core/ui/pairing-lab.html](../core/ui/pairing-lab.html) | — |
 | [core/ui/remote-ui-preview.html](../core/ui/remote-ui-preview.html) | — |
+| [core/ui/settings-lab.html](../core/ui/settings-lab.html) | — |
 | [core/ui/src/agents/subAgentDisplay.ts](../core/ui/src/agents/subAgentDisplay.ts) | — |
 | [core/ui/src/agents/subAgentProjection.ts](../core/ui/src/agents/subAgentProjection.ts) | — |
 | [core/ui/src/agents/subAgentTabs.ts](../core/ui/src/agents/subAgentTabs.ts) | — |
@@ -198,6 +203,7 @@
 | [core/ui/src/components/CommandPalette.vue](../core/ui/src/components/CommandPalette.vue) | button、event、grid、flex、theme、tokens |
 | [core/ui/src/components/ComposerBar.vue](../core/ui/src/components/ComposerBar.vue) | event、flex、reduced-motion、tokens |
 | [core/ui/src/components/ComposerDictation.vue](../core/ui/src/components/ComposerDictation.vue) | button、dialog、event、grid、flex、animation、reduced-motion、theme、tokens |
+| [core/ui/src/components/ComposerLocalModelAction.vue](../core/ui/src/components/ComposerLocalModelAction.vue) | button、event、flex、tokens |
 | [core/ui/src/components/context-menu/context-menu.ts](../core/ui/src/components/context-menu/context-menu.ts) | event |
 | [core/ui/src/components/context-menu/ContextMenuHost.vue](../core/ui/src/components/context-menu/ContextMenuHost.vue) | animation |
 | [core/ui/src/components/context-menu/ContextMenuItem.vue](../core/ui/src/components/context-menu/ContextMenuItem.vue) | button、event |
@@ -240,7 +246,7 @@
 | [core/ui/src/components/CoreRuntimeMenu.vue](../core/ui/src/components/CoreRuntimeMenu.vue) | button、event、grid、flex、theme、tokens |
 | [core/ui/src/components/CoreSendStopButton.vue](../core/ui/src/components/CoreSendStopButton.vue) | button、event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/components/CoreSessionTitleEditor.vue](../core/ui/src/components/CoreSessionTitleEditor.vue) | button、event、grid、theme、tokens |
-| [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue) | button、switch、select、event、grid、flex、theme、tokens |
+| [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue) | button、switch、select、event、grid、flex、reduced-motion、theme、tokens |
 | [core/ui/src/components/CoreSkillsEditor.vue](../core/ui/src/components/CoreSkillsEditor.vue) | button、switch、select、event、flex、reduced-motion、theme、tokens |
 | [core/ui/src/components/CoreSplitBrowser.vue](../core/ui/src/components/CoreSplitBrowser.vue) | button、event、grid、flex、theme、tokens |
 | [core/ui/src/components/CoreSplitContent.vue](../core/ui/src/components/CoreSplitContent.vue) | button、event、theme、tokens |
@@ -342,12 +348,12 @@
 | [core/ui/src/components/RailAction.vue](../core/ui/src/components/RailAction.vue) | button、event |
 | [core/ui/src/components/RealtimeModeEntry.vue](../core/ui/src/components/RealtimeModeEntry.vue) | button、switch、dialog、event、grid、flex、animation、reduced-motion、theme、tokens |
 | [core/ui/src/components/ReferenceItems.vue](../core/ui/src/components/ReferenceItems.vue) | button、event、grid、flex、animation、reduced-motion、theme、tokens |
-| [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue) | button、checkbox、switch、dialog、event、grid、flex、theme、tokens |
+| [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue) | button、checkbox、switch、event、grid、flex、theme、tokens |
 | [core/ui/src/components/RemoteConnectionProgress.vue](../core/ui/src/components/RemoteConnectionProgress.vue) | button、event、grid、flex、theme |
 | [core/ui/src/components/remoteConnectionServices.ts](../core/ui/src/components/remoteConnectionServices.ts) | — |
 | [core/ui/src/components/RemoteControlConsent.vue](../core/ui/src/components/RemoteControlConsent.vue) | button、event、flex、theme、tokens |
 | [core/ui/src/components/RemoteDesktopView.vue](../core/ui/src/components/RemoteDesktopView.vue) | button、dialog、event、grid、flex、theme、tokens |
-| [core/ui/src/components/RemoteFileTransfer.vue](../core/ui/src/components/RemoteFileTransfer.vue) | button、dialog、event、flex、theme、tokens |
+| [core/ui/src/components/RemoteFileTransfer.vue](../core/ui/src/components/RemoteFileTransfer.vue) | button、event、flex、theme、tokens |
 | [core/ui/src/components/RemoteNetworkStats.vue](../core/ui/src/components/RemoteNetworkStats.vue) | flex、tokens |
 | [core/ui/src/components/RemoteSessionControls.vue](../core/ui/src/components/RemoteSessionControls.vue) | button、checkbox、switch、range、select、event、grid、flex、reduced-motion、tokens |
 | [core/ui/src/components/RemoteToolDock.vue](../core/ui/src/components/RemoteToolDock.vue) | button、event、grid、flex、reduced-motion、tokens |
@@ -374,9 +380,14 @@
 | [core/ui/src/components/settingsSections.ts](../core/ui/src/components/settingsSections.ts) | — |
 | [core/ui/src/components/SettingsShell.vue](../core/ui/src/components/SettingsShell.vue) | button、event、animation、reduced-motion |
 | [core/ui/src/components/streamBlocks.ts](../core/ui/src/components/streamBlocks.ts) | — |
-| [core/ui/src/components/SundayAppDialog.vue](../core/ui/src/components/SundayAppDialog.vue) | button、dialog、event、grid、flex、animation、reduced-motion、theme、tokens |
+| [core/ui/src/components/SundayAppDialog.vue](../core/ui/src/components/SundayAppDialog.vue) | button、event、grid、flex、animation、reduced-motion、theme、tokens |
+| [core/ui/src/components/SundayDelegationPanel.vue](../core/ui/src/components/SundayDelegationPanel.vue) | button、event、grid、reduced-motion、theme |
+| [core/ui/src/components/SundayDelegationReceipt.vue](../core/ui/src/components/SundayDelegationReceipt.vue) | button、event、grid、reduced-motion、theme |
+| [core/ui/src/components/SundayHistoryPanel.vue](../core/ui/src/components/SundayHistoryPanel.vue) | button、event、grid、flex、theme |
 | [core/ui/src/components/SundayLogo.vue](../core/ui/src/components/SundayLogo.vue) | event、grid、animation、reduced-motion |
-| [core/ui/src/components/SundayPersonalStatusCard.vue](../core/ui/src/components/SundayPersonalStatusCard.vue) | button、event、grid、flex、theme |
+| [core/ui/src/components/SundayOutcomeReceipt.vue](../core/ui/src/components/SundayOutcomeReceipt.vue) | button、event、grid、flex、reduced-motion、theme、tokens |
+| [core/ui/src/components/SundayPersonalCenter.vue](../core/ui/src/components/SundayPersonalCenter.vue) | button、event、grid、flex、theme |
+| [core/ui/src/components/SundayPersonalStatusCard.vue](../core/ui/src/components/SundayPersonalStatusCard.vue) | button、event、flex、theme |
 | [core/ui/src/components/SundayProgress.vue](../core/ui/src/components/SundayProgress.vue) | — |
 | [core/ui/src/components/SundayProtagonistEntry.vue](../core/ui/src/components/SundayProtagonistEntry.vue) | button、event、grid、flex |
 | [core/ui/src/components/SundayRange.vue](../core/ui/src/components/SundayRange.vue) | range、event |
@@ -404,6 +415,7 @@
 | [core/ui/src/composables/index.ts](../core/ui/src/composables/index.ts) | — |
 | [core/ui/src/composables/radioGroupKeyboard.ts](../core/ui/src/composables/radioGroupKeyboard.ts) | button |
 | [core/ui/src/composables/sessionFusion.ts](../core/ui/src/composables/sessionFusion.ts) | — |
+| [core/ui/src/composables/sundayDialogStack.ts](../core/ui/src/composables/sundayDialogStack.ts) | — |
 | [core/ui/src/composables/trapDialogTab.ts](../core/ui/src/composables/trapDialogTab.ts) | — |
 | [core/ui/src/composables/useAssistantDisplayPreferences.ts](../core/ui/src/composables/useAssistantDisplayPreferences.ts) | — |
 | [core/ui/src/composables/useCompletionReminders.ts](../core/ui/src/composables/useCompletionReminders.ts) | event |
@@ -442,6 +454,7 @@
 | [core/ui/src/composables/useSessionFusion.ts](../core/ui/src/composables/useSessionFusion.ts) | event |
 | [core/ui/src/composables/useSettingsDraftGuard.ts](../core/ui/src/composables/useSettingsDraftGuard.ts) | — |
 | [core/ui/src/composables/useShellLayout.ts](../core/ui/src/composables/useShellLayout.ts) | event、theme |
+| [core/ui/src/composables/useSidebarOrderSync.ts](../core/ui/src/composables/useSidebarOrderSync.ts) | — |
 | [core/ui/src/composables/useSundayDelegations.ts](../core/ui/src/composables/useSundayDelegations.ts) | — |
 | [core/ui/src/composables/useTheme.ts](../core/ui/src/composables/useTheme.ts) | — |
 | [core/ui/src/composables/useThemeStudio.ts](../core/ui/src/composables/useThemeStudio.ts) | — |
@@ -481,16 +494,32 @@
 | [core/ui/src/data/provider-presets.ts](../core/ui/src/data/provider-presets.ts) | — |
 | [core/ui/src/data/providerSetup.ts](../core/ui/src/data/providerSetup.ts) | — |
 | [core/ui/src/data/theme-presets.ts](../core/ui/src/data/theme-presets.ts) | — |
+| [core/ui/src/demo/arrange-lab.ts](../core/ui/src/demo/arrange-lab.ts) | — |
+| [core/ui/src/demo/ArrangeLab.vue](../core/ui/src/demo/ArrangeLab.vue) | button、event、flex、theme |
 | [core/ui/src/demo/composite-lab.ts](../core/ui/src/demo/composite-lab.ts) | — |
+| [core/ui/src/demo/local-model-lab-state.ts](../core/ui/src/demo/local-model-lab-state.ts) | — |
+| [core/ui/src/demo/local-model-lab.ts](../core/ui/src/demo/local-model-lab.ts) | event |
 | [core/ui/src/demo/materials-lab.ts](../core/ui/src/demo/materials-lab.ts) | — |
+| [core/ui/src/demo/model-catalog-lab-mutations.ts](../core/ui/src/demo/model-catalog-lab-mutations.ts) | — |
 | [core/ui/src/demo/model-catalog-lab.ts](../core/ui/src/demo/model-catalog-lab.ts) | — |
+| [core/ui/src/demo/onboarding-lab.ts](../core/ui/src/demo/onboarding-lab.ts) | — |
+| [core/ui/src/demo/OnboardingLab.vue](../core/ui/src/demo/OnboardingLab.vue) | button、switch、event、grid、flex、theme |
+| [core/ui/src/demo/pairing-lab.ts](../core/ui/src/demo/pairing-lab.ts) | — |
+| [core/ui/src/demo/PairingLab.vue](../core/ui/src/demo/PairingLab.vue) | button、switch、dialog、event、grid、flex、theme |
+| [core/ui/src/demo/settings-lab-state.ts](../core/ui/src/demo/settings-lab-state.ts) | — |
+| [core/ui/src/demo/settings-lab.ts](../core/ui/src/demo/settings-lab.ts) | — |
+| [core/ui/src/demo/SettingsLab.vue](../core/ui/src/demo/SettingsLab.vue) | button、event、flex、theme |
 | [core/ui/src/demo/thinking-lab.ts](../core/ui/src/demo/thinking-lab.ts) | — |
+| [core/ui/src/demo/voice-lab-state.ts](../core/ui/src/demo/voice-lab-state.ts) | — |
+| [core/ui/src/demo/voice-lab.ts](../core/ui/src/demo/voice-lab.ts) | — |
+| [core/ui/src/demo/VoiceLab.vue](../core/ui/src/demo/VoiceLab.vue) | button、event、flex、theme |
 | [core/ui/src/design-system/AccountPreview.vue](../core/ui/src/design-system/AccountPreview.vue) | checkbox、grid、tokens |
 | [core/ui/src/design-system/ComposerPreview.vue](../core/ui/src/design-system/ComposerPreview.vue) | event |
 | [core/ui/src/design-system/DirectCallPreview.vue](../core/ui/src/design-system/DirectCallPreview.vue) | checkbox |
 | [core/ui/src/design-system/ExecutionControlsPreview.vue](../core/ui/src/design-system/ExecutionControlsPreview.vue) | checkbox、grid、theme、tokens |
 | [core/ui/src/design-system/FirstRunPreview.vue](../core/ui/src/design-system/FirstRunPreview.vue) | button、checkbox、event、grid、flex、tokens |
 | [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue) | button、checkbox、switch、range、select、event、grid、flex、theme、tokens |
+| [core/ui/src/design-system/LibraryJourneyPreview.vue](../core/ui/src/design-system/LibraryJourneyPreview.vue) | button、event、flex |
 | [core/ui/src/design-system/libraryPreviewData.ts](../core/ui/src/design-system/libraryPreviewData.ts) | — |
 | [core/ui/src/design-system/LightboxPreview.vue](../core/ui/src/design-system/LightboxPreview.vue) | button、event |
 | [core/ui/src/design-system/main.ts](../core/ui/src/design-system/main.ts) | theme |
@@ -499,6 +528,7 @@
 | [core/ui/src/design-system/MotionPreview.vue](../core/ui/src/design-system/MotionPreview.vue) | button、checkbox、select、event、grid、flex、theme、tokens |
 | [core/ui/src/design-system/NetworkHomePreview.vue](../core/ui/src/design-system/NetworkHomePreview.vue) | checkbox、grid、tokens |
 | [core/ui/src/design-system/NetworkInspectionPreview.vue](../core/ui/src/design-system/NetworkInspectionPreview.vue) | grid、tokens |
+| [core/ui/src/design-system/NetworkJourneyPreview.vue](../core/ui/src/design-system/NetworkJourneyPreview.vue) | switch、grid、flex |
 | [core/ui/src/design-system/NetworkProxyPreview.vue](../core/ui/src/design-system/NetworkProxyPreview.vue) | checkbox、grid、tokens |
 | [core/ui/src/design-system/NetworkSettingsPreview.vue](../core/ui/src/design-system/NetworkSettingsPreview.vue) | grid、tokens |
 | [core/ui/src/design-system/NetworkTransferPreview.vue](../core/ui/src/design-system/NetworkTransferPreview.vue) | checkbox、grid、tokens |
@@ -526,7 +556,7 @@
 | [core/ui/src/file-library/client.ts](../core/ui/src/file-library/client.ts) | event |
 | [core/ui/src/file-library/device-transfer.ts](../core/ui/src/file-library/device-transfer.ts) | — |
 | [core/ui/src/file-library/DeviceFiles.vue](../core/ui/src/file-library/DeviceFiles.vue) | button、event、grid、flex、theme、tokens |
-| [core/ui/src/file-library/DeviceFileTransfer.vue](../core/ui/src/file-library/DeviceFileTransfer.vue) | button、dialog、event、grid、flex、theme |
+| [core/ui/src/file-library/DeviceFileTransfer.vue](../core/ui/src/file-library/DeviceFileTransfer.vue) | button、event、grid、flex、theme |
 | [core/ui/src/file-library/DownloadList.vue](../core/ui/src/file-library/DownloadList.vue) | button、event、grid |
 | [core/ui/src/file-library/mobile-file-list.css](../core/ui/src/file-library/mobile-file-list.css) | grid、flex、theme、tokens |
 | [core/ui/src/file-library/paired-image-preview.ts](../core/ui/src/file-library/paired-image-preview.ts) | — |
@@ -560,7 +590,9 @@
 | [core/ui/src/helpers/providerTemplateEntry.ts](../core/ui/src/helpers/providerTemplateEntry.ts) | — |
 | [core/ui/src/helpers/questionGroupAnswered.ts](../core/ui/src/helpers/questionGroupAnswered.ts) | — |
 | [core/ui/src/helpers/questionGroupCopy.ts](../core/ui/src/helpers/questionGroupCopy.ts) | — |
+| [core/ui/src/helpers/receiptGroups.ts](../core/ui/src/helpers/receiptGroups.ts) | — |
 | [core/ui/src/helpers/referenceActions.ts](../core/ui/src/helpers/referenceActions.ts) | — |
+| [core/ui/src/helpers/remoteConnectionFeedback.ts](../core/ui/src/helpers/remoteConnectionFeedback.ts) | — |
 | [core/ui/src/helpers/runtimeSteps.ts](../core/ui/src/helpers/runtimeSteps.ts) | — |
 | [core/ui/src/helpers/runtimeStepStatus.ts](../core/ui/src/helpers/runtimeStepStatus.ts) | — |
 | [core/ui/src/helpers/settingsDeepLink.ts](../core/ui/src/helpers/settingsDeepLink.ts) | event |
@@ -734,6 +766,7 @@
 | [core/ui/src/speech/replyPlayback.ts](../core/ui/src/speech/replyPlayback.ts) | — |
 | [core/ui/src/speech/speechReplayPoint.ts](../core/ui/src/speech/speechReplayPoint.ts) | — |
 | [core/ui/src/speech/spokenAnswer.ts](../core/ui/src/speech/spokenAnswer.ts) | — |
+| [core/ui/src/speech/spokenMath.ts](../core/ui/src/speech/spokenMath.ts) | — |
 | [core/ui/src/speech/subtitleVoicePreference.ts](../core/ui/src/speech/subtitleVoicePreference.ts) | — |
 | [core/ui/src/split/browserAddress.ts](../core/ui/src/split/browserAddress.ts) | — |
 | [core/ui/src/split/browserErrorText.ts](../core/ui/src/split/browserErrorText.ts) | — |
@@ -862,9 +895,15 @@
 | [core/ui/src/tray/tray-menu.css](../core/ui/src/tray/tray-menu.css) | grid、flex、reduced-motion、tokens |
 | [core/ui/src/tray/TrayPanel.vue](../core/ui/src/tray/TrayPanel.vue) | button、switch、event |
 | [core/ui/src/types.ts](../core/ui/src/types.ts) | — |
+| [core/ui/src/ui-lab/art-directions.css](../core/ui/src/ui-lab/art-directions.css) | event、grid、flex、animation、reduced-motion、theme |
+| [core/ui/src/ui-lab/art-directions.ts](../core/ui/src/ui-lab/art-directions.ts) | — |
+| [core/ui/src/ui-lab/art-symbols.css](../core/ui/src/ui-lab/art-symbols.css) | — |
+| [core/ui/src/ui-lab/cinematic-themes.css](../core/ui/src/ui-lab/cinematic-themes.css) | event、animation、reduced-motion |
 | [core/ui/src/ui-lab/demoFiles.ts](../core/ui/src/ui-lab/demoFiles.ts) | — |
 | [core/ui/src/ui-lab/Lab.vue](../core/ui/src/ui-lab/Lab.vue) | button、switch、event、grid、flex、theme |
 | [core/ui/src/ui-lab/main.ts](../core/ui/src/ui-lab/main.ts) | — |
+| [core/ui/src/ui-lab/material-surface.ts](../core/ui/src/ui-lab/material-surface.ts) | event、reduced-motion |
+| [core/ui/src/ui-lab/personalCenterFixture.ts](../core/ui/src/ui-lab/personalCenterFixture.ts) | — |
 | [core/ui/src/uiRegistry/index.ts](../core/ui/src/uiRegistry/index.ts) | — |
 | [core/ui/src/uiRegistry/registry.ts](../core/ui/src/uiRegistry/registry.ts) | — |
 | [core/ui/src/uiRegistry/types.ts](../core/ui/src/uiRegistry/types.ts) | — |
@@ -890,3 +929,4 @@
 | [core/ui/src/workspace/yieldMotion.ts](../core/ui/src/workspace/yieldMotion.ts) | — |
 | [core/ui/thinking-lab.html](../core/ui/thinking-lab.html) | grid、flex、theme |
 | [core/ui/ui-lab.html](../core/ui/ui-lab.html) | — |
+| [core/ui/voice-lab.html](../core/ui/voice-lab.html) | — |

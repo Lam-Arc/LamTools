@@ -93,7 +93,7 @@ def test_invalid_attachment_session_reports_not_found(client):
     assert result.status_code == 404, result.text
 
 
-def test_attachment_list_path_resolution_is_off_loop(client, monkeypatch):
+def test_attachment_list_does_not_resolve_registered_path_again(client, monkeypatch):
     item = upload(client, "notes.txt", b"hello", "text/plain")
     original = Path.resolve
     called = []
@@ -114,7 +114,7 @@ def test_attachment_list_path_resolution_is_off_loop(client, monkeypatch):
     response = client.get("/api/core/sessions/s/attachments")
     assert response.status_code == 200, response.text
     assert response.json()["attachments"][0]["path"] == item["path"]
-    assert event_loop and called and all(t != event_loop[0] for t in called)
+    assert event_loop and not called
 
 
 def test_attachment_download_disk_probe_is_off_loop(client, monkeypatch):
@@ -195,3 +195,46 @@ def test_attachment_download_storage_failure_is_retryable(client, monkeypatch):
     response = client.get(f"/api/core/attachments/{item['id']}/download")
     assert response.status_code == 503, response.text
     assert response.json()["detail"] == "Attachment storage unavailable"
+
+def _replace_with_symlink(path, target):
+    path.unlink()
+    try:
+        path.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation not available")
+
+@pytest.mark.parametrize("replacement", ["loop", "directory", "different_extension", "same_extension"])
+def test_attachment_stale_path_metadata_and_open(client, monkeypatch, tmp_path, replacement):
+    item = upload(client, "notes.txt", b"hello", "text/plain")
+    path = Path(item["path"])
+    opened = []
+    monkeypatch.setattr(attachment, "open_with_default_app", opened.append)
+    if replacement == "directory":
+        path.unlink()
+        path.mkdir()
+    elif replacement == "loop":
+        _replace_with_symlink(path, path)
+    else:
+        suffix = ".bat" if replacement == "different_extension" else ".txt"
+        target = tmp_path / ("replacement" + suffix)
+        target.write_bytes(b"replacement")
+        _replace_with_symlink(path, target)
+    listing = client.get("/api/core/sessions/s/attachments")
+    assert listing.status_code == 200, listing.text
+    assert listing.json()["attachments"][0]["path"] == item["path"]
+    preview = client.get(f"/api/core/attachments/{item['id']}/preview")
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["path"] == item["path"]
+    if replacement in {"directory", "loop"}:
+        assert preview.json()["error_code"] == ("file_missing" if replacement == "directory" else "file_unreadable")
+    result = client.post(f"/api/core/attachments/{item['id']}/open")
+    expected = {"directory": 404, "loop": 400, "different_extension": 400, "same_extension": 200}
+    assert result.status_code == expected[replacement], result.text
+    assert opened == ([target.resolve()] if replacement == "same_extension" else [])
+
+def test_reference_symlink_loop_is_a_client_error(client, tmp_path):
+    path = tmp_path / "loop.txt"
+    path.write_text("temporary")
+    _replace_with_symlink(path, path)
+    response = client.post("/api/core/sessions/s/attachments/reference", json={"path": str(path)})
+    assert response.status_code == 400, response.text

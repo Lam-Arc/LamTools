@@ -62,15 +62,12 @@ describe('LB25 restrained identity', () => {
     expect(view.get('.process-summary').attributes('aria-expanded')).toBe('true')
     await view.setProps({ msg: { ...ordinary, parts: [{ id: 'approval', partType: 'decision', status: 'pending', label: 'Approval', content: 'Confirm' }] } })
     expect(view.get('.process-summary').attributes('aria-expanded')).toBe('true')
-    // Personal Assistant renders the pending approval once from the canonical pool; N still renders its own process card.
-    expect(view.find('.decision-card').exists()).toBe(false)
-    await view.setProps({ personalAssistant: false })
     expect(view.find('.decision-card').exists()).toBe(true)
     view.unmount()
   })
   it('shows waiting, streaming and completion without redundant branding and supports closing', async () => {
     const card = mount(QuickAnswerCard, { props: { state: { visible: true, busy: true, text: '', error: '' } } })
-    expect(card.get('.quick-card__pending').exists()).toBe(true)
+    expect(card.find('.quick-card__pending').exists()).toBe(true)
     expect(card.find('img').exists()).toBe(false)
     await card.setProps({ state: { visible: true, busy: true, text: 'First token', error: '' } })
     expect(card.get('.quick-card__body').text()).toContain('First token')

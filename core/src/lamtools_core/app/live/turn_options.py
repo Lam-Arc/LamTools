@@ -151,26 +151,37 @@ async def _resolve_turn_approval_policy(
     session_metadata: dict[str, Any] = {}
     session_store = getattr(getattr(context, "host", None), "session_store", None)
     if thread_id and session_store is not None:
-        try:
-            session = session_store.get(thread_id)
-            if inspect.isawaitable(session):
-                session = await session
-            raw_metadata = getattr(session, "metadata", None)
-            if isinstance(raw_metadata, dict):
-                session_metadata = dict(raw_metadata)
-                if "runtime_preferences" not in session_metadata:
-                    canonical = with_session_runtime_preferences(
-                        session_metadata,
-                        global_controls=global_value or global_controls,
-                    )
-                    patch = getattr(session_store, "patch", None)
-                    if persist_defaults and callable(patch):
+        # A read failure is not an empty/new conversation. Losing its metadata
+        # here can silently replace the saved approval tier, workspace and
+        # auxiliary-session policy with global defaults. Retry a read once;
+        # never accept work with unknown session settings.
+        for attempt in range(2):
+            try:
+                session = session_store.get(thread_id)
+                if inspect.isawaitable(session):
+                    session = await session
+                break
+            except Exception as exc:
+                if attempt:
+                    raise ValueError("Could not read conversation settings; retry the request") from exc
+        raw_metadata = getattr(session, "metadata", None)
+        if isinstance(raw_metadata, dict):
+            session_metadata = dict(raw_metadata)
+            if "runtime_preferences" not in session_metadata:
+                canonical = with_session_runtime_preferences(
+                    session_metadata,
+                    global_controls=global_value or global_controls,
+                )
+                patch = getattr(session_store, "patch", None)
+                if persist_defaults and callable(patch):
+                    # Do not retry a write with unknown commit status.
+                    try:
                         patched = patch(thread_id, metadata=canonical)
                         if inspect.isawaitable(patched):
                             await patched
-                    session_metadata = canonical
-        except Exception:
-            session_metadata = {}
+                    except Exception as exc:
+                        raise ValueError("Could not save conversation settings; retry the request") from exc
+                session_metadata = canonical
 
     preferences = session_runtime_preferences(
         session_metadata,

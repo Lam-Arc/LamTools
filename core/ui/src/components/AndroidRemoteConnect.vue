@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { t } from '@/i18n/index.ts'
 import DevicePairingSheet from '@/components/DevicePairingSheet.vue'
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PairedDevice } from '@/app/remoteSession'
 import RemoteConnectionProgress from '../../../ui/src/components/RemoteConnectionProgress.vue'
 import { RemoteConnectionTimeout } from '../../../ui/src/remote-desktop/connection-progress'
@@ -57,14 +57,15 @@ function change(next: Phase, message = '') {
   })
 }
 function schedule(ticket: string, attempt: number) {
-  if (document.visibilityState === 'hidden') return
+  if (disposed || dismissing || attempt !== generation || document.visibilityState === 'hidden') return
   if (Date.now() >= deadline) {
+    lastTicket = ''
     change('error', '这次确认等太久了。请在电脑上重新生成配对码。')
     return
   }
   timer = setTimeout(() => {
     timer = undefined
-    if (document.visibilityState !== 'hidden') void dial(ticket, attempt, true)
+    if (document.visibilityState !== 'hidden') void dial(ticket, attempt, undefined, true)
   }, 2_500)
 }
 function onVisibility() {
@@ -75,12 +76,14 @@ function onVisibility() {
     schedule(lastTicket, generation)
   }
 }
-async function dial(ticket: string, attempt: number, polling = false) {
-  if (attempt !== generation) return
-  if (!polling) change('connecting', props.device ? '正在连接这台电脑…' : '正在向电脑提交配对请求…')
-  const waitingForApproval = !polling && !props.device
+async function dial(ticket: string, attempt: number, device: PairedDevice | undefined, polling = false) {
+  if (disposed || dismissing || attempt !== generation) return
+  if (!polling) change('connecting', device ? '正在连接这台电脑…' : '正在向电脑提交配对请求…')
+  const explicitPair = !device
+  const waitingForApproval = !polling && explicitPair
   const budgetMs = polling ? Math.min(10_000, deadline - Date.now()) : waitingForApproval ? 120_000 : 40_000
   if (budgetMs <= 0) {
+    lastTicket = ''
     change('error', '这次确认等太久了。请在电脑上重新生成配对码。')
     return
   }
@@ -88,6 +91,7 @@ async function dial(ticket: string, attempt: number, polling = false) {
   currentDial = owner
   const start = () => invoke<DialResult>('p2p_connect', {
     ticket, name: androidPairingName(), timeoutMs: budgetMs,
+    ...(explicitPair ? { pairingIntent: true } : {}),
     ...(waitingForApproval ? { pairingAttempt: owner.id } : { connectAttempt: owner.id }),
   })
   let settled = false
@@ -102,7 +106,8 @@ async function dial(ticket: string, attempt: number, polling = false) {
       }
     }, owner.abort.signal)
     if (attempt !== generation || currentDial !== owner) return
-    if (!result?.peer || (props.device && result.peer !== props.device.id)) {
+    if (!result?.peer || (device && result.peer !== device.id)) {
+      lastTicket = ''
       retireDial(owner)
       change('error', '没能确认这台电脑。请返回设备列表重试。')
       return
@@ -111,7 +116,7 @@ async function dial(ticket: string, attempt: number, polling = false) {
     const handoff = reset()
     change('opening', '正在打开桌面…')
     try {
-      const opened = await props.complete({ peer: result.peer, ticket, resume: result.resume || '', name: result.name || props.device?.name || '电脑' })
+      const opened = await props.complete({ peer: result.peer, ticket, resume: result.resume || '', name: result.name || device?.name || '电脑' })
       if (!opened && handoff === generation) change('error', '设备已连接，但未能打开桌面。请重试。')
     } catch (error) {
       if (handoff === generation) change('error', error instanceof RemoteConnectionTimeout
@@ -121,20 +126,27 @@ async function dial(ticket: string, attempt: number, polling = false) {
     if (attempt !== generation) return
     if (!settled) retireDial(owner) // Native IPC exceeded the independent UI deadline.
     const message = remoteConnectMessage(error)
-    if (message.wait && !props.device) {
+    if (message.wait && explicitPair) {
       if (phase.value !== 'waiting') change('waiting', message.text)
       // Only an actual legacy pending refusal redials. A progress event never polls.
       schedule(ticket, attempt)
-    } else change('error', message.wait ? '这台电脑需要重新配对。' : message.text)
+    } else {
+      if (Date.now() >= deadline || /拒绝|撤销|撤权|移除授权|过期|已使用|已经用过|失效|pairing_rejected|device_revoked|expired|used ticket/i.test(String(error))) {
+        lastTicket = ''
+      }
+      change('error', message.wait ? '这台电脑需要重新配对。' : message.text)
+    }
   } finally {
     if (currentDial === owner) currentDial = undefined
   }
 }
-function connect(ticket: string) {
-  if (currentDial || !ticket) return
-  lastTicket = ticket
+function connect(ticket: string, device?: PairedDevice) {
+  if (currentDial || !ticket || disposed || dismissing) return
+  // Only a user-entered or scanned invitation may be retried as a new pair.
+  // A remembered address never inherits that consent from later UI state.
+  lastTicket = device ? '' : ticket
   deadline = Date.now() + 120_000
-  void dial(ticket, reset())
+  void dial(ticket, reset(), device)
 }
 async function connectPaired() {
   const device = props.device
@@ -148,7 +160,7 @@ async function connectPaired() {
     if (result === 'dial-in-progress') {
       change('error', '未能准备这台电脑的连接，请重试。')
     } else if (device.ticket) {
-      connect(device.ticket)
+      connect(device.ticket, device)
     } else {
       change('error', '没有可用的设备配对记录，请返回后重新配对。')
     }
@@ -160,6 +172,7 @@ async function connectPaired() {
 async function scan() {
   if (phase.value === 'scanning' || currentDial) return
   const attempt = reset()
+  lastTicket = ''
   showCode.value = false
   change('scanning', '正在打开相机…')
   try {
@@ -192,6 +205,7 @@ function submitCode() {
 function dismiss() {
   if (dismissing) return
   dismissing = true
+  lastTicket = ''
   reset()
   retireDial()
   emit('close')
@@ -200,6 +214,15 @@ function onBack(event: Event) {
   event.preventDefault()
   void dismiss()
 }
+// user:“优化现有的，但是不加新功能”+(切换设备后丢弃上一次准备、拨号和等待中的回执，旧地址不能变成新配对码。)
+watch([() => props.device?.id, () => props.device?.ticket], () => {
+  reset()
+  retireDial()
+  lastTicket = ''
+  code.value = ''
+  showCode.value = false
+  change('error', props.device ? '设备已更换，请重试。' : '这台电脑需要重新配对。')
+})
 onMounted(() => {
   window.addEventListener('sunday:back', onBack)
   document.addEventListener('visibilitychange', onVisibility)

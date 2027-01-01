@@ -34,7 +34,7 @@ import MobileTopBar from '@/components/MobileTopBar.vue'
 
 // user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(展厅用真实控件预览手机首页和非空列表)。
 const active = ref<MobileNavKey>('chat')
-const pageNames = { workspace: '工作区', task: '任务', settings: '设置' }
+const pageNames = { sunday: 'Sunday', settings: '更多' }
 const empty = ref(false)
 const tablet = ref(false)
 const showEnvironment = ref(false)

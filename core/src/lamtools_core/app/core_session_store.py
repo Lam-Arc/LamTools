@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 
 from lamtools_core.plugin_system.session_visibility import PluginSessionVisibility, session_visibility_for_batch
 from lamtools_core.runtime_owner import state_row_is_live
@@ -23,7 +23,7 @@ from .core_db import (
     CoreCheckpointV2SessionHistory,
     CoreGoal, CoreHandoffContext, CoreHistoryEntry, CoreRestoreOperation, CoreRuntimeSession,
     CoreProject, CoreThreadSnapshot, CoreThreadSnapshotArtifact, CoreThreadSnapshotItem,
-    CoreThreadSnapshotTurn, CoreWorkspaceManifest,
+    CoreThreadSnapshotTurn, CoreThreadOutline, CoreWorkspaceManifest,
 )
 from .persistence_host import RevisionConflictError
 from .queue_state import effective_thread_status
@@ -932,24 +932,32 @@ async def delete_session_records(connection, session_ids: list[str]) -> None:
     # Older runs can leave history/snapshot rows after their runtime row has
     # already disappeared.  Discover the complete family from every table
     # carrying a session id so deletion is closed even without runtime rows.
-    family_queries = (
-        select(CoreRuntimeSession.thread_id),
-        select(CoreAppEvent.thread_id),
-        select(CoreHistoryEntry.thread_id),
-        select(CoreThreadSnapshotItem.thread_id),
-        select(CoreThreadSnapshot.thread_id),
-        select(CoreAttachment.session_id),
-        select(CoreGoal.thread_id),
-        select(CoreHandoffContext.thread_id),
+    family_columns = (
+        CoreRuntimeSession.thread_id,
+        CoreAppEvent.thread_id,
+        CoreHistoryEntry.thread_id,
+        CoreThreadSnapshotItem.thread_id,
+        CoreThreadSnapshotArtifact.thread_id,
+        CoreThreadSnapshotTurn.thread_id,
+        CoreThreadOutline.thread_id,
+        CoreThreadSnapshot.thread_id,
+        CoreAttachment.session_id,
+        CoreGoal.thread_id,
+        CoreHandoffContext.thread_id,
     )
-    for query in family_queries:
-        result = await connection.execute(query)
-        owned_ids.update(
-            str(value)
-            for (value,) in result.all()
-            if value is not None
-            and any(str(value) == root or str(value).startswith(root + ":sub:") for root in root_ids)
-        )
+    # IDs use binary SQLite collation. [root + ":sub:", root + ":sub;")
+    # is exactly the descendant prefix range, including nested children,
+    # without LIKE wildcards or case folding. Root IDs are already owned.
+    # Bound OR expression size for project deletions with many sessions.
+    roots = sorted(root_ids)
+    for column in family_columns:
+        for offset in range(0, len(roots), 100):
+            ranges = [
+                and_(column >= root + ":sub:", column < root + ":sub;")
+                for root in roots[offset:offset + 100]
+            ]
+            result = await connection.scalars(select(column).distinct().where(or_(*ranges)))
+            owned_ids.update(result.all())
     # 资料库可能还引用着某些附件（用户把这些上传归入了资料库）：删会话是删
     # 对话，不该带走已经入册的东西——被在册条目引用的附件行与文件都留下。
     referenced_attachment_ids = {
@@ -974,11 +982,7 @@ async def delete_session_records(connection, session_ids: list[str]) -> None:
     await connection.execute(delete(CoreThreadSnapshotItem).where(CoreThreadSnapshotItem.thread_id.in_(owned_ids)))
     await connection.execute(delete(CoreThreadSnapshotArtifact).where(CoreThreadSnapshotArtifact.thread_id.in_(owned_ids)))
     await connection.execute(delete(CoreThreadSnapshotTurn).where(CoreThreadSnapshotTurn.thread_id.in_(owned_ids)))
-    if owned_ids:
-        await connection.execute(
-            text("DELETE FROM core_thread_outlines WHERE thread_id IN (" + ",".join(f":id{i}" for i in range(len(owned_ids))) + ")"),
-            {f"id{i}": v for i, v in enumerate(owned_ids)},
-        )
+    await connection.execute(delete(CoreThreadOutline).where(CoreThreadOutline.thread_id.in_(owned_ids)))
     await connection.execute(delete(CoreThreadSnapshot).where(CoreThreadSnapshot.thread_id.in_(owned_ids)))
     checkpoint_ids = select(CoreCheckpoint.id).where(CoreCheckpoint.root_session_id.in_(owned_ids))
     await connection.execute(delete(CoreCheckpointAttachmentRef).where(CoreCheckpointAttachmentRef.checkpoint_id.in_(checkpoint_ids)))

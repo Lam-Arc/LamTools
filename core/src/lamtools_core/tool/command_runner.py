@@ -83,8 +83,9 @@ def _run_background_subprocess_blocking(
     log_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "-", command.strip())[:48].strip("-") or "command"
-    stdout_path = log_dir / f"{stamp}-{safe_name}.out.log"
-    stderr_path = log_dir / f"{stamp}-{safe_name}.err.log"
+    log_id = uuid.uuid4().hex
+    stdout_path = log_dir / f"{stamp}-{safe_name}-{log_id}.out.log"
+    stderr_path = log_dir / f"{stamp}-{safe_name}-{log_id}.err.log"
     # user:“启动后台任务时会弹命令行窗，能不能隐藏掉？”+(后台命令同样不许弹窗；
     # 输出仍写 .out.log/.err.log 文件，日志与退出码读取完全不变)。
     from lamtools_core.win_spawn import creation_flags, startup_info
@@ -108,7 +109,10 @@ def _run_background_subprocess_blocking(
             errors="replace",
             creationflags=creationflags,
             startupinfo=startupinfo,
+            start_new_session=sys.platform != "win32",
         )
+        if sys.platform != "win32":
+            process._sunday_owned_posix_group = True
     except Exception as exc:
         stdout_handle.close()
         stderr_handle.close()
@@ -137,7 +141,7 @@ def _run_background_subprocess_blocking(
         )
     if cancel_event is None:
         time.sleep(0.5)
-    if process.poll() is not None:
+    def exited_result() -> _CommandExecution:
         # user:“该修修，该重构重构，有必要就重新设计架构或者迁到 Rust”+(后台日志同样限制预览内存，完整日志仍保留在磁盘)。
         stdout = _read_command_log(stdout_path)
         stderr = _read_command_log(stderr_path)
@@ -169,8 +173,17 @@ def _run_background_subprocess_blocking(
             metadata=metadata,
         )
 
+    if process.poll() is not None:
+        return exited_result()
+
     if http_probe is not None:
-        probe_result = _wait_for_background_http_probe(http_probe, cancel_event=cancel_event)
+        probe_result = _wait_for_background_http_probe(
+            http_probe, cancel_event=cancel_event, process=process,
+        )
+        # An HTTP response can belong to another process, and an owned process
+        # may exit while its readiness request is in flight.
+        if not (cancel_event is not None and cancel_event.is_set()) and process.poll() is not None:
+            return exited_result()
         if not probe_result.ok:
             _terminate_process_tree(process)
             stdout = _read_command_log(stdout_path)
@@ -219,6 +232,8 @@ def _run_background_subprocess_blocking(
                 stderr_log=str(stderr_path),
             )
         except Exception as exc:
+            if process.poll() is not None:
+                return exited_result()
             _terminate_process_tree(process)
             return _CommandExecution(
                 exit_code=1,
@@ -278,17 +293,30 @@ async def _run_background_subprocess(
             session_id=session_id,
             run_id=run_id,
             persistent=persistent,
+            cancel_event=cancel_event,
         )
     )
     try:
         return await asyncio.shield(future)
     except asyncio.CancelledError:
         cancel_event.set()
-        with contextlib.suppress(BaseException):
-            await asyncio.shield(future)
-        cleanup_run = getattr(process_registry, "cleanup_run", None)
-        if callable(cleanup_run):
-            cleanup_run(session_id, run_id)
+        async def drain_and_cleanup() -> None:
+            # The thread may still be registering its spawn handle. Never
+            # clean up before it has actually settled.
+            with contextlib.suppress(Exception):
+                await future
+            cleanup_run = getattr(process_registry, "cleanup_run", None)
+            if callable(cleanup_run):
+                await asyncio.to_thread(cleanup_run, session_id, run_id)
+
+        cleanup = asyncio.create_task(drain_and_cleanup())
+        while not cleanup.done():
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                # A second cancel must not abandon ownership cleanup.
+                continue
+        cleanup.result()
         raise
 
 def _looks_like_python_http_server(command: str) -> bool:
@@ -418,6 +446,7 @@ def _wait_for_background_http_probe(
     probe: _BackgroundHttpProbe,
     *,
     cancel_event: threading.Event | None = None,
+    process: subprocess.Popen | None = None,
 ) -> _BackgroundProbeResult:
     import urllib.error
     import urllib.request
@@ -444,6 +473,12 @@ def _wait_for_background_http_probe(
                 error="Command cancelled by user",
                 error_type="CancelledError",
                 metadata={"error_kind": "cancelled", "retryable": False},
+            )
+        if process is not None and process.poll() is not None:
+            return _BackgroundProbeResult(
+                ok=False,
+                error=f"Background command exited early with code {process.returncode}",
+                error_type="BackgroundExited",
             )
         try:
             with opener.open(probe.url, timeout=0.75) as response:
@@ -752,7 +787,7 @@ def _stored_shell_preference() -> str | None:
 
 def resolve_command_shell() -> CommandShell:
     if sys.platform != "win32":
-        return CommandShell(name="Direct POSIX execution", executable="", kind="direct")
+        return CommandShell(name="Direct POSIX execution (system sh for compound commands)", executable="", kind="direct")
     preference = _stored_shell_preference()
     # Preserve the old environment override only while there is no persisted
     # preference; a saved selection always wins.

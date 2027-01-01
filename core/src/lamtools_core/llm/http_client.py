@@ -21,6 +21,7 @@ import httpx
 from lamtools_core.config.network import httpx_client_kwargs
 from lamtools_core.llm import ChatMessage, LLMRequest, LLMResponse, LLMStreamEvent, LLMToolCall, normalize_usage
 from lamtools_core.llm.forensics import recorded_request, record_id, drain_recording
+from lamtools_core.llm.helpers import parse_tool_call_arguments, _tool_call_argument_metadata
 from lamtools_core.llm.reasoning import reasoning_level_from_legacy
 from lamtools_core.llm.session_affinity import provider_session_affinity
 from lamtools_core.llm.request_extensions import prepare_current
@@ -525,6 +526,9 @@ class CoreHttpLLMClient:
             raise self._provider_error(response.status_code, response.text[:300], response)
         await self._notify_request_sent(prepared)
         normalized = self._normalize_response(response.json(), model=prepared.model)
+        if normalized.get("error"):
+            await self._persist_usage(prepared, normalize_usage(normalized.get("usage")))
+            raise self._provider_error(502, str(normalized["error"]), response)
         result = LLMResponse(
             content=str(normalized.get("content") or ""),
             thinking=str(normalized.get("thinking") or ""),
@@ -573,6 +577,7 @@ class CoreHttpLLMClient:
                 await self._notify_request_sent(prepared)
                 route = {**self._cache_diagnostic_route(), "forensic_record_id": record_id(response)}
                 terminal_event = None
+                last_finish_reason = None
                 last_usage = None
                 recorded = False
                 gemini_tool_index = 0
@@ -600,7 +605,7 @@ class CoreHttpLLMClient:
                         terminal_event = LLMStreamEvent(
                             kind="done",
                             metadata={
-                                "finish_reason": "stop",
+                                "finish_reason": last_finish_reason or "stop",
                                 "cache_diagnostic_route": route,
                             },
                             provider_state=finalize_provider_stream_state(provider_state),
@@ -628,6 +633,8 @@ class CoreHttpLLMClient:
                             gemini_tool_index += len(event.metadata["tool_calls_delta"])
                         if event.usage is not None:
                             last_usage = event.usage
+                        if event.finish_reason:
+                            last_finish_reason = event.finish_reason
                         metadata = dict(event.metadata) if isinstance(event.metadata, dict) else {}
                         if event.kind in {"usage", "finish", "done"} or event.usage is not None:
                             metadata["cache_diagnostic_route"] = route
@@ -636,6 +643,12 @@ class CoreHttpLLMClient:
                             metadata=metadata,
                             provider_state=copy.deepcopy(provider_state),
                         )
+                        if event.kind == "error" and protocol in {"openai-responses", "responses"}:
+                            # Persist reported usage before handing control to a
+                            # consumer that may close immediately on failure.
+                            await flush_usage()
+                            yield event
+                            return
                         if event.kind == "done" and (self._http_pool is not None or record_id(response) is not None):
                             terminal_event = event
                             await _finish_terminal_response(response, lines, pooled=self._http_pool is not None)
@@ -1033,18 +1046,21 @@ def _llm_tool_calls_from_raw(raw_tool_calls: Any) -> list[LLMToolCall]:
         if not isinstance(item, dict):
             continue
         fn = item.get("function") if isinstance(item.get("function"), dict) else {}
-        args: Any = fn.get("arguments") or {}
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except json.JSONDecodeError:
-                args = {}
+        args: Any = fn.get("arguments")
+        if args is None:
+            args = "{}"
+        elif not isinstance(args, (str, dict)):
+            # Non-object JSON must not become an apparently valid empty call.
+            args = json.dumps(args, ensure_ascii=False)
         calls.append(
             LLMToolCall(
                 id=str(item.get("id") or uuid.uuid4().hex),
                 name=str(fn.get("name") or ""),
-                arguments=args if isinstance(args, dict) else {},
+                arguments=parse_tool_call_arguments(args),
                 raw=item,
+                # Same parse evidence as streamed tool calls. The existing
+                # kernel guard rejects bad arguments before tool dispatch.
+                metadata=_tool_call_argument_metadata(args),
             )
         )
     return calls

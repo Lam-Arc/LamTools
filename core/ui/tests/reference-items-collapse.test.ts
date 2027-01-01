@@ -54,7 +54,8 @@ describe('outcome files collapse', () => {
     await flushPromises()
 
     await vi.waitFor(() => {
-      expect(wrapper.get('[data-reference-toggle] .reference-item-error').exists()).toBe(true)
+      // user:“不要改别人要实现的功能”+(折叠时仍应展示文件错误。)
+      expect(wrapper.find('[data-reference-toggle] .reference-item-error').exists()).toBe(true)
     })
 
     await wrapper.get('[data-reference-toggle]').trigger('click')

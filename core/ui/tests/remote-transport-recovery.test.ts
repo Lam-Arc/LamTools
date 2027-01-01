@@ -175,6 +175,70 @@ describe('ordinary remote Workbench readiness', () => {
     expect(invoke).toHaveBeenCalledTimes(3)
   })
 
+
+  it.each(['call', 'status', 'dial', 'recovered-status'])('retiring a device during %s stops the old request from redialing or replaying', async phase => {
+    transport = new RemoteTransport('trusted-desk')
+    await transport.connect()
+    let release!: () => void
+    if (phase === 'call') {
+      vi.mocked(invoke).mockImplementationOnce(() => new Promise((_, reject) => { release = () => reject('old tunnel lost') }))
+    } else {
+      vi.mocked(invoke).mockRejectedValueOnce('old tunnel lost')
+    }
+    if (phase === 'status') {
+      vi.mocked(remoteStatus).mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(down) }))
+    } else {
+      vi.mocked(remoteStatus).mockResolvedValueOnce(down)
+    }
+    if (phase === 'dial') {
+      vi.mocked(ensureRemote).mockImplementationOnce(() => new Promise(resolve => { release = () => resolve('trusted-desk') }))
+    } else {
+      vi.mocked(ensureRemote).mockResolvedValueOnce('trusted-desk')
+    }
+    if (phase === 'recovered-status') {
+      vi.mocked(remoteStatus).mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(usable) }))
+    } else {
+      vi.mocked(remoteStatus).mockResolvedValueOnce(usable)
+    }
+    vi.mocked(invoke).mockResolvedValueOnce({ sessions: ['old-device-result'] })
+    const result = transport.request({ method: 'thread/list' }).then(
+      value => ({ value }), error => ({ error }),
+    )
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    await transport.close()
+    release()
+    expect(await result).toHaveProperty('error')
+    expect(invoke).toHaveBeenCalledOnce()
+    expect(ensureRemote).toHaveBeenCalledTimes(phase === 'dial' || phase === 'recovered-status' ? 1 : 0)
+  })
+
+  it('does not allow an old request to retry after the same transport is connected again', async () => {
+    await transport.connect()
+    let rejectOld!: (error: unknown) => void
+    vi.mocked(invoke).mockImplementationOnce(() => new Promise((_, reject) => { rejectOld = reject }))
+    vi.mocked(invoke).mockResolvedValue({ sessions: ['new-connection'] })
+    const pending = transport.request({ method: 'thread/list' }).then(value => ({ value }), error => ({ error }))
+    await vi.waitFor(() => expect(rejectOld).toBeTypeOf('function'))
+    await transport.close()
+    await transport.connect()
+    vi.mocked(remoteStatus).mockResolvedValueOnce(down).mockResolvedValueOnce(usable)
+    vi.mocked(ensureRemote).mockResolvedValueOnce('trusted-desk')
+    rejectOld('retired request')
+    expect(await pending).toHaveProperty('error')
+    expect(ensureRemote).not.toHaveBeenCalled()
+    expect(invoke).toHaveBeenCalledOnce()
+    await expect(transport.request({ method: 'thread/list' })).resolves.toEqual({ sessions: ['new-connection'] })
+    expect(invoke).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects newly queued calls and drops fire-and-forget frames after a transport is closed', async () => {
+    await transport.connect()
+    await transport.close()
+    vi.mocked(invoke).mockResolvedValue({ sessions: [] })
+    await expect(transport.request({ method: 'thread/list' })).rejects.toThrow()
+    transport.send({ type: 'notification', channel: 'rpc', method: 'initialized' })
+    expect(invoke).not.toHaveBeenCalled()
+  })
   it('unsubscribes all native events and ignores a delivery queued before close', async () => {
     await transport.connect()
     const layerEvent = listeners.get('p2p-state')

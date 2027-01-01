@@ -20,8 +20,11 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
+import os
 import re
 import sys
+import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -89,6 +92,42 @@ def slugify(value: str) -> str:
     """
     cleaned = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", str(value or "").strip(), flags=re.UNICODE).strip("-")
     return cleaned or "provider"
+
+
+def provider_id_from_name(name: str) -> str:
+    """Keep existing ASCII slugs and derive a valid stable ID for other names."""
+    slug = slugify(name)
+    try:
+        return validate_config_id("provider", slug)
+    except ValueError:
+        digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:16]
+        return f"provider-{digest}"
+
+
+def config_filename_taken(path: Path) -> bool:
+    if not path.parent.is_dir():
+        return False
+    return any(entry.name.casefold() == path.name.casefold() for entry in path.parent.iterdir())
+
+
+def atomic_create_config(path: Path, text: str) -> None:
+    """Publish a complete new file without replacing an existing file."""
+    # user:“优化现有的，但是不加新功能”+(模型和供应商使用同一种独占创建，避免并发覆盖。)
+    fd, temporary = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if os.name == "nt":
+            os.rename(temporary, path)  # Windows rename fails if the target exists.
+        else:
+            os.link(temporary, path)  # Link creation fails if the target exists.
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
 
 
 def mask_api_key(api_key: str) -> str:
@@ -357,12 +396,52 @@ class ProviderStore:
             return Path(work_root).resolve() / ".lam" / "config" / PROVIDERS_SUBDIR / f"{provider_id}{PROVIDER_FILENAME_SUFFIX}"
         return core_config_dir() / PROVIDERS_SUBDIR / f"{provider_id}{PROVIDER_FILENAME_SUFFIX}"
 
-    def write(self, provider: ProviderConfig, *, scope: str, work_root: str | None) -> Path:
+    def available_id(self, base: str, *, work_root: str | None) -> str:
+        """Choose a new ID without colliding with records or unreadable files."""
+        validate_config_id("provider", base)
+        taken = {provider.id.casefold() for provider in self.list_sync(work_root=work_root)}
+        candidate, suffix = base, 2
+        while candidate.casefold() in taken or config_filename_taken(
+            self.write_path(candidate, scope="global", work_root=work_root)
+        ):
+            tail = f"-{suffix}"
+            candidate = f"{base[:128 - len(tail)]}{tail}"
+            suffix += 1
+        return candidate
+
+    def rollback_created(self, provider: ProviderConfig, *, scope: str, work_root: str | None) -> None:
+        """Remove only the file this creation wrote, if it has not changed."""
         path = self.write_path(provider.id, scope=scope, work_root=work_root)
+        if not path.exists():
+            return
+        if path.read_bytes() != self._serialize(provider).encode("utf-8"):
+            raise ValueError("供应商配置已经变化，未回滚该文件")
+        path.unlink()
+        self._cached_signature = None
+        self._cached_providers = None
+
+    def write(
+        self, provider: ProviderConfig, *, scope: str, work_root: str | None, create_only: bool = False,
+        original: ProviderConfig | None = None,
+    ) -> Path:
+        path = self.write_path(provider.id, scope=scope, work_root=work_root)
+        if original is not None and Path(original.source_path) != path:
+            raise ValueError("供应商来源与目标文件不一致，未写入配置")
         path.parent.mkdir(parents=True, exist_ok=True)
         from lamtools_core.config.root import atomic_write_text
 
-        atomic_write_text(path, self._serialize(provider))
+        if create_only:
+            # user:“优化现有的，但是不加新功能”+(新增配置不得覆盖同名、大小写变体或无法解析的文件。)
+            if config_filename_taken(path):
+                raise ValueError("供应商配置文件已经存在，请刷新后重试")
+            atomic_create_config(path, self._serialize(provider))
+        else:
+            # user:“不要改别人要实现的功能”+(目标文件损坏或属于其他记录时保留原文件。)
+            if original is not None or path.exists() or path.is_symlink():
+                current = None if path.is_symlink() else self._parse(path)
+                if current is None or current.id != provider.id or (original is not None and current != original):
+                    raise ValueError("供应商配置文件已经变化，请刷新后重试")
+            atomic_write_text(path, self._serialize(provider))
         from .change_notice import mark_self_written
 
         mark_self_written(path)

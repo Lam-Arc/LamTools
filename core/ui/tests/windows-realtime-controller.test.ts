@@ -69,7 +69,7 @@ function harness({autoFrame = false} = {}) {
 
 it('lists the ordinary model records without starting native capture',async()=>{
   const f=harness()
-  expect(await f.route.modelOptions(['ordinary-vision','no','no',''])).toEqual([selected])
+  expect(await f.route.modelOptions?.(['ordinary-vision','no','no',''])).toEqual([selected])
   expect(f.bodies).toEqual([{action:'model_options',modelRecords:['ordinary-vision','no'],id:expect.stringMatching(/^[0-9a-f]{32}$/)}])
   expect(mock.native).not.toHaveBeenCalled()
   expect(mock.mic).not.toHaveBeenCalled()

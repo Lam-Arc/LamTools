@@ -98,7 +98,12 @@ function rotate() {
 function copySetup() {
   void run(async () => {
     const code = '$env:SUNDAY_API_MANIFEST = ' + "'" + keyFile.value.replace(/sunday-api\.key$/, 'sunday-api.json').replace(/'/g, "''") + "'\n$manifest = Get-Content -Raw -LiteralPath $env:SUNDAY_API_MANIFEST | ConvertFrom-Json\n" +
-      '$headers = @{ Authorization = "Bearer " + (Get-Content -Raw -LiteralPath $manifest.key_file).Trim() }\n' +
+      '$key = (Get-Content -Raw -LiteralPath $manifest.key_file).Trim()\n' +
+      '$headers = @{ Authorization = "Bearer " + $key }\n' +
+      'if ($manifest.requires_core_bearer) {\n' +
+      '    if (-not $env:LAMTOOLS_CORE_API_TOKEN) { throw "Core LAN authentication requires a separately authorized Core token." }\n' +
+      '    $headers = @{ Authorization = "Bearer " + $env:LAMTOOLS_CORE_API_TOKEN; "X-Sunday-API-Key" = $key }\n' +
+      '}\n' +
       'Invoke-RestMethod ($manifest.capability_base_url + "/capabilities") -Headers $headers'
     await navigator.clipboard.writeText(code)
     if (alive) message.value = '已复制 Shell 接入方式'

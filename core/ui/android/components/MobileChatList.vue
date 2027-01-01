@@ -231,6 +231,7 @@ interface GroupLike {
 
 const props = defineProps<{
   groups: GroupLike[]
+  preserveOrder?: boolean
   activeSessionId?: string
   /** 当前项目：只在它的分组标题上标「当前」，切换项目靠打开该项目的会话。 */
   activeProjectId?: string
@@ -350,7 +351,7 @@ const allEntries = computed<Entry[]>(() => {
       })
     }
   }
-  return list.sort((a, b) => (b.time > a.time ? 1 : -1))
+  return props.preserveOrder ? list : list.sort((a, b) => (b.time > a.time ? 1 : -1))
 })
 
 function matches(entry: Entry): boolean {

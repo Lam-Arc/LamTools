@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import type { ThemeData } from '@/helpers/theme'
 import CoreWorkspace from '@/components/CoreWorkspace.vue'
 import CoreWorkspaceTabDrawer from '@/components/CoreWorkspaceTabDrawer.vue'
 import CoreContentRoot from '@/components/CoreContentRoot.vue'
@@ -14,6 +15,22 @@ import { t } from '@/i18n'
 import '@/styles/split-workspace.css'
 import { useWorkspace } from '@/workspace/useWorkspace'
 import type { createSplitDocuments, SplitDocumentHandle, SplitDocumentState } from '@/split/documents'
+
+// user:“优化现有的，但是不加新功能”+(外壳挂载时会读取上次的布局，读完再应用展厅所选主题。)
+defineProps<{ theme: ThemeData }>()
+const shellReady = ref(false)
+const root = document.documentElement.style
+const titleBarKey = '--theme-titlebar-bg'
+const previousTitleBar = root.getPropertyValue(titleBarKey)
+const titleBarPriority = root.getPropertyPriority(titleBarKey)
+const themeMeta = document.querySelector('meta[name="theme-color"]')
+const previousMeta = themeMeta?.getAttribute('content')
+onMounted(() => { shellReady.value = true })
+onUnmounted(() => {
+  if (previousTitleBar) root.setProperty(titleBarKey, previousTitleBar, titleBarPriority)
+  if (previousMeta == null) themeMeta?.removeAttribute('content')
+  else themeMeta?.setAttribute('content', previousMeta)
+})
 
 // user:“直接渲染项目真实组件…交互测试”+(分屏及标签仅使用内存样例)。
 const controller = useWorkspace(ref('gallery-split'), undefined, undefined, { persist: false, onInsufficient: () => showToast('error', t('当前窗口太小，无法分屏')) })
@@ -85,7 +102,7 @@ function setDirty(id: string, value: boolean) { if (value) dirtyTabs.add(id); el
 <template>
   <div data-gallery-split>
     <!-- user:“也仅在左侧栏收起时播放”+(展厅与主程序一致，单纯切换 Browser 不强制收起)。 -->
-    <WorkspaceShell ref="demoShell" class="workspace-shell--split" :class="{ 'workspace-shell--main-replaced': Boolean(controller.state.mainTab) }" :style="shellGeometry" product-name="Sunday" platform="desktop" storage-key="sunday.gallery.workspace" compact-chrome hide-app-rail hide-composer :show-sidebar-header="false" :show-sidebar-search-action="false" :show-sidebar-plugins-action="false" :show-sidebar-settings-action="false" :show-right-panel="false">
+    <WorkspaceShell ref="demoShell" :theme="shellReady ? theme : undefined" class="workspace-shell--split" :class="{ 'workspace-shell--main-replaced': Boolean(controller.state.mainTab) }" :style="shellGeometry" product-name="Sunday" platform="desktop" storage-key="sunday.gallery.workspace" compact-chrome hide-app-rail hide-composer :show-sidebar-header="false" :show-sidebar-search-action="false" :show-sidebar-plugins-action="false" :show-sidebar-settings-action="false" :show-right-panel="false">
       <template #root-entry><CoreContentRoot :controller="controller" variant="axis" :browser-entries="browserMenuPreview"
         :select-layout="layout => demoShell?.switchWorkspaceLayout(controller.state.layout, layout, () => controller.setLayout(layout))" /></template>
       <template #root-utilities>

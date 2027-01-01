@@ -452,7 +452,8 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     const page = response.snapshot_page
     if (!isCoreSnapshot(page)) return false
     if (activeSessionId.value !== threadId) return false
-    return runtimeController.mergeSnapshotPage(page)
+    // user:“优化现有的，但是不加新功能”+(跳转旧消息后保留当前窗口的分页位置，继续补齐中间历史。)
+    return runtimeController.mergeSnapshotPage(page, { preserveHistoryCursor: true })
   }
 
   async function loadMoreHistory(): Promise<void> {

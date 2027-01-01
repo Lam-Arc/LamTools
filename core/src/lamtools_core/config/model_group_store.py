@@ -29,6 +29,10 @@ class ModelGroupRevisionConflict(RuntimeError):
     """Raised when a caller updates an out-of-date group catalog."""
 
 
+class ModelGroupRefreshError(ValueError):
+    """Memberships were committed, but the response could not be read."""
+
+
 @dataclass(frozen=True)
 class ModelGroup:
     id: str
@@ -149,7 +153,11 @@ class ModelGroupStore:
                 for order, model_id in enumerate(model_ids)
             )
             self._commit(data)
-            return self.snapshot()
+            # user:“不要改别人要实现的功能”+(重读失败仍需报错，但已经写入的分组不能再回滚关联模型。)
+            try:
+                return self.snapshot()
+            except Exception as exc:
+                raise ModelGroupRefreshError("分组已保存，但重新读取失败，请刷新检查") from exc
 
     def reorder(self, group_ids: Iterable[str], *, expected_revision: int | None = None) -> dict[str, Any]:
         requested = [validate_config_id("model group", item) for item in group_ids]

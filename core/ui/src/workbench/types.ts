@@ -3,6 +3,7 @@ import type {
   CoreAppEvent,
   CoreAppServerRuntimeClient,
   CoreAppSnapshot,
+  CoreAppThreadStatus,
   CoreAppServerThreadSwitchOptions,
   CoreSessionActivity,
   CoreSessionPhase,
@@ -88,7 +89,8 @@ export interface WorkbenchRuntime {
   snapshot: ComputedRef<CoreAppSnapshot | null>
   messages: Ref<CoreMessage[]>
   connectionState: ComputedRef<WorkbenchConnectionState>
-  turnState: ComputedRef<string>
+  // user:“优化现有的，但是不加新功能”+(保留回合选择器实际返回的状态范围，供状态卡准确显示)。
+  turnState: ComputedRef<CoreAppThreadStatus>
   activeTurnId: ComputedRef<string>
   turnActive: ComputedRef<boolean>
   /** Derived session activity: main agent running vs awaiting sub-agents. */

@@ -375,7 +375,7 @@ class DesktopModels(TideDeployment):
         self.dictation = None
         self.cache = root / "packages"
         self.download_call = None
-        self.pinned_transfer_manager = None
+        self._pinned_transfer_manager = None
         self.transfer = None
         self.storage = root / "storage.json"
         self.weights = root / "models"
@@ -725,28 +725,45 @@ class DesktopModels(TideDeployment):
         # cleanup even if the startup worker is cancelled by a concurrent stop.
         await finish_on_cancel(release_resources(), name="local-model-release")
 
+    @property
+    def pinned_transfer_manager(self):
+        return self._pinned_transfer_manager
+
+    @pinned_transfer_manager.setter
+    def pinned_transfer_manager(self, manager):
+        self._pinned_transfer_manager = manager
+        if manager is not None:
+            # user:“优化现有的，但是不加新功能”+(下载与推荐页共用现有来源冷却。)
+            manager.sources = self.sources
+
     async def _stop(self, reason: str = "user_stop"):
         async def stop():
             self._stop_intent = reason
+            worker = self.worker
+            if worker is not None and worker.done():
+                worker = None
             try:
-                if self.worker and not self.worker.done():
-                    if reason == "user_stop" and self.pinned_transfer_manager is not None:
-                        await self.pinned_transfer_manager.cancel_waiter(self.worker)
-                    self.worker.cancel()
-                    await asyncio.gather(self.worker, return_exceptions=True)
-                self._record_transfer(None)
-                await self._stop_job(reason)
+                if worker is not None and reason == "user_stop" and self.pinned_transfer_manager is not None:
+                    await self.pinned_transfer_manager.cancel_waiter(worker)
             finally:
-                self._stop_intent = None
-            if self.checker:
-                await asyncio.gather(self.checker, return_exceptions=True)
-                self.checker = None
-            self.phase = self.error = ""
-            self.error_diagnostic = ""
-            self.retry_work = None
-            self.progress = 0
-            self.plan = self.loading = None
-            self.spec = {}
+                # user:“优化现有的，但是不加新功能”+(下载控制失败或被取消时也要释放本次启动占用的资源。)
+                try:
+                    if worker is not None:
+                        worker.cancel()
+                        await asyncio.gather(worker, return_exceptions=True)
+                    self._record_transfer(None)
+                    await self._stop_job(reason)
+                finally:
+                    self._stop_intent = None
+                if self.checker:
+                    await asyncio.gather(self.checker, return_exceptions=True)
+                    self.checker = None
+                self.phase = self.error = ""
+                self.error_diagnostic = ""
+                self.retry_work = None
+                self.progress = 0
+                self.plan = self.loading = None
+                self.spec = {}
 
         # Keep the caller's manager lock until cancellation-safe cleanup ends.
         await finish_on_cancel(stop(), name="local-model-stop")
@@ -1169,6 +1186,16 @@ class DesktopModels(TideDeployment):
             if action == "verify":
                 self._verify()
                 return self._status()
+            if action in ("start_saved", "switch_saved"):
+                # Requests may be retried after a lost response or from another
+                # client. A start for the same stable ref is already admitted:
+                # return its observed status, never stop and reload that engine.
+                ref = args.get("ref")
+                if isinstance(ref, str) and ref:
+                    if ((self.active or {}).get("ref") == ref
+                            or (self.worker and not self.worker.done()
+                                and (self.loading or {}).get("ref") == ref)):
+                        return self._status()
             if action == "switch_saved":
                 # This button explicitly switches the single managed engine.
                 saved = self._saved_target(args.get("ref", ""))
@@ -1216,14 +1243,48 @@ class DesktopModels(TideDeployment):
                     raise ValueError("请先选择模型部署配置。")
                 ref = self.spec.get("libraryRef", self.spec.get("ref"))
                 records = self._registry()
-                saved = records[ref]
-                if self.spec["engine"] == "llama":
+                saved = records.get(ref)
+                if not saved:
+                    raise ValueError("模型记录已移除，请重新选择模型。")
+                spec = self.spec
+                if (not saved.get("path") or saved.get("engine") != spec["engine"]
+                        or Path(saved["path"]) != Path(spec["path"])
+                        or self.library_moves.get(ref, {}).get("state") == "moving"):
+                    raise ValueError("模型记录已变化，请重新选择模型部署配置。")
+
+                def validate_plan_files():
+                    # A saved configuration must still describe the exact files
+                    # inspected to create this plan, including optional vision.
+                    if spec["engine"] == "llama":
+                        def check(path, expected, message):
+                            try:
+                                file = _read_gguf(path)
+                                stat = file.stat()
+                            except (OSError, ValueError):
+                                raise ValueError(message) from None
+                            if (stat.st_size, stat.st_mtime_ns) != expected or str(file) != path:
+                                raise ValueError(message)
+                        check(spec["path"], (spec["size"], spec["modified"]), "模型文件已变化，请重新选择。")
+                        if spec.get("mmproj"):
+                            check(spec["mmproj"], spec["mmprojStamp"], "视觉权重文件已变化，请重新选择。")
+                    elif tide_compact.stamp_path(Path(spec["path"])) != spec["stamp"]:
+                        raise ValueError("模型文件已变化，请重新选择。")
+
+                if spec["engine"] == "llama":
                     cap = hub.MODELS[saved["hf"]].capability if saved.get("relocated") and saved.get("hf") in hub.MODELS else await asyncio.to_thread(read_context, Path(saved["path"]))
                     requested = cap.selected(args.get("context", self.plan.get("requestedContext", 0)))
-                    saved.update(backend=self.spec["backend"], requestedContext=requested,
-                                 context=requested or self.plan.get("recommendedContext"), mmproj=self.spec.get("mmproj", ""))
+                await asyncio.to_thread(validate_plan_files)
+                # Acquisition and background migration use their own locks.
+                # Merge into the current registry after the disk reads.
+                latest = self._registry()
+                if latest.get(ref) != saved or self.library_moves.get(ref, {}).get("state") == "moving":
+                    raise ValueError("模型记录已变化，请重新选择模型部署配置。")
+                records, saved = latest, latest[ref]
+                if spec["engine"] == "llama":
+                    saved.update(backend=spec["backend"], requestedContext=requested,
+                                 context=requested or self.plan.get("recommendedContext"), mmproj=spec.get("mmproj", ""))
                 else:
-                    saved.update(tide=True, context=tide_compact.CTX, storage=str(self.weights), visionEnabled=self.spec.get("visionEnabled", True))
+                    saved.update(tide=True, context=tide_compact.CTX, storage=str(self.weights), visionEnabled=spec.get("visionEnabled", True))
                 saved["configured"] = True
                 write_model_config(self.file, json.dumps(records, ensure_ascii=False))
                 self.plan, self.spec = None, {}

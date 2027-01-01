@@ -278,28 +278,27 @@ async def reconcile_open_interactions(
     state_store = context.host.runtime_state_store
     try:
         open_interactions = await store.list_open_interactions(thread_id=thread_id)
-    except BaseException:
+    except Exception:
         _logger.exception("[live:reconcile] interaction pool read failed")
         return 0
     closed = 0
     for interaction in open_interactions:
         owner_thread = interaction.thread_id
+        is_child = interaction.scope != "main"
+        state_owner = interaction.scope.split(":", 1)[-1] if is_child else owner_thread
         state = None
         try:
-            if state_store is not None and owner_thread:
-                state = await state_store.get(owner_thread)
-        except BaseException:
-            state = None
-        if interaction.scope != "main":
-            child_id = interaction.scope.split(":", 1)[-1]
-            child_state = None
-            try:
-                if state_store is not None and child_id:
-                    child_state = await state_store.get(child_id)
-            except BaseException:
-                child_state = None
-            if child_state is not None and str(
-                getattr(child_state, "status", "") or ""
+            if state_store is not None and state_owner:
+                state = await state_store.get(state_owner)
+        except Exception:
+            # A transient read failure is not evidence that the request is
+            # stale. Leave it answerable and let a later reconciliation retry.
+            # Cancellation is deliberately not swallowed.
+            _logger.exception("[live:reconcile] runtime state unavailable thread_id=%s", state_owner)
+            continue
+        if is_child:
+            if state is not None and str(
+                getattr(state, "status", "") or ""
             ) in {"waiting", "running", "interrupting"}:
                 continue
         else:

@@ -180,6 +180,10 @@
 
 - [core/src/lamtools_core/plugins/bundled/workflow/ui/index.ts](../core/src/lamtools_core/plugins/bundled/workflow/ui/index.ts)
 
+## core/ui/android/components/LocalFilesView.vue
+
+- [core/ui/src/design-system/LibraryJourneyPreview.vue](../core/ui/src/design-system/LibraryJourneyPreview.vue)（预览入口）
+
 ## core/ui/src/annotation/AnnotationToolbar.vue
 
 - [core/ui/src/pet/ui/CaptureEditor.vue](../core/ui/src/pet/ui/CaptureEditor.vue)
@@ -217,6 +221,7 @@
 ## core/ui/src/components/AssistantAvatarField.vue
 
 - [core/ui/src/components/CoreGeneralEditor.vue](../core/ui/src/components/CoreGeneralEditor.vue)
+- [core/ui/src/components/SundayPersonalCenter.vue](../core/ui/src/components/SundayPersonalCenter.vue)
 
 ## core/ui/src/components/AttachmentSourceMenu.vue
 
@@ -283,6 +288,10 @@
 - [core/ui/src/app/LamToolsApp.vue](../core/ui/src/app/LamToolsApp.vue)
 - [core/ui/src/design-system/ComposerPreview.vue](../core/ui/src/design-system/ComposerPreview.vue)（预览入口）
 
+## core/ui/src/components/ComposerLocalModelAction.vue
+
+- [core/ui/src/components/CoreModelThinkingMenu.vue](../core/ui/src/components/CoreModelThinkingMenu.vue)
+
 ## core/ui/src/components/context-menu/ContextMenuHost.vue
 
 - [core/ui/src/components/context-menu/index.ts](../core/ui/src/components/context-menu/index.ts)
@@ -315,6 +324,7 @@
 ## core/ui/src/components/CoreArrangeManager.vue
 
 - [core/ui/src/components/CoreAppPage.vue](../core/ui/src/components/CoreAppPage.vue)
+- [core/ui/src/demo/ArrangeLab.vue](../core/ui/src/demo/ArrangeLab.vue)（预览入口）
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
 - [core/ui/src/index.ts](../core/ui/src/index.ts)
 
@@ -347,6 +357,7 @@
 - [core/ui/src/components/RemoteSessionControls.vue](../core/ui/src/components/RemoteSessionControls.vue)
 - [core/ui/src/components/RightSidebarWidgetRenderer.vue](../core/ui/src/components/RightSidebarWidgetRenderer.vue)
 - [core/ui/src/components/SettingsDraftDialog.vue](../core/ui/src/components/SettingsDraftDialog.vue)
+- [core/ui/src/components/SundayHistoryPanel.vue](../core/ui/src/components/SundayHistoryPanel.vue)
 - [core/ui/src/components/ThemeStudio.vue](../core/ui/src/components/ThemeStudio.vue)
 - [core/ui/src/demo/composite-lab.ts](../core/ui/src/demo/composite-lab.ts)（预览入口）
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
@@ -409,6 +420,7 @@
 ## core/ui/src/components/CoreModelCatalog.vue
 
 - [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+- [core/ui/src/demo/model-catalog-lab.ts](../core/ui/src/demo/model-catalog-lab.ts)（预览入口）
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
 
 ## core/ui/src/components/CoreModelCatalogViewToggle.vue
@@ -504,7 +516,7 @@
 - [core/ui/src/components/CoreAppPage.vue](../core/ui/src/components/CoreAppPage.vue)
 - [core/ui/src/components/CoreProjectSettings.vue](../core/ui/src/components/CoreProjectSettings.vue)
 - [core/ui/src/components/CoreSubAgentEditor.vue](../core/ui/src/components/CoreSubAgentEditor.vue)
-- [core/ui/src/demo/model-catalog-lab.ts](../core/ui/src/demo/model-catalog-lab.ts)（预览入口）
+- [core/ui/src/demo/SettingsLab.vue](../core/ui/src/demo/SettingsLab.vue)（预览入口）
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
 - [core/ui/src/index.ts](../core/ui/src/index.ts)
 
@@ -632,10 +644,12 @@
 
 ## core/ui/src/components/DesktopLocalAcquisition.vue
 
+- [core/ui/src/components/ComposerLocalModelAction.vue](../core/ui/src/components/ComposerLocalModelAction.vue)
 - [core/ui/src/components/CoreModelCatalog.vue](../core/ui/src/components/CoreModelCatalog.vue)
 - [core/ui/src/components/DesktopLocalLibrary.vue](../core/ui/src/components/DesktopLocalLibrary.vue)
 - [core/ui/src/components/DesktopLocalModels.vue](../core/ui/src/components/DesktopLocalModels.vue)
 - [core/ui/src/components/model-catalog/localModelAdmission.ts](../core/ui/src/components/model-catalog/localModelAdmission.ts)
+- [core/ui/src/demo/local-model-lab-state.ts](../core/ui/src/demo/local-model-lab-state.ts)（预览入口）
 
 ## core/ui/src/components/DesktopLocalHub.vue
 
@@ -649,16 +663,19 @@
 
 - [core/ui/src/components/CoreModelCatalog.vue](../core/ui/src/components/CoreModelCatalog.vue)
 - [core/ui/src/components/OnboardingWizard.vue](../core/ui/src/components/OnboardingWizard.vue)
+- [core/ui/src/demo/local-model-lab.ts](../core/ui/src/demo/local-model-lab.ts)（预览入口）
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
 
 ## core/ui/src/components/DeviceConnectionCard.vue
 
 - [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue)
+- [core/ui/src/demo/PairingLab.vue](../core/ui/src/demo/PairingLab.vue)（预览入口）
 
 ## core/ui/src/components/DevicePairingSheet.vue
 
 - [core/ui/src/components/AndroidRemoteConnect.vue](../core/ui/src/components/AndroidRemoteConnect.vue)
 - [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue)
+- [core/ui/src/demo/PairingLab.vue](../core/ui/src/demo/PairingLab.vue)（预览入口）
 
 ## core/ui/src/components/DirectCallView.vue
 
@@ -810,6 +827,7 @@
 ## core/ui/src/components/LocalFilesView.vue
 
 - [core/ui/src/components/LibraryHomeView.vue](../core/ui/src/components/LibraryHomeView.vue)
+- [core/ui/src/design-system/LibraryJourneyPreview.vue](../core/ui/src/design-system/LibraryJourneyPreview.vue)（预览入口）
 
 ## core/ui/src/components/ManagedDownloads.vue
 
@@ -824,6 +842,7 @@
 - [core/ui/src/components/MemoryView.vue](../core/ui/src/components/MemoryView.vue)
 - [core/ui/src/components/MessageView.vue](../core/ui/src/components/MessageView.vue)
 - [core/ui/src/components/PlanLibraryView.vue](../core/ui/src/components/PlanLibraryView.vue)
+- [core/ui/src/components/SundayHistoryPanel.vue](../core/ui/src/components/SundayHistoryPanel.vue)
 - [core/ui/src/components/WikiView.vue](../core/ui/src/components/WikiView.vue)
 - [core/ui/src/index.ts](../core/ui/src/index.ts)
 - [core/ui/src/study/NotesManager.vue](../core/ui/src/study/NotesManager.vue)
@@ -844,6 +863,7 @@
 
 - [core/ui/src/components/ChatThread.vue](../core/ui/src/components/ChatThread.vue)
 - [core/ui/src/components/MessageView.vue](../core/ui/src/components/MessageView.vue)
+- [core/ui/src/components/SundayHistoryPanel.vue](../core/ui/src/components/SundayHistoryPanel.vue)
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
 
 ## core/ui/src/components/MobileBottomNav.vue
@@ -886,6 +906,7 @@
 ## core/ui/src/components/OnboardingWizard.vue
 
 - [core/ui/src/app/LamToolsApp.vue](../core/ui/src/app/LamToolsApp.vue)
+- [core/ui/src/demo/OnboardingLab.vue](../core/ui/src/demo/OnboardingLab.vue)（预览入口）
 
 ## core/ui/src/components/OperationTrustSettings.vue
 
@@ -1004,6 +1025,7 @@
 - [core/ui/src/components/AccountShell.vue](../core/ui/src/components/AccountShell.vue)
 - [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
 - [core/ui/src/components/RemoteDesktopView.vue](../core/ui/src/components/RemoteDesktopView.vue)
+- [core/ui/src/components/SundayPersonalCenter.vue](../core/ui/src/components/SundayPersonalCenter.vue)
 
 ## core/ui/src/components/RemoteConnectionProgress.vue
 
@@ -1121,10 +1143,12 @@
 ## core/ui/src/components/settings/SpeechRecognitionSettings.vue
 
 - [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+- [core/ui/src/demo/VoiceLab.vue](../core/ui/src/demo/VoiceLab.vue)（预览入口）
 
 ## core/ui/src/components/settings/SpeechSynthesisSettings.vue
 
 - [core/ui/src/components/CoreSettings.vue](../core/ui/src/components/CoreSettings.vue)
+- [core/ui/src/demo/VoiceLab.vue](../core/ui/src/demo/VoiceLab.vue)（预览入口）
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
 
 ## core/ui/src/components/settings/SundayApiSettings.vue
@@ -1151,13 +1175,37 @@
 - [core/ui/src/components/CoreWorkspaceTabs.vue](../core/ui/src/components/CoreWorkspaceTabs.vue)
 - [core/ui/src/components/ErrorFeedbackDialog.vue](../core/ui/src/components/ErrorFeedbackDialog.vue)
 - [core/ui/src/components/RemoteConnectionPanel.vue](../core/ui/src/components/RemoteConnectionPanel.vue)
-- [core/ui/src/components/SundayPersonalStatusCard.vue](../core/ui/src/components/SundayPersonalStatusCard.vue)
+- [core/ui/src/components/SundayDelegationPanel.vue](../core/ui/src/components/SundayDelegationPanel.vue)
+- [core/ui/src/components/SundayHistoryPanel.vue](../core/ui/src/components/SundayHistoryPanel.vue)
+- [core/ui/src/components/SundayPersonalCenter.vue](../core/ui/src/components/SundayPersonalCenter.vue)
 - [core/ui/src/preview/easynet-preview.ts](../core/ui/src/preview/easynet-preview.ts)
 - [core/ui/src/ui-lab/Lab.vue](../core/ui/src/ui-lab/Lab.vue)
+
+## core/ui/src/components/SundayDelegationPanel.vue
+
+- [core/ui/src/components/SundayPersonalCenter.vue](../core/ui/src/components/SundayPersonalCenter.vue)
+- [core/ui/src/components/SundayPersonalStatusCard.vue](../core/ui/src/components/SundayPersonalStatusCard.vue)
+
+## core/ui/src/components/SundayDelegationReceipt.vue
+
+- [core/ui/src/components/ChatThread.vue](../core/ui/src/components/ChatThread.vue)
+
+## core/ui/src/components/SundayHistoryPanel.vue
+
+- [core/ui/src/app/LamToolsApp.vue](../core/ui/src/app/LamToolsApp.vue)
+- [core/ui/src/components/SundayPersonalCenter.vue](../core/ui/src/components/SundayPersonalCenter.vue)
 
 ## core/ui/src/components/SundayLogo.vue
 
 - [core/ui/src/app/LamToolsApp.vue](../core/ui/src/app/LamToolsApp.vue)
+
+## core/ui/src/components/SundayOutcomeReceipt.vue
+
+- [core/ui/src/components/ChatThread.vue](../core/ui/src/components/ChatThread.vue)
+
+## core/ui/src/components/SundayPersonalCenter.vue
+
+- [core/ui/src/components/SundayPersonalStatusCard.vue](../core/ui/src/components/SundayPersonalStatusCard.vue)
 
 ## core/ui/src/components/SundayPersonalStatusCard.vue
 
@@ -1176,7 +1224,6 @@
 
 ## core/ui/src/components/SundayProtagonistEntry.vue
 
-- [core/ui/src/components/MobileChatList.vue](../core/ui/src/components/MobileChatList.vue)
 - [core/ui/src/components/SessionSidebar.vue](../core/ui/src/components/SessionSidebar.vue)
 
 ## core/ui/src/components/SundayRange.vue
@@ -1357,7 +1404,10 @@
 - [core/ui/src/components/ThemeStudio.vue](../core/ui/src/components/ThemeStudio.vue)
 - [core/ui/src/components/settings/MessageStreamSettings.vue](../core/ui/src/components/settings/MessageStreamSettings.vue)
 - [core/ui/src/components/settings/SpeechSynthesisSettings.vue](../core/ui/src/components/settings/SpeechSynthesisSettings.vue)
+- [core/ui/src/demo/OnboardingLab.vue](../core/ui/src/demo/OnboardingLab.vue)（预览入口）
+- [core/ui/src/demo/PairingLab.vue](../core/ui/src/demo/PairingLab.vue)（预览入口）
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
+- [core/ui/src/design-system/NetworkJourneyPreview.vue](../core/ui/src/design-system/NetworkJourneyPreview.vue)（预览入口）
 - [core/ui/src/ui-lab/Lab.vue](../core/ui/src/ui-lab/Lab.vue)
 
 ## core/ui/src/components/ThemeAreaEditor.vue
@@ -1489,6 +1539,26 @@
 
 - [core/desktop/src/computer-use.ts](../core/desktop/src/computer-use.ts)
 
+## core/ui/src/demo/ArrangeLab.vue
+
+- [core/ui/src/demo/arrange-lab.ts](../core/ui/src/demo/arrange-lab.ts)（预览入口）
+
+## core/ui/src/demo/OnboardingLab.vue
+
+- [core/ui/src/demo/onboarding-lab.ts](../core/ui/src/demo/onboarding-lab.ts)（预览入口）
+
+## core/ui/src/demo/PairingLab.vue
+
+- [core/ui/src/demo/pairing-lab.ts](../core/ui/src/demo/pairing-lab.ts)（预览入口）
+
+## core/ui/src/demo/SettingsLab.vue
+
+- [core/ui/src/demo/settings-lab.ts](../core/ui/src/demo/settings-lab.ts)（预览入口）
+
+## core/ui/src/demo/VoiceLab.vue
+
+- [core/ui/src/demo/voice-lab.ts](../core/ui/src/demo/voice-lab.ts)（预览入口）
+
 ## core/ui/src/design-system/AccountPreview.vue
 
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
@@ -1509,6 +1579,10 @@
 
 - [core/ui/src/design-system/main.ts](../core/ui/src/design-system/main.ts)（预览入口）
 
+## core/ui/src/design-system/LibraryJourneyPreview.vue
+
+- [core/ui/src/ui-lab/Lab.vue](../core/ui/src/ui-lab/Lab.vue)
+
 ## core/ui/src/design-system/LightboxPreview.vue
 
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
@@ -1528,6 +1602,11 @@
 ## core/ui/src/design-system/NetworkInspectionPreview.vue
 
 - [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
+
+## core/ui/src/design-system/NetworkJourneyPreview.vue
+
+- [core/ui/src/design-system/Gallery.vue](../core/ui/src/design-system/Gallery.vue)（预览入口）
+- [core/ui/src/ui-lab/Lab.vue](../core/ui/src/ui-lab/Lab.vue)
 
 ## core/ui/src/design-system/NetworkProxyPreview.vue
 

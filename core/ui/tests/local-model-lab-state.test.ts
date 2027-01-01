@@ -56,3 +56,29 @@ describe('isolated local model experience fixture', () => {
   })
 
 })
+
+
+it('simulates the composer-selected model lifecycle without touching a GPU or the default empty fixture', async () => {
+  let time=0
+  const lab=createLocalModelLab(()=>time,true)
+  const status=async()=>await lab.call({action:'library_status'}) as any
+  const first='fixture-composer-a',second='fixture-composer-b',unconfigured='fixture-composer-configure'
+  expect((await status()).library.map((row:any)=>[row.ref,row.configured])).toEqual([
+    [first,true],[second,true],[unconfigured,false],
+  ])
+  expect(await status()).toMatchObject({activeRef:null,busy:false,loadingRef:null})
+  await lab.call({action:'start_saved',reference:first})
+  expect(await status()).toMatchObject({activeRef:null,busy:true,loadingRef:first})
+  time+=2000
+  expect(await status()).toMatchObject({activeRef:first,busy:false,loadingRef:null})
+  await lab.call({action:'switch_saved',reference:second})
+  expect(await status()).toMatchObject({activeRef:null,busy:true,loadingRef:second})
+  time+=2000
+  expect(await status()).toMatchObject({activeRef:second,busy:false,loadingRef:null})
+  expect((await status()).library.find((row:any)=>row.ref===first).runtimeState).toBe('stopped')
+  await lab.call({action:'switch_saved',reference:first},()=>true)
+  time+=2000
+  expect(await status()).toMatchObject({activeRef:null,busy:false,loadingRef:null})
+  expect((await lab.call({action:'status'}) as any).error).toContain('模拟显存不足')
+  expect((await createLocalModelLab().call({action:'library_status'}) as any).library).toEqual([])
+})

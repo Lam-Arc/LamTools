@@ -7,6 +7,7 @@ import { t } from '@/i18n'
 import { connectWindowsNativeMedia, windowsNativeMediaEnabled } from '@/remote-desktop/windows-native-media'
 import SundayRemoteDesktop from './SundayRemoteDesktop.vue'
 import RemoteConnectionPanel from './RemoteConnectionPanel.vue'
+import { remoteDiagnosticError, remoteExpected } from '@/helpers/remoteConnectionFeedback'
 import RemoteConnectionProgress from './RemoteConnectionProgress.vue'
 import { awaitRemoteConnection, RemoteConnectionTimeout } from '@/remote-desktop/connection-progress'
 import '@/styles/full-area-buttons.css'
@@ -22,6 +23,8 @@ const pairedDevices = ref<PairedDevice[]>([])
 const nativeSession = ref<{ key: number; controller: AbortController; bridge: ReturnType<typeof connectWindowsNativeMedia> }>()
 const preparing = shallowRef<{ device: PairedDevice; controller: AbortController }>()
 const preparationError = ref('')
+const preparationDiagnostic = ref('')
+const desktop = ref<HTMLElement>()
 const prepControls = ref<HTMLElement>()
 let sessionKey = 0
 let mounted = false
@@ -33,7 +36,8 @@ async function connectPairedDevice(device: PairedDevice) {
   if (preparing.value?.device.id === device.id && !preparationError.value) return
   if (!preparing.value) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   launchError.value = ''
-  preparationError.value = ''
+  preparationError.value = preparationDiagnostic.value = ''
+  const started = performance.now()
   preparing.value?.controller.abort()
   closeSession()
   const owner = { device, controller: new AbortController() }
@@ -43,6 +47,7 @@ async function connectPairedDevice(device: PairedDevice) {
     const enabled = await awaitRemoteConnection(windowsNativeMediaEnabled, 10_000, owner.controller.signal)
     if (preparing.value !== owner || disposed) return
     if (!enabled) {
+      preparationDiagnostic.value = 'native-media-capability: unavailable (+' + Math.round(performance.now() - started) + 'ms)'
       preparationError.value = t('这台电脑未启用控制其他设备的远程桌面组件。')
       return
     }
@@ -50,23 +55,31 @@ async function connectPairedDevice(device: PairedDevice) {
     preparing.value = undefined
   } catch (error) {
     if (preparing.value !== owner || disposed) return
+    preparationDiagnostic.value = 'native-media-capability: ' + (error instanceof RemoteConnectionTimeout ? 'deadline' : 'failed') +
+      ' (+' + Math.round(performance.now() - started) + 'ms)\n' + remoteDiagnosticError(error)
     preparationError.value = error instanceof RemoteConnectionTimeout
       ? t('检查远程桌面组件超时，请重试。')
       : t('未能打开远程桌面，请重试。')
   }
 }
 
-function closePreparation(restoreFocus = true) {
+function closePreparation() {
   preparing.value?.controller.abort()
   preparing.value = undefined
-  preparationError.value = ''
-  if (restoreFocus) restoreEntryFocus()
+  preparationError.value = preparationDiagnostic.value = ''
 }
 
 function restoreEntryFocus() {
+  // user:“优化现有的，但是不加新功能”+(设备卡片重新挂载后按原设备恢复焦点，不抢走用户已经移动的焦点。)
   const trigger = returnFocus
   returnFocus = undefined
-  void nextTick(() => { if (trigger?.isConnected && !preparing.value && !nativeSession.value) trigger.focus() })
+  if (!trigger || disposed || preparing.value || nativeSession.value || document.activeElement !== document.body) return
+  if (trigger.isConnected) return trigger.focus()
+  const id = trigger.dataset.deviceDesktop
+  if (!id || !desktop.value) return
+  const actions = desktop.value.querySelectorAll<HTMLButtonElement>('[data-device-desktop]')
+  const target = Array.from(actions).find(button => button.dataset.deviceDesktop === id)
+  if (target?.getClientRects().length) target.focus()
 }
 
 function closeSession() {
@@ -97,27 +110,28 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposed = true
-  closePreparation(false)
+  closePreparation()
   closeSession()
   window.removeEventListener('sunday:paired-devices-changed', loadPairedDevices)
 })
 </script>
 
 <template>
-  <main class="remote-desktop" :aria-label="t('远程桌面')" data-ui-id="page.remote-desktop">
+  <main ref="desktop" class="remote-desktop" :aria-label="t('远程桌面')" data-ui-id="page.remote-desktop">
     <div class="remote-desktop__content" :class="{ 'is-viewing': nativeSession || preparing }">
       <div v-if="preparing" ref="prepControls" class="remote-desktop__prepare" role="dialog" aria-label="连接远程桌面"
         @keydown.esc.stop.prevent="closePreparation()">
         <RemoteConnectionProgress
           :title="preparationError ? '未能连接电脑' : '正在连接电脑'"
           :detail="preparationError || preparing.device.name"
-          :failed="Boolean(preparationError)" retry
+          :failed="Boolean(preparationError)" retry :diagnostics="preparationDiagnostic" steps="Remote Desktop > select a saved computer > connect or retry" :expected="remoteExpected"
           @retry="connectPairedDevice(preparing.device)" @cancel="closePreparation()"
         />
       </div>
       <RemoteConnectionPanel
         v-else-if="!nativeSession" platform="desktop" hide-title desktop-bento
         :open-device-connection="openDeviceConnection" :open-device-desktop="connectPairedDevice"
+        @cards-ready="restoreEntryFocus"
       />
       <p v-if="launchError && !nativeSession && !preparing" role="alert"><SundayStatus kind="error">{{ launchError }}</SundayStatus></p>
       <details v-if="nativeSession" class="remote-desktop__other">
@@ -145,7 +159,7 @@ onBeforeUnmount(() => {
           :paired="true"
           :send="nativeSession.bridge.send"
           :native-media="nativeSession.bridge"
-          @close="closeSession(); restoreEntryFocus()"
+          @close="closeSession()"
         />
       </div>
     </div>

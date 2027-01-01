@@ -24,7 +24,7 @@ import {
   type BubbleState,
 } from '@/pet/ui/bubbleStore.ts'
 import { layoutBubbles, type BubbleLayoutItem } from '@/pet/ui/bubbleLayout.ts'
-import { subtractRect, unionRects } from '@/pet/render/occlusion.ts'
+import { maskSvgUrl, occlusionHoles, subtractRect, unionRects, type Rect } from '@/pet/render/occlusion.ts'
 import { turnCompletionNotice } from '@/pet/agent/turnNotice.ts'
 import { isDoubleClick, isPetDrag, shouldStartPetGesture } from '@/pet/ui/pointerGesture.ts'
 import { clampToMonitors } from '@/pet/engine/monitors.ts'
@@ -319,6 +319,41 @@ describe('多显示器可视区域', () => {
 })
 
 describe('遮挡面积与鼠标命中', () => {
+  // user:“优化现有的，但是不加新功能”+(重叠窗口不能让可见部分消失或让已被遮挡的部分再次显示。)
+  it('重复登记的半屏窗口不会被误判为整屏，罩孔相对副屏原点', () => {
+    const region = { x: -100, y: 20, width: 100, height: 100 }
+    const left = { x: -110, y: 0, width: 60, height: 140 }
+    const result = occlusionHoles(region, [left, left], region)
+    expect(result.coversAll).toBe(false)
+    expect(result.holes).toEqual([{ x: 0, y: 0, width: 50, height: 100 }])
+    const right = { x: -50, y: 20, width: 50, height: 100 }
+    expect(occlusionHoles(region, [left, right], region).coversAll).toBe(true)
+    expect(maskSvgUrl(region, [left, right])).toContain("fill-opacity='0'")
+  })
+
+  it('重叠、越界和窄缝的每个像素都只属于一个可见或遮挡矩形', () => {
+    const region = { x: -4, y: 3, width: 10, height: 8 }
+    const windows = [
+      { x: -5, y: 0, width: 5, height: 10 },
+      { x: -3, y: 5, width: 4, height: 3 },
+      { x: 2, y: 7, width: 9, height: 3 },
+    ]
+    const seen = subtractRect(region, windows)
+    const { holes } = occlusionHoles(region, windows, region)
+    const count = (rects: Rect[], x: number, y: number) => rects.filter(rect =>
+      x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height,
+    ).length
+    for (let x = 0; x < region.width; x++) {
+      for (let y = 0; y < region.height; y++) {
+        const covered = Number(count(windows, x + region.x, y + region.y) > 0)
+        expect(count(holes, x, y)).toBe(covered)
+        expect(count(seen, x + region.x, y + region.y)).toBe(1 - covered)
+      }
+    }
+    expect(subtractRect(region, [region])).toEqual([])
+    expect(subtractRect(region, [])).toEqual([region])
+  })
+
   it('两个重叠窗口的面积只算一次', () => {
     const merged = unionRects([
       { x: 0, y: 0, width: 100, height: 100 },
@@ -328,6 +363,12 @@ describe('遮挡面积与鼠标命中', () => {
     expect(total).toBe(15000)
     expect(merged).toHaveLength(1)
     expect(merged[0]).toEqual({ x: 0, y: 0, width: 150, height: 100 })
+  })
+
+  it('套叠窗口不增加外框的遮挡片数', () => {
+    const outer = { x: 0, y: 0, width: 100, height: 100 }
+    const inner = { x: 10, y: 30, width: 70, height: 40 }
+    expect(unionRects([outer, inner])).toEqual([outer])
   })
 
   it('重叠洞不会在 SVG evenodd 里互相抵消', () => {
@@ -354,6 +395,35 @@ describe('遮挡面积与鼠标命中', () => {
       const overlapX = Math.min(piece.x + piece.width, 60) - Math.max(piece.x, 20)
       const overlapY = Math.min(piece.y + piece.height, 60) - Math.max(piece.y, 20)
       expect(overlapX <= 0 || overlapY <= 0).toBe(true)
+    }
+  })
+
+  it('副屏上的同一角色只在 clip 模式避开窗口，移动窗口后立即恢复命中', async () => {
+    const { effectScope } = await import('vue')
+    const { usePetRuntime } = await import('@/pet/ui/usePetRuntime.ts')
+    const { PetWorld } = await import('@/pet/engine/world.ts')
+    const scope = effectScope()
+    try {
+      scope.run(() => {
+        const runtime = usePetRuntime()
+        const screen = { x: -640, y: 0, width: 640, height: 480 }
+        Object.assign(runtime.overlay, screen)
+        const world = new PetWorld({ screen, quality: 'balanced', useL3: false, graphRebuildDelayMs: 0 })
+        runtime.world.value = world
+        const pet = world.createPet('p', 'pet', { x: -320, y: 300 })
+        const rect = world.interactionRects()[0]
+        const x = rect.x + rect.width / 2
+        const y = rect.y + rect.height / 2
+        runtime.windows.value = [{ x: x - 10, y: y - 10, width: 20, height: 20 }]
+        runtime.config.zMode = 'top'
+        expect(runtime.hitPet(x, y)?.pet).toBe(pet)
+        runtime.config.zMode = 'clip'
+        expect(runtime.hitPet(x, y)).toBeNull()
+        runtime.windows.value[0].x += 40
+        expect(runtime.hitPet(x, y)?.pet).toBe(pet)
+      })
+    } finally {
+      scope.stop()
     }
   })
 })

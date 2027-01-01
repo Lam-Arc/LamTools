@@ -16,7 +16,7 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 import uuid
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, LargeBinary, String, UniqueConstraint, delete, event, func, select, text, update
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, LargeBinary, String, Text, UniqueConstraint, delete, event, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, defer, mapped_column
@@ -207,6 +207,23 @@ class CoreThreadSnapshotItem(CoreDbBase):
         Index("idx_core_snapshot_items_thread_seq", "thread_id", "seq"),
         Index("idx_core_snapshot_items_thread_type_seq", "thread_id", "item_type", "seq"),
     )
+
+
+class CoreThreadOutline(CoreDbBase):
+    """Derived outline cache shared with the native DB implementation.
+
+    Register it in metadata so startup repairs a missing table even when
+    the recorded schema version is already current. Match the native schema.
+    """
+
+    __tablename__ = "core_thread_outlines"
+
+    thread_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    char_limit: Mapped[int] = mapped_column(Integer, primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    outline_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)
 
 
 class CoreThreadSnapshotArtifact(CoreDbBase):
@@ -452,6 +469,19 @@ class CoreHistoryEntry(CoreDbBase):
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     message_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+
+
+class CoreSundayHistoryArchive(CoreDbBase):
+    """Durable, read-only previous Sunday conversations; independent of live projection."""
+    __tablename__ = "core_sunday_history_archives"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    item_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    history_json: Mapped[list] = mapped_column(JSON, nullable=False)
+    runtime_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    handoff_json: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
 class CoreDialogueRecord(CoreDbBase):
@@ -2376,6 +2406,8 @@ class SqlAlchemyArrangeStore:
                     current,
                     status="running",
                     occurrence_id=occurrence.id,
+                    # Resume only this occurrence, never the previous scheduled run.
+                    checkpoint=current.checkpoint if current.occurrence_id == occurrence.id else {},
                     signal=deepcopy(occurrence.signal),
                     lease_owner=worker_id,
                     lease_expires_at=claim_time + timedelta(seconds=lease_seconds),
@@ -2545,6 +2577,7 @@ class SqlAlchemyArrangeStore:
                 ),
                 run_count=run_count,
                 occurrence_id="" if repeat else current.occurrence_id,
+                checkpoint={} if repeat else current.checkpoint,
                 signal={},
                 lease_owner="",
                 lease_expires_at=None,

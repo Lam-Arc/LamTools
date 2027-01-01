@@ -8,7 +8,8 @@ describe('plugin switch integration', () => {
     let rejectToggle!: (reason: Error) => void
     const rpc = vi.fn((method: string) => {
       if (method === 'plugin.system.list') return Promise.resolve({ plugins: [{ name: 'demo', version: '1', enabled: true, scope: 'global', root: '/demo' }], errors: [] })
-      if (method === 'plugin.system.disable') return new Promise((_resolve, reject) => { rejectToggle = reject })
+      // user:“优化现有的，但是不加新功能”+(模拟启停失败的请求只会拒绝。)
+      if (method === 'plugin.system.disable') return new Promise<never>((_resolve, reject) => { rejectToggle = reject })
       return Promise.resolve({})
     })
     const wrapper = mount(Editor, { props: { requestRpc: rpc } })

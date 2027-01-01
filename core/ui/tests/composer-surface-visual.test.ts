@@ -112,7 +112,7 @@ it('draws an even 1.75px rounded edge and balances the send button', async () =>
         ]) {
           const style = css ? await page.addStyleTag({ content: css }) : null
           await example.screenshot({ path: join(captures, `${name}.png`), animations: 'disabled' })
-          await style?.evaluate(element => element.remove())
+          await style?.evaluate(element => element.parentNode?.removeChild(element))
         }
         await editor.fill('测试发送')
       }
@@ -149,6 +149,8 @@ it('keeps the followed tail above the tray in regular and split layouts while th
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
       page.setDefaultTimeout(3000)
+      // Cold Vite transforms may take longer than the interaction budget.
+      page.setDefaultNavigationTimeout(20_000)
       const captures = process.env.LAMTOOLS_COMPOSER_TEST_CAPTURES
       for (const layout of ['', '?split', '?narrow']) {
         await page.setViewportSize({ width: layout === '?narrow' ? 620 : 1280, height: 800 })

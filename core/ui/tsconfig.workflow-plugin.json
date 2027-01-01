@@ -7,11 +7,15 @@
     "emitDeclarationOnly": false,
     "baseUrl": ".",
     "paths": {
+      "@/app/remoteSession.ts": ["./android/app/remoteSession.ts"],
+      "@/app/remoteSession": ["./android/app/remoteSession.ts"],
       "@/*": ["./src/*"],
       "vue": ["./node_modules/vue"],
       "lucide-vue-next": ["./node_modules/lucide-vue-next"],
       "@vue-flow/core": ["./node_modules/@vue-flow/core"],
-      "@vue-flow/background": ["./node_modules/@vue-flow/background"]
+      "@vue-flow/background": ["./node_modules/@vue-flow/background"],
+      "@vue-flow/controls": ["./node_modules/@vue-flow/controls"],
+      "@vue-flow/minimap": ["./node_modules/@vue-flow/minimap"]
     }
   },
   "include": [

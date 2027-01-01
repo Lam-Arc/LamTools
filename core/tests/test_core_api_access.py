@@ -80,8 +80,14 @@ def test_lan_auth_covers_health_docs_mounts_and_loopback_proxies(surface, path, 
     client = TestClient(surface(CoreApiAccessPolicy(True, TOKEN)), client=(peer, 50000))
     assert client.get(path).status_code == 401
     assert client.get(path).headers["www-authenticate"] == "Bearer"
-    # Auth succeeds at the boundary; nonexistent API paths can still use SPA fallback.
-    assert client.get(path, headers=AUTH).status_code == 200
+    # Auth succeeds at the boundary; unknown API paths must remain JSON 404,
+    # not be mistaken for the SPA or a successful session endpoint.
+    response = client.get(path, headers=AUTH)
+    if path == "/api/core/sessions":
+        assert response.status_code == 404
+        assert response.headers["content-type"].startswith("application/json")
+    else:
+        assert response.status_code == 200
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": f"Basic {TOKEN}"}, {

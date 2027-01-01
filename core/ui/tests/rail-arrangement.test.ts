@@ -78,21 +78,21 @@ describe('left rail entry arrangement', () => {
     expect(read('src/app/useCorePageBindings.ts')).toMatch(/'section': unref\(settingsSection\)/)
   })
 
-  it('replaces the drawer footer with the four-entry bottom navigation', () => {
+  it('replaces the drawer footer with the three-entry bottom navigation', () => {
     // 抽屉页脚那排重复入口已下线，一级导航只剩底部四条。
     expect(appSource).not.toContain('class="drawer-footer-rail"')
     expect(appSource).toMatch(/:active="mobileNavActive"[\s\S]*?@select="onMobileNavSelect"/)
     const navSource = read('src/components/MobileBottomNav.vue')
-    for (const key of ['chat', 'workspace', 'task', 'settings']) {
+    for (const key of ['sunday', 'chat', 'settings']) {
       expect(navSource).toContain(`id: '${key}'`)
     }
     expect(shellCss).toMatch(/\.drawer-footer-stack \{[\s\S]*?flex: 1 1 100%;[\s\S]*?flex-direction: column;/)
   })
 
-  it('hides the bottom navigation inside a conversation', () => {
+  it('hides the bottom navigation inside a project conversation', () => {
     // user:“会话内不需要下面的导航栏”+(列表页保留四项导航；会话详情里整条隐藏，
     // 输入栏贴底，不再为导航留出一条空档)。
-    expect(appSource).toMatch(/<MobileBottomNav\s+v-if="appRuntime\.platform === 'mobile' && !mobileChatHeaderOpen"/)
+    expect(appSource).toMatch(/<MobileBottomNav\s+v-if="appRuntime\.platform === 'mobile' && \(!mobileChatHeaderOpen \|\| mobileSundayOpen\)"/)
     expect(shellCss).toMatch(/\.workspace-shell--mobile-chat-detail \{[\s\S]*?--mobile-bottom-nav-height: 0px;/)
   })
 

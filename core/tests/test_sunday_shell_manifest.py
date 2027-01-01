@@ -89,7 +89,7 @@ def test_unpublished_or_failed_manifest_never_inherits_another_instance(tmp_path
         assert "SUNDAY_API_MANIFEST" not in os.environ
     assert os.environ["SUNDAY_API_MANIFEST"] == inherited
 
-    def fail(_url):
+    def fail(_url, *, requires_core_bearer=False):
         raise OSError("unwritable")
 
     monkeypatch.setattr(key, "publish", fail)

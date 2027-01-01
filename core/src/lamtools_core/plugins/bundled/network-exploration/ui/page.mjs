@@ -1,5 +1,5 @@
 import { bytes as e, networkStore as t } from "./store.mjs";
-//#region ../../../LamTools/core/ui/node_modules/@vue/shared/dist/shared.esm-bundler.js
+//#region node_modules/@vue/shared/dist/shared.esm-bundler.js
 // @__NO_SIDE_EFFECTS__
 function n(e) {
 	let t = /* @__PURE__ */ Object.create(null);
@@ -884,7 +884,7 @@ function on(e, t = Infinity, n) {
 	return e;
 }
 //#endregion
-//#region ../../../LamTools/core/ui/node_modules/@vue/runtime-core/dist/runtime-core.esm-bundler.js
+//#region node_modules/@vue/runtime-core/dist/runtime-core.esm-bundler.js
 function sn(e, t, n, r) {
 	try {
 		return r ? e(...r) : e();
@@ -6844,6 +6844,11 @@ var Ms = {
 	字幕: "字幕",
 	保留上次配置: "保留上次配置",
 	切换: "切换",
+	"会停止 {active}，再启动 {target}": "会停止 {active}，再启动 {target}",
+	当前模型: "当前模型",
+	所选模型: "所选模型",
+	切换并启动: "切换并启动",
+	未启动: "未启动",
 	切换会停止当前模型: "切换会停止当前模型",
 	切换将停止当前模型: "切换将停止当前模型",
 	"原模型不会重新下载。预计大小仅含缺少的模型配套；运行组件另计，本机已有文件待校验。": "原模型不会重新下载。预计大小仅含缺少的模型配套；运行组件另计，本机已有文件待校验。",
@@ -7028,7 +7033,33 @@ var Ms = {
 	delegationBack: "返回任务清单",
 	delegationOpenSession: "打开会话",
 	delegationProgress: "进度",
-	delegationCreated: "任务已委派"
+	delegationCreated: "任务已委派",
+	待办: "待办",
+	sundayHistoryReset: "重置对话",
+	sundayHistoryResetDetail: "之前的对话将移至历史归档，不会删除。正在委派的任务不受影响。",
+	sundayHistoryResetConfirm: "归档并重置",
+	sundayArchiveDelete: "删除",
+	sundayArchiveRestore: "找回",
+	sundayArchiveRestored: "已找回",
+	sundayArchiveRestoredDetail: "摘要已作为 Markdown 加入当前上下文，现有对话不变。",
+	sundayArchiveDeleteConfirm: "永久删除此归档？此操作不可撤销，现有对话不受影响。",
+	sundayArchiveConfirmDelete: "确认删除",
+	sundayArchiveGenerating: "正在生成摘要…",
+	sundayArchiveDigest: "摘要",
+	sundayArchiveSummary: "查看摘要",
+	sundayArchiveOriginal: "查看原文",
+	sundayHistoryArchives: "历史归档",
+	sundayHistoryLoading: "正在读取…",
+	sundayHistoryEarlier: "查看更多历史",
+	sundayHistoryEmpty: "暂无历史记录",
+	sundayHistoryBusy: "Sunday 正在工作，请等待或结束当前对话后重试。",
+	sundayHistoryRetry: "重试",
+	sundayHistoryUnavailable: "暂时无法读取归档",
+	sundayCenterProfile: "编辑资料",
+	sundayCenterActive: "进行中",
+	sundayCenterInstructions: "自定义提示词",
+	sundayCenterInstructionsHint: "仅对个人助理生效，不影响项目会话。下一轮使用新指令。",
+	sundayCenterInstructionsPlaceholder: "例如：回复简洁，重要事项主动提醒我。"
 }, Ns = {
 	反馈: "回饋",
 	反馈问题: "回報問題",
@@ -10537,6 +10568,11 @@ var Ms = {
 	"Tide 初版 · 256K 上限。首次下载约 26.8 GB 权重，已有文件自动复用。下载完成后继续部署。": "Tide 初版 · 256K 上限。首次下載約 26.8 GB 權重，已有檔案會自動重用。下載完成後繼續部署。",
 	保留上次配置: "保留上次設定",
 	切换: "切換",
+	"会停止 {active}，再启动 {target}": "會停止 {active}，再啟動 {target}",
+	当前模型: "目前模型",
+	所选模型: "所選模型",
+	切换并启动: "切換並啟動",
+	未启动: "未啟動",
 	切换会停止当前模型: "切換會停止目前模型",
 	切换将停止当前模型: "切換將停止目前模型",
 	"原模型不会重新下载。预计大小仅含缺少的模型配套；运行组件另计，本机已有文件待校验。": "原模型不會重新下載。預估大小僅含缺少的模型配套；執行元件另計，本機已有檔案待驗證。",
@@ -10721,7 +10757,33 @@ var Ms = {
 	delegationBack: "返回任務清單",
 	delegationOpenSession: "開啟會話",
 	delegationProgress: "進度",
-	delegationCreated: "任務已委派"
+	delegationCreated: "任務已委派",
+	待办: "待辦",
+	sundayHistoryReset: "重設對話",
+	sundayHistoryResetDetail: "之前的對話將移至歷史封存，不會刪除。已委派的任務不受影響。",
+	sundayHistoryResetConfirm: "封存並重設",
+	sundayArchiveDelete: "刪除",
+	sundayArchiveRestore: "找回",
+	sundayArchiveRestored: "已找回",
+	sundayArchiveRestoredDetail: "摘要已作為 Markdown 加入目前上下文，現有對話不變。",
+	sundayArchiveDeleteConfirm: "永久刪除此封存？此操作無法復原，現有對話不受影響。",
+	sundayArchiveConfirmDelete: "確認刪除",
+	sundayArchiveGenerating: "正在產生摘要…",
+	sundayArchiveDigest: "摘要",
+	sundayArchiveSummary: "查看摘要",
+	sundayArchiveOriginal: "查看原文",
+	sundayHistoryArchives: "歷史封存",
+	sundayHistoryLoading: "正在讀取…",
+	sundayHistoryEarlier: "查看更多歷史",
+	sundayHistoryEmpty: "暫無歷史記錄",
+	sundayHistoryBusy: "Sunday 正在工作，請等待或結束目前對話後重試。",
+	sundayHistoryRetry: "重試",
+	sundayHistoryUnavailable: "暫時無法讀取封存",
+	sundayCenterProfile: "編輯資料",
+	sundayCenterActive: "進行中",
+	sundayCenterInstructions: "自訂提示詞",
+	sundayCenterInstructionsHint: "僅對個人助理生效，不影響專案對話。下一輪使用新指令。",
+	sundayCenterInstructionsPlaceholder: "例如：回覆簡潔，重要事項主動提醒我。"
 }, Ps = {
 	反馈: "フィードバック",
 	反馈问题: "問題を報告",
@@ -14230,6 +14292,11 @@ var Ms = {
 	"Tide 初版 · 256K 上限。首次下载约 26.8 GB 权重，已有文件自动复用。下载完成后继续部署。": "Tide 初版 · 最大 256K。初回は約 26.8 GB の重みをダウンロードします。既存のファイルは再利用し、ダウンロード後にデプロイを続けます。",
 	保留上次配置: "前回の設定を使用",
 	切换: "切り替え",
+	"会停止 {active}，再启动 {target}": "{active} を停止し、{target} を起動します",
+	当前模型: "現在のモデル",
+	所选模型: "選択したモデル",
+	切换并启动: "切り替えて起動",
+	未启动: "未起動",
 	切换会停止当前模型: "切り替えると現在のモデルが停止します",
 	切换将停止当前模型: "切り替えると現在のモデルが停止します",
 	"原模型不会重新下载。预计大小仅含缺少的模型配套；运行组件另计，本机已有文件待校验。": "元のモデルは再ダウンロードしません。見積もりは不足しているモデルファイルのみで、ランタイムは別です。既存ファイルは確認待ちです。",
@@ -14414,7 +14481,33 @@ var Ms = {
 	delegationBack: "タスク一覧に戻る",
 	delegationOpenSession: "会話を開く",
 	delegationProgress: "進捗",
-	delegationCreated: "タスクを委任済み"
+	delegationCreated: "タスクを委任済み",
+	待办: "予定",
+	sundayHistoryReset: "会話をリセット",
+	sundayHistoryResetDetail: "過去の会話は削除せずに保存します。委任したタスクは継続されます。",
+	sundayHistoryResetConfirm: "保存してリセット",
+	sundayArchiveDelete: "削除",
+	sundayArchiveRestore: "復元",
+	sundayArchiveRestored: "復元済み",
+	sundayArchiveRestoredDetail: "概要を Markdown として現在のコンテキストに追加しました。会話は変更されません。",
+	sundayArchiveDeleteConfirm: "この履歴を完全に削除しますか？元に戻せません。現在の会話には影響しません。",
+	sundayArchiveConfirmDelete: "削除を確定",
+	sundayArchiveGenerating: "要約を生成中…",
+	sundayArchiveDigest: "要約",
+	sundayArchiveSummary: "要約を表示",
+	sundayArchiveOriginal: "原文を表示",
+	sundayHistoryArchives: "会話の履歴",
+	sundayHistoryLoading: "読み込み中…",
+	sundayHistoryEarlier: "以前の履歴を表示",
+	sundayHistoryEmpty: "保存された履歴はありません",
+	sundayHistoryBusy: "Sunday は作業中です。現在の会話が終了してから再試行してください。",
+	sundayHistoryRetry: "再試行",
+	sundayHistoryUnavailable: "履歴を読み込めません",
+	sundayCenterProfile: "プロフィール編集",
+	sundayCenterActive: "進行中",
+	sundayCenterInstructions: "カスタム指示",
+	sundayCenterInstructionsHint: "個人アシスタントのみ対象。プロジェクト会話には影響しません。次のターンから適用されます。",
+	sundayCenterInstructionsPlaceholder: "例：短く返信し、重要なことは知らせてください。"
 }, Fs = {
 	反馈: "Feedback",
 	反馈问题: "Report a problem",
@@ -17923,6 +18016,11 @@ var Ms = {
 	"Tide 初版 · 256K 上限。首次下载约 26.8 GB 权重，已有文件自动复用。下载完成后继续部署。": "Tide initial release · Up to 256K. The first run downloads about 26.8 GB of weights, reuses existing files, and continues deployment when the download finishes.",
 	保留上次配置: "Use previous configuration",
 	切换: "Switch",
+	"会停止 {active}，再启动 {target}": "Stops {active}, then starts {target}",
+	当前模型: "current model",
+	所选模型: "selected model",
+	切换并启动: "Switch and start",
+	未启动: "Not started",
 	切换会停止当前模型: "Switching stops the current model",
 	切换将停止当前模型: "Switching will stop the current model",
 	"原模型不会重新下载。预计大小仅含缺少的模型配套；运行组件另计，本机已有文件待校验。": "The original model is not downloaded again. This estimate covers missing model files only; runtime components are separate. Existing files still need verification.",
@@ -18107,7 +18205,33 @@ var Ms = {
 	delegationBack: "Back to tasks",
 	delegationOpenSession: "Open chat",
 	delegationProgress: "Progress",
-	delegationCreated: "Task delegated"
+	delegationCreated: "Task delegated",
+	待办: "Tasks",
+	sundayHistoryReset: "Reset conversation",
+	sundayHistoryResetDetail: "Previous conversation history will be archived, not deleted. Delegated tasks remain unaffected.",
+	sundayHistoryResetConfirm: "Archive and reset",
+	sundayArchiveDelete: "Delete",
+	sundayArchiveRestore: "Restore",
+	sundayArchiveRestored: "Restored",
+	sundayArchiveRestoredDetail: "The summary was added to the current context as Markdown. Your conversation is unchanged.",
+	sundayArchiveDeleteConfirm: "Permanently delete this archive? This cannot be undone. Your current conversation is unaffected.",
+	sundayArchiveConfirmDelete: "Confirm deletion",
+	sundayArchiveGenerating: "Generating summary…",
+	sundayArchiveDigest: "Summary",
+	sundayArchiveSummary: "View summary",
+	sundayArchiveOriginal: "View original",
+	sundayHistoryArchives: "Conversation archives",
+	sundayHistoryLoading: "Loading…",
+	sundayHistoryEarlier: "Load earlier history",
+	sundayHistoryEmpty: "No archived history",
+	sundayHistoryBusy: "Sunday is working. Wait or stop the current turn and retry.",
+	sundayHistoryRetry: "Retry",
+	sundayHistoryUnavailable: "Archive temporarily unavailable",
+	sundayCenterProfile: "Edit profile",
+	sundayCenterActive: "active",
+	sundayCenterInstructions: "Custom instructions",
+	sundayCenterInstructionsHint: "Applies only to the personal assistant, not project conversations. Changes take effect next turn.",
+	sundayCenterInstructionsPlaceholder: "For example: Keep replies brief and remind me of important matters."
 }, Is = [
 	{
 		value: "zh-CN",
@@ -18141,7 +18265,7 @@ function Q(e, t = {}) {
 	return (Bs[Ls.value][e] ?? Bs["zh-CN"][e] ?? e).replace(/\{(\w+)\}/g, (e, n) => Object.hasOwn(t, n) ? String(t[n]) : e);
 }
 //#endregion
-//#region ../../../LamTools/core/ui/node_modules/lucide-vue-next/dist/esm/shared/src/utils/hasA11yProp.js
+//#region node_modules/lucide-vue-next/dist/esm/shared/src/utils/hasA11yProp.js
 var Us = (e) => {
 	for (let t in e) if (t.startsWith("aria-") || t === "role" || t === "title") return !0;
 	return !1;
@@ -19018,7 +19142,7 @@ var Qc = {
 	let n = e.__vccOpts || e;
 	for (let [e, r] of t) n[e] = r;
 	return n;
-}, tl = /*#__PURE__*/ el($c, [["__scopeId", "data-v-3d518b61"]]), nl = { class: "sunday-status__text" }, rl = /*#__PURE__*/ el(/* @__PURE__ */ gr({
+}, tl = /*#__PURE__*/ el($c, [["__scopeId", "data-v-57e53b77"]]), nl = { class: "sunday-status__text" }, rl = /*#__PURE__*/ el(/* @__PURE__ */ gr({
 	__name: "SundayStatus",
 	props: {
 		kind: {},
@@ -19030,7 +19154,7 @@ var Qc = {
 			size: e.stacked ? 40 : 18
 		}, null, 8, ["kind", "size"]), K("span", nl, [Kr(t.$slots, "default", {}, void 0, !0)])], 2));
 	}
-}), [["__scopeId", "data-v-33ea4566"]]), il = [
+}), [["__scopeId", "data-v-670a9dee"]]), il = [
 	"disabled",
 	"aria-label",
 	"title",
@@ -19376,7 +19500,7 @@ var Qc = {
 			_: 1
 		})], 8, ["disabled"]))], 2));
 	}
-}), [["__scopeId", "data-v-855f6715"]]), vl = [
+}), [["__scopeId", "data-v-e3f8f9f0"]]), vl = [
 	"checked",
 	"disabled",
 	"aria-label"
@@ -20752,8 +20876,14 @@ var pu = ["aria-label", "aria-disabled"], mu = [
 }, Tf = { class: "nx-chart-axis" }, Ef = { key: 0 }, Df = {
 	__name: "SpeedChart",
 	props: {
-		history: { default: () => [] },
-		traffic: { default: null },
+		history: {
+			type: Array,
+			default: () => []
+		},
+		traffic: {
+			type: Object,
+			default: null
+		},
 		compact: Boolean
 	},
 	setup(t) {

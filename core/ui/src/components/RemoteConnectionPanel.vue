@@ -1,6 +1,6 @@
 <template>
   <!-- user:“这个组内的 UI 设计与风格”+(桌面设备页使用共享标题、面板与错误反馈)。 -->
-  <section class="device-page" :class="{ 'device-page--desktop': isDesktop, 'device-page--bento': isDesktop && desktopBento }" data-remote-connection>
+  <section class="device-page" :class="{ 'device-page--desktop': isDesktop, 'device-page--bento': isDesktop && desktopBento }" data-remote-connection :data-inline-subpage="embedded && appDecision ? 'decision' : embedded && (showAddDevice || showExtraPairing) ? 'pairing' : embedded && fileTarget ? 'files' : undefined">
     <header v-if="!isDesktop || !hideTitle" class="device-page__head" :class="{ 'sunday-page-heading': isDesktop }">
       <div class="device-page__intro">
         <h2 v-if="!hideTitle" class="device-page__title" data-section-heading :class="{ 'sunday-page-title': isDesktop }">{{ t("设备连接") }}</h2>
@@ -257,7 +257,7 @@
           <p v-else-if="devicesKnown" class="device-cards__empty"><SundayStatus kind="empty">{{ t('还没有其他已配对设备') }}</SundayStatus></p>
         </section>
         <!-- user:“这里为什么不显示本机的码？”+(添加设备复用本机通行证；单独亮码仍无主动输入或代连)。 -->
-        <dialog ref="pairingDialog" class="sunrise-host" :aria-label="showExtraPairing ? t('我的配对码') : t('添加设备')"
+        <component :is="embedded ? 'section' : 'dialog'" v-show="!embedded || showAddDevice || showExtraPairing" ref="pairingDialog" class="sunrise-host" :class="{'is-inline-pairing':embedded}" :aria-label="showExtraPairing ? t('我的配对码') : t('添加设备')"
           @close="onPairingDialogClosed" @keydown.esc.stop>
           <DevicePairingSheet v-if="(showExtraPairing || showAddDevice) && !pending.length" ref="pairingSheet"
             v-model="ticketInput" :screen="showExtraPairing ? 'local' : 'connect'"
@@ -265,7 +265,7 @@
             :ticket="running && desktopLiveCode ? ticket : ''" :qr="running && desktopLiveCode ? qrSvg : ''" :copied="copied"
             :error="showAddDevice && pendingApproval ? '' : error"
             :status="showAddDevice ? pendingApproval ? error : busy ? progressText : desktopPairingMessage : ''"
-            @back="pairingDialog?.close()" @copy="copyTicket" @pair="showAddDevice && connect()">
+            @back="closePairingSurface" @copy="copyTicket" @pair="showAddDevice && connect()">
             <template #qrState>
               <p v-if="!pairingFocused" role="status">{{ t('回到此窗口查看二维码') }}</p>
               <p v-else-if="pairingSyncPending || desktopGenerating || (qrLoading && !qrSvg)" role="status">
@@ -291,8 +291,8 @@
               {{ persistentPairing ? t('重置配对码') : t('重新生成') }}
             </button>
           </DevicePairingSheet>
-        </dialog>
-        <RemoteFileTransfer v-if="fileTarget" :service="fileManager" :target-name="fileTargetName" send-only
+        </component>
+        <RemoteFileTransfer v-if="fileTarget" :embedded="embedded" :service="fileManager" :target-name="fileTargetName" send-only
           close-label="返回设备连接" @close="fileTarget = ''" />
       </div>
       <template v-if="desktopMore">
@@ -379,7 +379,7 @@
     </TransferPanel>
     </component>
 
-    <SundayAppDialog :open="!!appDecision" danger :title="appDecision?.title || ''" :detail="appDecision?.detail || ''"
+    <SundayAppDialog :open="!!appDecision" :embedded="embedded" :show-actions="true" danger :title="appDecision?.title || ''" :detail="appDecision?.detail || ''"
       :confirm-label="appDecision?.label || t('确认')" @cancel="appDecision = null" @confirm="acceptAppDecision" />
   </section>
 </template>
@@ -428,11 +428,13 @@ const props = defineProps<{
   platform?: 'desktop' | 'mobile' | 'web'
   services?: RemoteConnectionServices
   hideTitle?: boolean
+  embedded?: boolean
   desktopBento?: boolean
   openDeviceConnection?: () => void
   pairOnOpen?: boolean
   openDeviceDesktop?: (device: PairedDevice) => void
 }>()
+const emit = defineEmits<{ 'cards-ready': [] }>()
 const localDeviceName = ref('')
 // user:“更多操作去掉，放进‘。。。’”+(一张卡只显示自己的动作，null 为本机，undefined 为全部关闭)。
 const expandedDevice = ref<string | null>()
@@ -1483,7 +1485,7 @@ const hostCanAccept = computed(() => running.value && devicesKnown.value && remo
 const hostPasswordConfigured = computed(() => running.value && passwordSetupSupported.value &&
   passwordSetupHasPassword.value === true)
 watch(() => pending.value.length, (count) => {
-  if (count && pairingDialog.value?.open) pairingDialog.value.close()
+  if (count && pairingSurfaceOpen()) closePairingSurface()
 })
 watch(() => fileTarget.value && !desktopCards.value.some(item => item.id === fileTarget.value), (noLongerPaired) => {
   if (noLongerPaired) fileTarget.value = ''
@@ -1524,9 +1526,13 @@ async function enableHost() {
   await refreshHome()
 }
 // user:“这个设计稿可以，做吧”+(只在明确出示时读取原有邀请；返回时取下明文与二维码，不重启服务)。
+function pairingSurfaceOpen(){return props.embedded ? showAddDevice.value || showExtraPairing.value : Boolean(pairingDialog.value?.open)}
+function closePairingSurface(){ if(props.embedded) onPairingDialogClosed(); else pairingDialog.value?.close() }
+function goBack(){if(appDecision.value){appDecision.value=null;return true}if(pairingSurfaceOpen()){closePairingSurface();return true}if(fileTarget.value){fileTarget.value='';return true}return false}
+defineExpose({goBack})
 async function openAddDevice() {
   const dialog = pairingDialog.value
-  if (!dialog || dialog.open || pending.value.length) return
+  if (!dialog || pairingSurfaceOpen() || pending.value.length) return
   if (!pendingApproval.value && !busy.value) {
     error.value = ''
     desktopPairingMessage.value = ''
@@ -1534,28 +1540,28 @@ async function openAddDevice() {
   showAddDevice.value = true
   showExtraPairing.value = false
   await nextTick()
-  if (!mounted || pending.value.length || dialog.open) return
-  dialog.showModal()
+  if (!mounted || pending.value.length || (!props.embedded && dialog.open)) return
+  if (!props.embedded) dialog.showModal()
   pairingSheet.value?.focusHeading()
   await showCodeOnExplicitEntry()
 }
 async function openPairingDialog() {
   if (!hostStatusKnown.value || !running.value) return
   const dialog = pairingDialog.value
-  if (!dialog || dialog.open || pending.value.length) return
+  if (!dialog || pairingSurfaceOpen() || pending.value.length) return
   if (!pendingApproval.value && !busy.value) error.value = ''
   showAddDevice.value = false
   showExtraPairing.value = true
   await nextTick()
   if (!mounted || pending.value.length) return
-  if (!dialog.open) dialog.showModal()
+  if (!props.embedded && !dialog.open) dialog.showModal()
   pairingSheet.value?.focusHeading()
   await showCodeOnExplicitEntry()
-  if (!dialog.open || !showExtraPairing.value || pending.value.length || busy.value || pairingSyncPending.value) return
+  if (!pairingSurfaceOpen() || !showExtraPairing.value || pending.value.length || busy.value || pairingSyncPending.value) return
   if (running.value && !desktopLiveCode.value) await createTicket({ foregroundOnly: true })
 }
 function onPairingDialogClosed() {
-  if (pairingDialog.value?.open) return
+  if (!props.embedded && pairingDialog.value?.open) return
   showExtraPairing.value = false
   showAddDevice.value = false
   if (!busy.value && !pendingApproval.value) ticketInput.value = ''
@@ -1695,6 +1701,10 @@ onMounted(() => {
   void syncConnectionService()
   updatePairingFocus()
   void refresh().then(() => {
+    // user:“优化现有的，但是不加新功能”+(首次读取设备并渲染可用操作后，通知远程桌面页恢复键盘焦点。)
+    if (isDesktop.value && props.desktopBento) {
+      void nextTick(() => { if (mounted) emit('cards-ready') })
+    }
     // Navigation from the quick card only reveals the existing add UI. It
     // never starts the server or issues/changes a ticket on page entry.
     if (mounted && isDesktop.value && props.pairOnOpen) {
@@ -2633,4 +2643,15 @@ onUnmounted(() => {
 }
 .device-cards__extra { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .device-cards__extra .device-page__toggle { margin:0; padding:0 8px; min-height:44px; }
+/* Personal-center navigation belongs to the parent surface. */
+.device-page[data-inline-subpage="decision"] > :not(.sunday-app-dialog){display:none!important}
+.device-page[data-inline-subpage="pairing"] > :not(.device-cards){display:none!important}
+.device-page[data-inline-subpage="pairing"] .device-cards > :not(.is-inline-pairing){display:none!important}
+.device-page .is-inline-pairing{position:static!important;inset:auto!important;display:block;margin:0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;width:100%!important;max-width:none!important;max-height:none!important}
+.device-page[data-inline-subpage="files"] > :not(.device-cards){display:none!important}
+.device-page[data-inline-subpage="files"] .device-cards > :not(.is-inline-transfer){display:none!important}
+/* Reuse the pairing flow, but remove its separate sheet treatment in the center. */
+.device-page .is-inline-pairing :deep(.sunrise){background:transparent;box-shadow:none;padding:0;border:0;min-height:0;}
+.device-page .is-inline-pairing :deep(.hero img){max-height:180px;object-fit:contain;}
+.device-page .is-inline-pairing :deep(.hero h3){font-size:21px;}
 </style>

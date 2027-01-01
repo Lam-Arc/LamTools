@@ -398,3 +398,80 @@ async def test_failed_resume_transaction_releases_claim_and_keeps_interruption(t
         context.runtime_task_registry.clear()
         await wait_live_background_tasks()
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_background_subscriber_sees_every_distinct_pause_of_same_turn(tmp_path):
+    """A second pause after resume must refresh clients watching other sessions."""
+    class Model(ScriptedModel):
+        def __init__(self):
+            super().__init__("stream")
+            self.boundaries = [asyncio.Event(), asyncio.Event()]
+
+        async def stream(self, request):
+            self.requests.append(request)
+            index = len(self.requests) - 1
+            if index < 2:
+                self.boundaries[index].set()
+                await asyncio.Event().wait()
+            yield LLMStreamEvent(kind="content_delta", content="done")
+            yield LLMStreamEvent(kind="done")
+
+    model = Model()
+    db = await open_core_app_db(tmp_path / "core.db")
+    context = await context_for(db, tmp_path, model)
+    observer = context.hub.subscribe("other-session")
+    owner = context.hub.subscribe("thread")
+
+    def notices():
+        rows = []
+        while not observer.empty():
+            event = observer.get_nowait()
+            if isinstance(event, dict) and event.get("method") == "session/updated":
+                rows.append(event["payload"]["session"]["status"])
+        return rows
+
+    try:
+        accepted = await handle_turn_start_operation(request_id=1, params={
+            "thread_id": "thread", "input": [{"type": "text", "text": "task"}],
+            "include_snapshot": False,
+        }, context=context)
+        turn_id = accepted.runtime_start["turn_id"]
+        observed = []
+        for index in range(2):
+            await asyncio.wait_for(model.boundaries[index].wait(), 10)
+            task = context.runtime_task_registry.task("thread")
+            await handle_turn_pause_operation(request_id=2 + index * 2, params={
+                "thread_id": "thread", "turn_id": turn_id,
+            }, context=context)
+            await asyncio.gather(task, return_exceptions=True)
+            await wait_live_background_tasks()
+            async with db.session_factory() as session:
+                snapshot = await db.persistence.load(session, "thread")
+                persisted = await db.persistence.list_after(session, thread_id="thread", after_seq=0)
+            assert snapshot["turns"][turn_id]["status"] == "paused"
+            observed.append(notices())
+            paused_event = next(event for event in reversed(persisted)
+                                if event.method == "core/runItem" and event.payload.get("status") == "paused")
+            await context.hub.publish(paused_event)
+            assert notices() == [], "duplicate publication must not refresh the sidebar twice"
+            resumed = await handle_turn_resume_operation(request_id=3 + index * 2, params={
+                "thread_id": "thread", "turn_id": turn_id,
+            }, context=context)
+            assert resumed.runtime_start["turn_id"] == turn_id
+            await context.hub.publish(paused_event)
+            assert notices() == [], "late duplicate from the previous execution must remain suppressed"
+        await asyncio.wait_for(context.runtime_task_registry.task("thread"), 10)
+        await wait_live_background_tasks()
+        assert notices() == ["completed"]
+        assert observed == [["paused"], ["paused"]]
+        owner_pauses = []
+        while not owner.empty():
+            event = owner.get_nowait()
+            if getattr(event, "method", "") == "core/runItem" and event.payload.get("status") == "paused":
+                owner_pauses.append(event.payload.get("run_id"))
+        assert len(set(owner_pauses)) == 2
+    finally:
+        context.runtime_task_registry.clear()
+        await wait_live_background_tasks()
+        await db.close()

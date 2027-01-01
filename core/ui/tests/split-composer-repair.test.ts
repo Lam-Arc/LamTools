@@ -12,7 +12,7 @@ import { createWorkbench } from '../src/workbench/createWorkbench'
 import { useAuxiliaryChat } from '../src/auxiliary/useAuxiliaryChat'
 import type { AuxiliaryEnvironment } from '../src/auxiliary/workspace'
 import type { SplitTab } from '../src/workspace/types'
-import type { WorkspaceController } from '../src/workspace/context'
+import type { WorkspaceController } from '../src/workspace/types'
 vi.mock('../src/workbench/createWorkbench', () => ({ createWorkbench: vi.fn() }))
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.clearAllMocks(); localStorage.clear() })

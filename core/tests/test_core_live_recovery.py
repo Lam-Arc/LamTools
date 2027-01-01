@@ -504,3 +504,100 @@ async def test_reaper_closes_every_dangling_item_in_a_long_turn(tmp_path):
         assert await recover_stale_active_turns(context=context) == 0
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("job_status", ["pending", "running", "absent"])
+@pytest.mark.parametrize("persistent_failure", [True, False])
+async def test_startup_reaper_defers_when_continuation_lookup_fails(tmp_path, monkeypatch, job_status, persistent_failure):
+    """An unreadable continuation queue is not evidence that a turn is orphaned."""
+    from lamtools_core.app.live.continuations import _continuation_turn_is_settled
+    from lamtools_core.runtime_owner import owner_token
+
+    db = await open_core_app_db(tmp_path / "core.db")
+    thread_id = "continuation-restart"
+    turn_id = f"{thread_id}:turn:1"
+    context = CoreLiveContext(
+        operations=OperationCatalog(), session_factory=db.session_factory,
+        persistence=db.persistence, runtime_state_store=db.runtime_state_store,
+        hub=CoreAppEventHub(),
+    )
+    try:
+        await _append_turn_start(db, session_id=thread_id, turn_id=turn_id, text="continue")
+        await db.runtime_state_store.save(RuntimeState(
+            session_id=thread_id, run_id=turn_id, status="running",
+            metadata={"turn_id": turn_id, "runtime_owner": owner_token()},
+        ))
+        monkeypatch.setattr("lamtools_core.runtime_owner.process_is_alive", lambda pid: False)
+        if job_status != "absent":
+            job = await context.turn_store.enqueue_job(
+                thread_id=thread_id, turn_id=turn_id, run_id=turn_id,
+                kind="approval.respond", payload={"params": {"thread_id": thread_id}},
+                idempotency_key=f"continuation:{turn_id}",
+            )
+            if job_status == "running":
+                assert await context.turn_store.claim_job(job["job_id"]) is not None
+        assert await context.turn_store.has_pending_jobs(thread_id) is (job_status != "absent")
+
+        lookup = context.turn_store.has_pending_jobs
+        attempts = 0
+
+        async def unavailable(thread):
+            nonlocal attempts
+            attempts += 1
+            if persistent_failure or attempts == 1:
+                raise OSError("temporarily unable to read continuation jobs")
+            return await lookup(thread)
+
+        # Retry one failed read, but never infer absence if both reads fail.
+        reaped = job_status == "absent" and not persistent_failure
+        with monkeypatch.context() as patch:
+            patch.setattr(context.turn_store, "has_pending_jobs", unavailable)
+            assert await recover_stale_active_turns(context=context) == int(reaped)
+        assert attempts == 2
+        assert latest_active_turn_id(await _load_snapshot(db, thread_id)) == (None if reaped else turn_id)
+        assert (await db.runtime_state_store.get(thread_id)).status == ("cancelled" if reaped else "running")
+        assert await _continuation_turn_is_settled(context, thread_id) is reaped
+        # Once the read succeeds, a genuine orphan is still reaped, but a
+        # pending or leased job is left for its existing durable worker.
+        assert await recover_stale_active_turns(context=context) == int(job_status == "absent" and not reaped)
+        assert await _continuation_turn_is_settled(context, thread_id) is (job_status == "absent")
+        if job_status != "absent":
+            jobs = await context.turn_store.list_unfinished_jobs()
+            assert [(j["job_id"], j["status"]) for j in jobs] == [(job["job_id"], job_status)]
+    finally:
+        await db.close()
+
+
+@pytest.mark.asyncio
+async def test_startup_reaper_propagates_continuation_lookup_cancellation(tmp_path, monkeypatch):
+    import asyncio
+    from lamtools_core.runtime_owner import owner_token
+
+    db = await open_core_app_db(tmp_path / "core.db")
+    thread_id = "continuation-cancelled-lookup"
+    turn_id = f"{thread_id}:turn:1"
+    context = CoreLiveContext(
+        operations=OperationCatalog(), session_factory=db.session_factory,
+        persistence=db.persistence, runtime_state_store=db.runtime_state_store,
+        hub=CoreAppEventHub(),
+    )
+    try:
+        await _append_turn_start(db, session_id=thread_id, turn_id=turn_id, text="continue")
+        await db.runtime_state_store.save(RuntimeState(
+            session_id=thread_id, run_id=turn_id, status="running",
+            metadata={"turn_id": turn_id, "runtime_owner": owner_token()},
+        ))
+        monkeypatch.setattr("lamtools_core.runtime_owner.process_is_alive", lambda pid: False)
+
+        async def cancelled(_thread_id):
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as patch:
+            patch.setattr(context.turn_store, "has_pending_jobs", cancelled)
+            with pytest.raises(asyncio.CancelledError):
+                await recover_stale_active_turns(context=context)
+        assert latest_active_turn_id(await _load_snapshot(db, thread_id)) == turn_id
+        assert (await db.runtime_state_store.get(thread_id)).status == "running"
+    finally:
+        await db.close()

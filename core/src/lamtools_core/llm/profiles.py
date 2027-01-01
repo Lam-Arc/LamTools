@@ -1289,6 +1289,23 @@ def _responses_tool_choice_from_openai_choice(choice: str | dict[str, Any]) -> A
     return choice
 
 
+def _responses_terminal_status(response: dict[str, Any], *, fallback: str = "stop") -> tuple[str, str]:
+    """Translate native terminal states without inventing a successful finish."""
+    status = str(response.get("status") or fallback)
+    if status == "incomplete":
+        details = response.get("incomplete_details")
+        reason = str(details.get("reason") or "unknown") if isinstance(details, dict) else "unknown"
+        finish = {"max_output_tokens": "length", "content_filter": "content_filter"}.get(reason)
+        if finish:
+            return finish, ""
+        return "", f"Provider response incomplete: {reason}"
+    if status in {"failed", "cancelled", "canceled", "queued", "in_progress"}:
+        error = response.get("error")
+        detail = str(error.get("message") or "") if isinstance(error, dict) else str(error or "")
+        return "", f"Provider response {status}" + (f": {detail}" if detail else "")
+    return ("stop" if status == "completed" else status), ""
+
+
 def normalize_responses_response_with_profile(
     response: dict[str, Any],
     profile: dict[str, Any],
@@ -1297,6 +1314,7 @@ def normalize_responses_response_with_profile(
 ) -> dict[str, Any]:
     content = ""
     thinking = ""
+    refusal_seen = False
     tool_calls: list[dict[str, Any]] = []
     output = response.get("output")
     if isinstance(output, list):
@@ -1314,6 +1332,11 @@ def normalize_responses_response_with_profile(
                 for part in item.get("content") or []:
                     if isinstance(part, dict) and part.get("type") in {"output_text", "text"}:
                         content += str(part.get("text") or "")
+                    elif isinstance(part, dict) and part.get("type") == "refusal":
+                        refusal = part.get("refusal")
+                        if isinstance(refusal, str) and refusal:
+                            content += refusal
+                            refusal_seen = True
             elif item_type == "function_call":
                 arguments = item.get("arguments") or "{}"
                 if not isinstance(arguments, str):
@@ -1327,12 +1350,17 @@ def normalize_responses_response_with_profile(
                     },
                 })
     usage = _usage_from_raw(response.get("usage"))
+    finish, error = _responses_terminal_status(response, fallback=str(response.get("stop_reason") or "stop"))
+    if refusal_seen and finish == "stop":
+        finish = "refusal"
     result: dict[str, Any] = {
         "content": content,
         "thinking": thinking,
         "usage": usage.to_dict() if usage is not None else None,
-        "finish_reason": str(response.get("status") or response.get("stop_reason") or "stop"),
+        "finish_reason": finish,
     }
+    if error:
+        result["error"] = error
     if tool_calls:
         result["tool_calls"] = tool_calls
     provider_state = _responses_provider_state(output, profile, model=model)
@@ -1346,6 +1374,10 @@ def normalize_responses_stream_event(event: dict[str, Any], profile: dict[str, A
     if event_type == "error":
         error = event.get("error")
         return LLMStreamEvent(kind="error", error=str(error.get("message") if isinstance(error, dict) else error or "Unknown error"), raw=event)
+    if event_type == "response.refusal.delta":
+        refusal = event.get("delta")
+        return (LLMStreamEvent(kind="refusal_delta", refusal=refusal, raw=event)
+                if isinstance(refusal, str) and refusal else None)
     if event_type in {"response.output_text.delta", "response.content_part.delta"}:
         content = event.get("delta") or event.get("text") or ""
         return LLMStreamEvent(kind="content_delta", content=str(content), raw=event) if content else None
@@ -1382,10 +1414,15 @@ def normalize_responses_stream_event(event: dict[str, Any], profile: dict[str, A
                 "function": {"arguments": delta},
             }]},
         )
-    if event_type in {"response.completed", "response.done"}:
+    if event_type in {"response.completed", "response.done", "response.incomplete",
+                      "response.failed", "response.cancelled", "response.canceled"}:
         response = event.get("response") if isinstance(event.get("response"), dict) else event
-        usage = _usage_from_raw(response.get("usage")) if isinstance(response, dict) else None
-        return LLMStreamEvent(kind="finish", finish_reason="stop", usage=usage, raw=event)
+        usage = _usage_from_raw(response.get("usage"))
+        fallback = "completed" if event_type == "response.done" else event_type.removeprefix("response.")
+        finish, error = _responses_terminal_status(response, fallback=fallback)
+        if error:
+            return LLMStreamEvent(kind="error", error=error, usage=usage, raw=event)
+        return LLMStreamEvent(kind="finish", finish_reason=finish, usage=usage, raw=event)
     return None
 
 
@@ -2231,12 +2268,16 @@ def normalize_stream_chunk_events_with_profile(
 
     content = get_path(chunk, response_path(profile, "stream_response", "content_delta", "choices.0.delta.content"))
 
+    refusal = get_path(chunk, response_path(profile, "stream_response", "refusal_delta", "choices.0.delta.refusal"))
+
     # 同一块里的载荷按模型真实的产出顺序排队：先思考，再正文，最后才是工具调用。
     events: list[LLMStreamEvent] = []
     if reasoning:
         events.append(LLMStreamEvent(kind="thinking_delta", content=str(reasoning), raw=chunk))
     if content:
         events.append(LLMStreamEvent(kind="content_delta", content=str(content), raw=chunk))
+    if isinstance(refusal, str) and refusal:
+        events.append(LLMStreamEvent(kind="refusal_delta", refusal=refusal, raw=chunk))
     if tool_calls_delta:
         events.append(LLMStreamEvent(
             kind="tool_call_delta",
@@ -2288,6 +2329,7 @@ def normalize_response_with_profile(
     message_path = response_path(profile, "non_stream_response", "message", "choices.0.message")
 
     raw_content = get_path(response, content_path)
+    raw_refusal = get_path(response, response_path(profile, "non_stream_response", "refusal", "choices.0.message.refusal"))
     raw_thinking = get_path(response, reasoning_path)
     if raw_thinking in (None, ""):
         raw_thinking = get_path(response, "choices.0.message.reasoning")
@@ -2297,8 +2339,13 @@ def normalize_response_with_profile(
     finish_reason = str(get_path(response, finish_path, "stop") or "stop")
     usage = _usage_from_raw(get_path(response, usage_path))
 
+    content = raw_content if isinstance(raw_content, str) else ("" if raw_content is None else str(raw_content))
+    if isinstance(raw_refusal, str) and raw_refusal:
+        content += raw_refusal
+        if finish_reason == "stop":
+            finish_reason = "refusal"
     result = {
-        "content": raw_content if isinstance(raw_content, str) else ("" if raw_content is None else str(raw_content)),
+        "content": content,
         "thinking": raw_thinking if isinstance(raw_thinking, str) else ("" if raw_thinking is None else str(raw_thinking)),
         "tool_calls": raw_tool_calls if isinstance(raw_tool_calls, list) else None,
         "finish_reason": finish_reason,

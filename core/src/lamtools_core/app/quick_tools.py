@@ -1,4 +1,5 @@
 """User-only short-lived AI tool. No thread, agent loop, file or memory writes."""
+import asyncio
 from contextlib import aclosing
 from typing import Callable
 from uuid import uuid4
@@ -18,15 +19,24 @@ def quick_tool_router(client, catalog: Callable, default_model: Callable[[], str
     async def ask(body: QuickAsk):
         if body.image_url and not body.image_url.startswith("data:image/png;base64,"):
             raise HTTPException(422, "截图格式无效，需要 PNG 图像。")
-        candidates = [m for m in catalog() if m.get("output_type") == "text"
-            and (not body.image_url or m.get("capability") == "multimodal")
-            and (m.get("has_api_key") or m.get("key_optional"))]
-        if not candidates:
+        # Configuration files and local model metadata can be slow to read.
+        # Resolve the exact record before testing eligibility: a duplicate
+        # provider-facing model name must never redirect a screenshot.
+        def resolve():
+            model_ref = default_model()
+            rows = catalog()
+            return next((m for m in rows if m["model_record_id"] == model_ref), None), rows
+
+        selected, rows = await asyncio.to_thread(resolve)
+        if not rows:
             raise HTTPException(422, "没有可用的兼容模型，请先在模型与供应商中启用文本或多模态模型。")
-        model_ref = default_model()
-        selected = next((m for m in candidates if model_ref in {m["model_record_id"], m["model_id"]}), None)
         if selected is None:
-            # Never silently switch providers for a screenshot.
+            raise HTTPException(422, "当前聊天模型不可用，请在模型与供应商中重新选择。")
+        if selected.get("output_type") != "text":
+            raise HTTPException(422, "当前聊天模型不支持文本回复，请切换聊天模型。")
+        if not (selected.get("has_api_key") or selected.get("key_optional")):
+            raise HTTPException(422, "当前聊天模型未配置 API Key，请检查供应商设置。")
+        if body.image_url and selected.get("capability") != "multimodal":
             raise HTTPException(422, "当前聊天模型不支持此请求。请切换到支持图像的聊天模型后重试。")
         content = body.text
         if body.image_url:
@@ -39,17 +49,39 @@ def quick_tool_router(client, catalog: Callable, default_model: Callable[[], str
             return json.dumps(value, ensure_ascii=False) + "\n"
         async def stream():
             terminal = False
+            terminal_error = ""
             try:
                 async with aclosing(client.stream(request)) as events:
                     async for event in events:
                         if event.kind == "content_delta" and event.content:
                             yield line({"delta":event.content})
+                        elif event.kind == "refusal_delta" and event.refusal:
+                            # The provider's user-facing refusal is an answer,
+                            # unlike private reasoning or tool arguments.
+                            yield line({"delta":event.refusal})
                         if event.kind == "error":
                             yield line({"error":"模型请求失败"})
                             return
-                        if event.finish_reason or event.kind in {"finish", "done"}:
+                        reason = str(event.finish_reason or (event.metadata or {}).get("finish_reason") or "").strip().lower()
+                        if reason or event.kind in {"finish", "done"}:
                             terminal = True
-                yield line({"done":True} if terminal else {"error":"模型连接提前结束，未收到完整回复。"})
+                        # Keep an explicit incomplete outcome even if a later
+                        # transport [DONE] frame reports a generic stop. Drain
+                        # the stream normally so usage can still be recorded.
+                        if not terminal_error:
+                            if reason in {"length", "max_tokens", "max_output_tokens"}:
+                                terminal_error = "模型达到输出长度上限，回复不完整。"
+                            elif reason in {"content_filter", "refusal", "safety"}:
+                                terminal_error = "模型触发内容限制，回复可能不完整。"
+                            elif (event.kind in {"tool_call_delta", "tool_calls"} or event.tool_calls
+                                  or reason in {"tool_calls", "tool_use", "function_call"}):
+                                terminal_error = "模型请求调用工具，快速问答不执行工具。"
+                            elif reason and reason not in {"stop", "end_turn", "stop_sequence", "completed"}:
+                                terminal_error = "模型未正常结束，回复可能不完整。"
+                if terminal_error:
+                    yield line({"error":terminal_error})
+                else:
+                    yield line({"done":True} if terminal else {"error":"模型连接提前结束，未收到完整回复。"})
             except Exception as exc:
                 yield line({"error":f"模型请求失败: {type(exc).__name__}"})
         return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control":"no-store"})

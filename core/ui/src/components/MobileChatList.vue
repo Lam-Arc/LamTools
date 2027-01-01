@@ -1,8 +1,8 @@
 <template>
-  <section class="mobile-chat-list" data-mobile-chat-list aria-label="聊天">
+  <section class="mobile-chat-list" data-mobile-chat-list :aria-label="t('会话')">
     <!-- user:“你来做 UI 吧，以易用/美观为第一性，深度重做”+(从运行环境、主操作到项目列表依次展开)。 -->
     <header class="mobile-chat-list__head">
-      <h1 class="mobile-chat-list__title">{{ t('聊天') }}</h1>
+      <h1 class="mobile-chat-list__title">{{ t('会话') }}</h1>
       <slot name="tools" />
     </header>
 
@@ -18,10 +18,6 @@
       <span class="mobile-chat-list__env">{{ props.environmentName || t('本机 Android') }}</span>
       <ChevronDown :size="13" :stroke-width="2" aria-hidden="true" />
     </button>
-
-    <div v-if="protagonist" class="mobile-chat-list__home">
-      <SundayProtagonistEntry v-if="protagonist" :session="protagonist" :active="props.activeSessionId === protagonist.id" @open="emit('open', protagonist.id)" />
-    </div>
 
     <div v-if="props.groups.length" class="mobile-chat-list__actions">
       <div class="mobile-chat-list__search">
@@ -218,7 +214,6 @@
 </template>
 
 <script setup lang="ts">
-import SundayProtagonistEntry from '@/components/SundayProtagonistEntry.vue'
 import SundayStatusMark, { taskStatusKind } from '@/components/SundayStatusMark.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ChevronDown, ChevronRight, FolderPlus, MonitorSmartphone, MoreHorizontal, Plus, Search  } from 'lucide-vue-next'
@@ -247,7 +242,7 @@ interface GroupLike {
 
 const props = defineProps<{
   groups: GroupLike[]
-    protagonist?: { id: string; title?: string; status?: string }
+  preserveOrder?: boolean
   activeSessionId?: string
   /** 当前项目：只在它的分组标题上标「当前」，切换项目靠打开该项目的会话。 */
   activeProjectId?: string
@@ -367,7 +362,7 @@ const allEntries = computed<Entry[]>(() => {
       })
     }
   }
-  return list.sort((a, b) => (b.time > a.time ? 1 : -1))
+  return props.preserveOrder ? list : list.sort((a, b) => (b.time > a.time ? 1 : -1))
 })
 
 function matches(entry: Entry): boolean {
@@ -561,8 +556,6 @@ onBeforeUnmount(cancelGroupPress)
   font-size: 14px;
 }
 
-.mobile-chat-list__home { flex: none; padding: 0 var(--mobile-gutter); }
-.mobile-chat-list__home :deep(.sunday-home-entry) { width: 100%; margin: 10px 0 12px; min-height: 62px; }
 
 .mobile-chat-list__scroll {
   flex: 1;

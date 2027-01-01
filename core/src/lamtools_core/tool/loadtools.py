@@ -43,6 +43,11 @@ LoadTools = dict[ModeName, LoadToolMode]
 LEGACY_MODE_NAMES: dict[str, str] = {"consider": "chat", "execute": "work", "superagent": "auto"}
 
 
+def canonical_mode_name(active_mode: str | None) -> str | None:
+    """Map persisted legacy names without changing custom plugin modes."""
+    return LEGACY_MODE_NAMES.get(active_mode, active_mode) if active_mode is not None else None
+
+
 def load_loadtools(path: Path | str) -> LoadTools:
     """Load ``loadtools.jsonc`` and return the three canonical modes.
 
@@ -127,6 +132,7 @@ def mode_tool_set(
     # advertised every write tool.
     if not active_mode:
         return None
+    active_mode = canonical_mode_name(active_mode)
     mode = load_tools.get(active_mode)
     if mode is None:
         return None
@@ -142,6 +148,7 @@ def mode_prompt_line(
     """Build a system-prompt line describing the current mode (or empty string)."""
     if not active_mode:
         return ""
+    active_mode = canonical_mode_name(active_mode)
     mode = load_tools.get(active_mode)
     if mode is None:
         return ""

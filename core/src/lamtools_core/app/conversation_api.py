@@ -78,8 +78,16 @@ async def execute_conversation(context: Any, name: str, body: dict, mailbox_path
         def insert():
             supervisor = SubAgentSupervisor(parent_thread_id=thread_id, runner=None, database_path=mailbox_path)
             try:
-                return supervisor._mail_with_id("conversation:" + sender, "child_to_parent", text,
-                    message_key=key, tags="conversation", wake=wake)
+                name, direction, tags = "conversation:" + sender, "child_to_parent", "conversation"
+                inserted, receipt = supervisor._mail_with_id(name, direction, text,
+                    message_key=key, tags=tags, wake=wake)
+                if not inserted and not supervisor.mail_receipt_matches(
+                    receipt, name=name, direction=direction, message_key=key,
+                    body=text, tags=tags, wake=wake,
+                ):
+                    raise HTTPException(status_code=409,
+                        detail="Message ID already used for different mail; use a new client_message_id for new evidence")
+                return inserted, receipt
             finally:
                 supervisor.release_db()
         inserted, receipt = await asyncio.to_thread(insert)
@@ -115,6 +123,26 @@ async def execute_conversation(context: Any, name: str, body: dict, mailbox_path
         turn_id = required(body, "turn_id")
         active = await current_status()
         if (active.get("active_turn_id") or active.get("paused_turn_id")) != turn_id:
+            # A lost response can arrive after the accepted turn has settled.
+            # Recover only an exact durable receipt; never reactivate stale
+            # guidance or resume a different turn just to acknowledge a retry.
+            if name in {"conversation.guide", "conversation.resume"}:
+                if name == "conversation.guide":
+                    required(body, "text")
+                client_id = required(body, "client_message_id")
+                method = "turn/steered" if name == "conversation.guide" else "turn/started"
+                async with context.session_factory() as db:
+                    receipt = await context.persistence.find_client_event(
+                        db, thread_id=thread_id, client_message_id=client_id, methods={method},
+                    )
+                if receipt is not None and receipt.turn_id == turn_id:
+                    if name == "conversation.guide":
+                        return {"ok": True, "result": {"applied": True, "reason": "already_applied",
+                                                       "events": [receipt.to_dict()]}}
+                    if receipt.payload.get("resumed") is True:
+                        return {"ok": True, "turn_id": turn_id,
+                                "run_id": str(receipt.payload.get("run_id") or ""),
+                                "result": {"turn_id": turn_id, "events": [receipt.to_dict()]}}
             raise HTTPException(status_code=409, detail="Turn no longer current; refresh conversation.status")
         if name == "conversation.guide":
             result = await service.steer_turn(thread_id=thread_id, turn_id=turn_id,

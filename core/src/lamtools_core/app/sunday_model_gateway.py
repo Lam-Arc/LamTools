@@ -1,6 +1,7 @@
 """OpenAI-compatible model ingress using Sunday’s configured provider routes."""
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -66,12 +67,18 @@ def _messages(rows):
 
 def _tool(call):
     args = call.arguments if isinstance(call.arguments, str) else json.dumps(call.arguments, ensure_ascii=False)
+    if call.metadata.get("arguments_parse_error"):
+        # Model clients must see the original invalid payload, not a
+        # manufactured valid "{}" that could trigger an unintended tool.
+        args = call.metadata.get("raw_arguments", args)
     return {"id": call.id, "type": "function",
             "function": {"name": call.name, "arguments": args}}
 
 
-def _finish(reason):
-    return {"end_turn": "stop", "max_tokens": "length", "tool_use": "tool_calls"}.get(reason, reason or "stop")
+def _finish(reason, *, has_tools=False):
+    reason = {"end_turn": "stop", "completed": "stop", "max_tokens": "length",
+              "tool_use": "tool_calls"}.get(reason, reason or "stop")
+    return "tool_calls" if reason == "stop" and has_tools else reason
 
 
 def _sse(value):
@@ -118,13 +125,13 @@ def create_model_gateway(*, key, service: Callable[[], Any], client, project_sto
              "context_window": r.get("context_window"),
              "operation": "/v1/chat/completions" if r["output_type"] == "text"
                           else "/api/sunday/v1/operations/direct.run"}
-            for r in catalog(root)
+            for r in await asyncio.to_thread(catalog, root)
         ]}
 
     @router.post("/chat/completions")
     async def complete(body: ChatBody):
         root = await resolve_root(body.project_id)
-        selected = select(body.model, root)
+        selected = await asyncio.to_thread(select, body.model, root)
         routed_client = client.with_runtime_options(work_root=root) if root is not None else client
         if selected["output_type"] != "text":
             raise HTTPException(422, "This model is not a text-output model; use the direct-call API")
@@ -155,7 +162,7 @@ def create_model_gateway(*, key, service: Callable[[], Any], client, project_sto
             if result.provider_state is not None:
                 message["provider_state"] = result.provider_state
             return {**common, "object": "chat.completion", "choices": [
-                {"index": 0, "message": message, "finish_reason": _finish(result.finish_reason)}
+                {"index": 0, "message": message, "finish_reason": _finish(result.finish_reason, has_tools=bool(result.tool_calls))}
             ], **({"usage": result.usage.to_dict()} if result.usage else {})}
 
         def chunk(delta, finish=None):
@@ -168,6 +175,10 @@ def create_model_gateway(*, key, service: Callable[[], Any], client, project_sto
             terminal = False
             usage = None
             had_tool_delta = False
+            has_tools = False
+            # Anthropic block indices and Responses output indices also count
+            # text and reasoning. Chat Completions indexes only tool calls.
+            tool_indices = {}
             try:
                 async with aclosing(routed_client.stream(request)) as stream:
                     async for event in stream:
@@ -190,8 +201,18 @@ def create_model_gateway(*, key, service: Callable[[], Any], client, project_sto
                             deltas = event.metadata.get("tool_calls_delta") or []
                             if deltas:
                                 had_tool_delta = True
+                                has_tools = True
+                                raw_type = (event.raw or {}).get("type")
+                                if raw_type in {"content_block_start", "content_block_delta",
+                                                "response.output_item.added",
+                                                "response.function_call_arguments.delta"}:
+                                    deltas = [
+                                        {**delta, "index": tool_indices.setdefault(delta["index"], len(tool_indices))}
+                                        for delta in deltas
+                                    ]
                                 yield chunk({"tool_calls": deltas})
                         elif event.kind == "tool_calls" and not had_tool_delta:
+                            has_tools = has_tools or bool(event.tool_calls)
                             yield chunk({"tool_calls": [{"index": i, **_tool(call)}
                                                         for i, call in enumerate(event.tool_calls)]})
                         elif event.kind == "error":
@@ -202,7 +223,7 @@ def create_model_gateway(*, key, service: Callable[[], Any], client, project_sto
                     yield _sse({"error": {"message": "Configured model stream ended before a completion marker",
                                           "type": "upstream_error", "code": "stream_incomplete"}})
                     return
-                yield chunk({}, finish or "stop")
+                yield chunk({}, _finish(finish, has_tools=has_tools))
                 if usage and (body.stream_options or {}).get("include_usage"):
                     yield _sse({**common, "object": "chat.completion.chunk",
                                 "choices": [], "usage": usage.to_dict()})

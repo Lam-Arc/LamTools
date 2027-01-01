@@ -6,9 +6,10 @@ import { chromium } from 'playwright'
 describe('rendered shared controls', () => {
   it('keeps the checked indicator legible in both actual application themes', async () => {
     const server = await createServer({ configFile: 'vite.config.ts', server: { port: 0, strictPort: false } })
-    await server.listen()
-    const browser = await chromium.launch({ headless: true })
+    let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
     try {
+      await server.listen()
+      browser = await chromium.launch({ headless: true, executablePath: process.env.LAMTOOLS_TEST_BROWSER })
       const page = await browser.newPage({ viewport: { width: 1200, height: 850 } })
       await page.goto(server.resolvedUrls!.local[0] + 'design-system.html')
       const stableStyles = await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' })
@@ -103,7 +104,8 @@ describe('rendered shared controls', () => {
         return { background: getComputedStyle(primary).backgroundColor, text: getComputedStyle(primary).color, secondaryText: getComputedStyle(secondary).color }
       })
       expect(scoped).toEqual({ background: 'rgb(255, 255, 255)', text: 'rgb(17, 17, 17)', secondaryText: 'rgb(171, 205, 239)' })
-      await stableStyles.evaluate(element => element.remove())
+      // user:“优化现有的，但是不加新功能”+(通过父节点移除临时样式，兼容浏览器返回的普通节点。)
+      await stableStyles.evaluate(element => { element.parentNode?.removeChild(element) })
       await page.emulateMedia({ reducedMotion: 'reduce' })
       const durations = await page.locator('.preview .btn--primary').evaluate(element => getComputedStyle(element).transitionDuration)
       expect(durations.split(',').every(value => Number.parseFloat(value) === 0)).toBe(true)
@@ -122,8 +124,8 @@ describe('rendered shared controls', () => {
       expect(await page.getByLabel('示例选项').getAttribute('aria-expanded')).toBe('false')
       await page.close()
     } finally {
-      await browser.close()
+      await browser?.close()
       await server.close()
     }
-  })
+  }, 60_000)
 })

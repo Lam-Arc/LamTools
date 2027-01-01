@@ -12,36 +12,31 @@
       :aria-label="item.label"
       :aria-current="props.active === item.id ? 'page' : undefined"
       :data-mobile-nav="item.id"
+      :disabled="item.id === 'sunday' && props.sundayAvailable === false"
       @click="emit('select', item.id)"
     >
       <span class="mobile-bottom-nav__icon" aria-hidden="true">
-        <svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor"
+        <svg viewBox="0 0 28 28" width="25" height="25" fill="none" stroke="currentColor"
           stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
-          <template v-if="item.id === 'chat'">
+          <template v-if="item.id === 'sunday'">
             <path class="ink" d="M14 3.7c6.7 0 11.3 4.2 11.3 10.2C25.4 20 20.6 24 14 24c-2.1 0-3.5-.32-4.9-.92l-5 1.4a.68.7 0 0 1-.82-.84l1.4-4.5a9.4 9.4 0 0 1-1.9-5.3C2.6 7.9 7.3 3.7 14 3.7Z"/>
             <g class="detail talk"><circle cx="10.2" cy="13.9" r="1.1"/>
             <path d="M14.2 13.9H18.6"/>
             </g>
           </template>
-          <template v-else-if="item.id === 'workspace'">
-            <g class="ink tiles"><rect x="3.3" y="3.3" width="8.8" height="11" rx="2.4"/>
-            <rect x="15.9" y="3.3" width="8.8" height="6.7" rx="2.4"/>
-            <rect x="15.9" y="13.8" width="8.8" height="11" rx="2.4"/>
-            <rect x="3.3" y="18.1" width="8.8" height="6.7" rx="2.4"/>
-            </g>
-          </template>
-          <template v-else-if="item.id === 'task'">
-            <rect class="ink" x="3.6" y="5.3" width="20.7" height="19.3" rx="4.3"/>
-            <path d="M9.3 3V7M18.6 3V7"/>
-            <path class="detail check" pathLength="1" d="m9.3 15.5 3.1 3.1 6.3-6.5"/>
+          <template v-else-if="item.id === 'chat'">
+            <path class="ink" d="M3.2 8.1c0-2 1.4-3.4 3.4-3.4h4.6c1 0 1.6.35 2.4 1.2l1.6 1.7h6.6c1.9 0 3 1.2 3 3.1v9.1c0 2-1.4 3.4-3.4 3.4H6.6c-2 0-3.4-1.4-3.4-3.4Z"/>
+            <path class="detail" d="M8.2 13.9h11.6M8.2 18h7"/>
           </template>
           <template v-else>
-            <path class="ink gear" d="M11.2 5Q11.8 4.8 11.9 3.7Q12.1 2.5 13 2.5L15 2.5Q15.9 2.5 16.1 3.7Q16.3 4.8 16.8 5L18.4 5.7Q18.9 5.9 19.8 5.3Q20.8 4.5 21.4 5.2L22.8 6.6Q23.5 7.2 22.7 8.2Q22.1 9.1 22.3 9.6L23 11.2Q23.2 11.8 24.3 11.9Q25.5 12.1 25.5 13L25.5 15Q25.5 15.9 24.3 16.1Q23.2 16.3 23 16.8L22.3 18.4Q22.1 18.9 22.7 19.8Q23.5 20.8 22.8 21.4L21.4 22.8Q20.8 23.5 19.8 22.7Q18.9 22.1 18.4 22.3L16.8 23Q16.3 23.2 16.1 24.3Q15.9 25.5 15 25.5L13 25.5Q12.1 25.5 11.9 24.3Q11.8 23.2 11.2 23L9.6 22.3Q9.1 22.1 8.2 22.7Q7.2 23.5 6.6 22.8L5.2 21.4Q4.5 20.8 5.3 19.8Q5.9 18.9 5.7 18.4L5 16.8Q4.8 16.3 3.7 16.1Q2.5 15.9 2.5 15L2.5 13Q2.5 12.1 3.7 11.9Q4.8 11.8 5 11.2L5.7 9.6Q5.9 9.1 5.3 8.2Q4.5 7.2 5.2 6.6L6.6 5.2Q7.2 4.5 8.2 5.3Q9.1 5.9 9.6 5.7L11.2 5Z"/>
-            <circle class="detail dial" cx="14" cy="14" r="4.2"/>
+            <circle class="more-dot" cx="6.3" cy="14" r="1.8"/>
+            <circle class="more-dot" cx="14" cy="14" r="1.8"/>
+            <circle class="more-dot" cx="21.7" cy="14" r="1.8"/>
           </template>
         </svg>
         <span v-if="item.id === 'chat' && notice" :key="notice" class="nav-notice" />
       </span>
+      <span class="mobile-bottom-nav__label">{{ item.label }}</span>
     </button>
     <span role="status" class="nav-status">{{ notice ? t('有会话需要处理') : '' }}</span>
   </nav>
@@ -51,17 +46,17 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@/i18n/index.ts'
 
-export type MobileNavKey = 'chat' | 'workspace' | 'task' | 'settings'
-const props = defineProps<{
+export type MobileNavKey = 'sunday' | 'chat' | 'settings'
+const props = withDefaults(defineProps<{
   active: MobileNavKey
+  sundayAvailable?: boolean
   sessions?: ReadonlyArray<{ id: string; status?: string | null }>
-}>()
+}>(), { sundayAvailable: true })
 const emit = defineEmits<{ select: [key: MobileNavKey] }>()
 const items = computed(() => [
-  { id: 'chat', label: t('对话') },
-  { id: 'workspace', label: t('工作区') },
-  { id: 'task', label: t('任务') },
-  { id: 'settings', label: t('设置') },
+  { id: 'sunday', label: 'Sunday' },
+  { id: 'chat', label: t('会话') },
+  { id: 'settings', label: t('更多') },
 ] as const)
 
 // 不把初次加载、切页或刷新当作新消息。仅对同一会话从执行到待确认/失败的边沿提示一次。
@@ -100,7 +95,7 @@ watch(
   inset: auto 0 0 0;
   z-index: var(--z-popover);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: stretch;
   /* user:“pad 的 sunday M 是不是 UI 不正常，该修修该适配适配”+(四项入口在宽屏仍为可达的一组，底色和分隔线满幅)。 */
   --nav-inset: max(0px, calc((100% - 640px) / 2));
@@ -116,16 +111,22 @@ watch(
 }
 .mobile-bottom-nav__item {
   display: grid;
-  place-items: center;
+  grid-template-rows: 26px 14px;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
   min-width: 48px;
   min-height: 48px;
-  padding: 0;
+  padding: 0 0 5px;
   border: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+.mobile-bottom-nav__item:disabled { opacity: .42; cursor: default; }
+.mobile-bottom-nav__label { font-size: 11px; line-height: 14px; font-weight: 550; white-space: nowrap; }
+.more-dot { fill: currentColor; stroke: none; }
 .mobile-bottom-nav__item.is-active { color: var(--theme-main-text); }
 .mobile-bottom-nav__item:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 .mobile-bottom-nav__icon { position: relative; display: grid; place-items: center; }
@@ -133,16 +134,16 @@ watch(
 .talk circle { fill: currentColor; stroke: none; }
 .is-active .ink { fill-opacity: 1; }
 .is-active .detail { stroke: var(--theme-main-solid); }
-.is-active .talk circle, .is-active .dial { fill: var(--theme-main-solid); }
+.is-active .talk circle { fill: var(--theme-main-solid); }
 .nav-track {
   position: absolute;
   pointer-events: none;
-  inset: auto var(--nav-inset) calc(var(--safe-area-bottom, 0px) + 4px);
+  inset: auto var(--nav-inset) calc(var(--safe-area-bottom, 0px) + 2px);
   color: var(--theme-main-text);
 }
 .nav-track span {
   display: grid;
-  width: 25%;
+  width: calc(100% / 3);
   justify-items: center;
   transform: translateX(calc(100% * var(--index)));
 }
@@ -168,14 +169,8 @@ watch(
   .nav-track span { transition: transform 280ms cubic-bezier(.22,.85,.25,1); }
   .mobile-bottom-nav__item { transition: color 160ms ease; }
   .ink { transition: fill-opacity 150ms ease; }
-  .talk, .tiles rect, .gear { transform-box: fill-box; transform-origin: center; }
+  .talk { transform-box: fill-box; transform-origin: center; }
   .has-switched .is-active .talk { animation: answer 360ms ease-out; }
-  .has-switched .is-active .tiles rect { animation: settle 270ms ease-out backwards; }
-  .has-switched .is-active .tiles rect:nth-child(2) { animation-delay: 50ms; }
-  .has-switched .is-active .tiles rect:nth-child(3) { animation-delay: 100ms; }
-  .has-switched .is-active .tiles rect:nth-child(4) { animation-delay: 150ms; }
-  .has-switched .is-active .check { stroke-dasharray: 1; animation: complete 300ms ease-out; }
-  .has-switched .is-active .gear { animation: tune 420ms cubic-bezier(.25,.85,.25,1); }
   .nav-notice { animation: alert-once 1350ms ease-out both; }
   .mobile-bottom-nav__icon:has(.nav-notice) svg { animation: nudge 480ms ease-out; }
 }
@@ -183,12 +178,6 @@ watch(
   0% { opacity: 0; transform: translateX(-3px); }
   60% { opacity: 1; transform: translateX(1px); }
 }
-@keyframes settle {
-  from { transform: scale(.72); }
-  65% { transform: scale(1.07); }
-}
-@keyframes complete { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes tune { from { transform: rotate(-45deg); } }
 @keyframes nudge {
   23% { transform: translateY(-3px) rotate(-9deg); }
   55% { transform: translateY(1px) rotate(5deg); }

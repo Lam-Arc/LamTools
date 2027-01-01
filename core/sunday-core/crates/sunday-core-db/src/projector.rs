@@ -1978,6 +1978,11 @@ fn apply_queue_item(state: &mut Value, env: &Envelope, forced_status: Option<&st
             m.insert("queue_item_id".into(), json!(qid));
             m
         });
+    let accepted_seq = if env.method == "queue/itemUpdated" {
+        current.get("seq").filter(|v| !v.is_null()).cloned()
+    } else {
+        None
+    };
     if let Some(p) = payload {
         for (k, v) in p {
             current.insert(k.clone(), v.clone());
@@ -2022,7 +2027,7 @@ fn apply_queue_item(state: &mut Value, env: &Envelope, forced_status: Option<&st
     current.insert("status".into(), json!(status));
     current.insert("mode".into(), json!(mode));
     current.insert("input".into(), input_val);
-    current.insert("seq".into(), json!(env.seq));
+    current.insert("seq".into(), accepted_seq.unwrap_or_else(|| json!(env.seq)));
     current.insert("last_method".into(), json!(env.method));
 
     if matches!(

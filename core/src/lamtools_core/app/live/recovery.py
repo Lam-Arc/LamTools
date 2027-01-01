@@ -3,8 +3,9 @@ from __future__ import annotations
 
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
-from typing import Any
+from typing import Any, Callable
 from lamtools_core.event import RunItemEvent
+from lamtools_core.runtime import normalize_run_id
 from lamtools_core.runtime.memory_guard import HOST_MEMORY_EXHAUSTED, ensure_pending_memory_resume
 from lamtools_core.turn.model import TERMINAL_TURN_STATUSES
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,12 +14,34 @@ from ..queue_state import latest_active_turn_id
 from .context import CoreLiveContext
 
 
+def _recovery_fence(context: CoreLiveContext, thread_id: str) -> Callable[[], bool]:
+    """A claim precedes the task/checkpoint; a completed claim also changes the generation."""
+    registry = context.runtime_task_registry
+    generation = registry.control_generation(thread_id) if registry is not None else 0
+    return lambda: registry is None or (
+        registry.active_run_id(thread_id) is None
+        and registry.control_generation(thread_id) == generation
+    )
+
+
+def _record_matches(thread_id: str, state: Any, turn_id: str, snapshot: dict[str, Any]) -> bool:
+    if state is None:
+        return False
+    logical = str(state.metadata.get("turn_id") or state.run_id or "")
+    if logical and normalize_run_id(thread_id, logical) != normalize_run_id(thread_id, turn_id):
+        return False
+    execution = _turn_execution_id(snapshot, turn_id)
+    # Legacy snapshots have only the logical turn ID, not a separate execution ID.
+    return execution == turn_id or normalize_run_id(thread_id, execution) == normalize_run_id(thread_id, state.run_id)
+
+
 async def _arm_pending_memory_resume(
     *,
     context: "CoreLiveContext",
     thread_id: str,
     state: Any,
     verdict: tuple[str, str, str] | None,
+    fence: Callable[[], bool],
 ) -> bool:
     """Arm the auto resume for a turn whose recorded ending was memory exhaustion.
 
@@ -34,11 +57,19 @@ async def _arm_pending_memory_resume(
     if store is None:
         return False
     try:
-        if not ensure_pending_memory_resume(state):
+        from .terminal_state import _terminal_verdict
+        armed = False
+
+        def arm(current: Any) -> bool:
+            nonlocal armed
+            if not fence() or current.run_id != state.run_id or _terminal_verdict(current) != verdict:
+                return False
+            armed = ensure_pending_memory_resume(current)
+            return armed
+
+        await _patch_runtime_state(store, thread_id, mutate=arm)
+        if not armed:
             return False
-        await _patch_runtime_state(
-            store, thread_id, mutate=ensure_pending_memory_resume
-        )
     except BaseException:
         _logger.exception("[live:reconcile] arming the memory resume failed thread_id=%s", thread_id)
         return False
@@ -193,6 +224,9 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
     from .terminal_state import _active_thread_ids, _close_active_turns, _persist_cancelled_runtime_state, _terminal_verdict
     recovered = 0
     for thread_id in await _active_thread_ids(context=context):
+        fence = _recovery_fence(context, thread_id)
+        if not fence():
+            continue
         # Upgrade path: derive the new turn/interaction read models from the
         # snapshot an older build already persisted. Idempotent and best-effort;
         # a failure here must not block the reaper.
@@ -231,6 +265,8 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
                 paused_state = await context.runtime_state_store.get(thread_id)
         except BaseException:
             paused_state = None
+        if not fence():
+            continue
         if paused_state is not None and str(
             getattr(paused_state, "status", "") or ""
         ) == "paused":
@@ -259,7 +295,14 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
                     keep_tool_call_id=str(pending_call.get("id") or ""),
                     reason="superseded_restart",
                 )
-        if await _active_turn_awaits_user_decision(context=context, thread_id=thread_id):
+        awaits_decision = await _active_turn_awaits_user_decision(context=context, thread_id=thread_id)
+        if not fence():
+            continue
+        if awaits_decision is None:
+            # A failed read is not evidence of a crash leftover. In
+            # particular, do not cancel a possibly resumable approval.
+            continue
+        if awaits_decision:
             # The request is answerable, but the process may have died between
             # the checkpoint and the card event. Rebuild the card before the
             # user sees a waiting turn with nothing to click.
@@ -268,20 +311,26 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
                 "[live:recover] keeping thread_id=%s parked on a user decision", thread_id
             )
             continue
-        try:
-            if await context.turn_store.has_pending_jobs(thread_id):
-                # A durable continuation was accepted and has not finished.
-                # Reaping the turn here would race the worker that is about to
-                # write its terminal status.
-                _logger.info(
-                    "[live:recover] keeping thread_id=%s owned by a continuation job",
-                    thread_id,
+        # An unreadable job queue is not evidence of an orphan. Retry once
+        # for a transient read failure, then defer rather than stamp a terminal
+        # over a possibly accepted continuation. Cancellation must propagate.
+        pending_jobs = None
+        for _ in range(2):
+            try:
+                pending_jobs = await context.turn_store.has_pending_jobs(thread_id)
+                break
+            except Exception:
+                _logger.exception(
+                    "[live:recover] continuation job lookup failed thread_id=%s", thread_id
                 )
-                continue
-        except BaseException:
-            _logger.exception(
-                "[live:recover] continuation job lookup failed thread_id=%s", thread_id
+        if pending_jobs is None:
+            continue
+        if pending_jobs:
+            _logger.info(
+                "[live:recover] keeping thread_id=%s owned by a continuation job",
+                thread_id,
             )
+            continue
 
         # Ask the durable state first. When the runtime already recorded why the
         # turn ended (a memory exhaustion, for instance) that reason is the
@@ -302,13 +351,14 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
             _logger.info("[live:recover] keeping thread_id=%s owned by a live process", thread_id)
             continue
         state_verdict = _terminal_verdict(state) if state is not None else None
-        recorded_run_id = str(state.metadata.get("turn_id") or state.run_id or "") if state is not None else ""
         fallback_verdict = ("cancelled", "unexpected_shutdown", "已中断。")
         from_record = False
 
         def _verdict_for(active: str, _snapshot: dict[str, Any]) -> tuple[str, str, str] | None:
             nonlocal from_record
-            if state_verdict is not None and (not recorded_run_id or active == recorded_run_id):
+            if not fence():
+                return None
+            if state_verdict is not None and _record_matches(thread_id, state, active, _snapshot):
                 from_record = True
                 return state_verdict
             return fallback_verdict
@@ -316,6 +366,15 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
         async def write(
             db: AsyncSession, *, thread_id: str = thread_id
         ) -> list[tuple[str, AppEventEnvelope]]:
+            current = await store.get(thread_id) if store is not None else None
+            if not fence() or (current is None) != (state is None):
+                return []
+            if current is not None and (
+                current.run_id != state.run_id or current.status != state.status
+                or _terminal_verdict(current) != state_verdict
+                or (current.status in LIVE_RUN_STATES and owner_is_live(read_owner(current.metadata)))
+            ):
+                return []
             return await _close_active_turns(
                 db,
                 context=context,
@@ -329,19 +388,21 @@ async def recover_stale_active_turns(*, context: "CoreLiveContext") -> int:
         except BaseException:
             _logger.exception("[live:recover] failed thread_id=%s", thread_id)
             continue
-        if state_verdict is not None and state is not None:
+        if items and from_record and state_verdict is not None and state is not None:
             await _arm_pending_memory_resume(
-                context=context, thread_id=thread_id, state=state, verdict=state_verdict
+                context=context, thread_id=thread_id, state=state, verdict=state_verdict, fence=fence
             )
         closed_turn_ids = list(dict.fromkeys(turn_id for turn_id, _ in items))
         for turn_id in closed_turn_ids:
-            if not from_record:
+            if not from_record and fence():
                 # Only a turn we closed ourselves needs the state reconciled to
                 # "cancelled"; a verdict that came from the state must not be
                 # overwritten by the very cleanup that reads it.
                 try:
                     await _persist_cancelled_runtime_state(
-                        context=context, thread_id=thread_id, turn_id=turn_id, reason="unexpected_shutdown"
+                        context=context, thread_id=thread_id, turn_id=turn_id, reason="unexpected_shutdown",
+                        fence=fence,
+                        expected_execution_id=str(state.run_id or "") if state is not None else "",
                     )
                 except BaseException:
                     _logger.exception(
@@ -383,39 +444,41 @@ async def reconcile_terminal_turns(*, context: "CoreLiveContext") -> int:
     store = context.runtime_state_store
     if store is None:
         return 0
-    registry = context.runtime_task_registry
     reconciled = 0
     for thread_id in await _active_thread_ids(context=context):
         try:
-            if registry is not None and registry.is_running(thread_id):
-                continue  # a live turn owns this thread and will write its own ending
+            fence = _recovery_fence(context, thread_id)
+            if not fence():
+                continue  # accepted or running; the live execution owns its ending
             state = await store.get(thread_id)
             if state is None:
                 continue
             verdict = _terminal_verdict(state)
             if verdict is None:
                 continue
-            await _arm_pending_memory_resume(
-                context=context, thread_id=thread_id, state=state, verdict=verdict
-            )
-
             async def write(
                 db: AsyncSession,
                 *,
                 thread_id: str = thread_id,
                 verdict: tuple[str, str, str] = verdict,
-                expected_run_id: str = str(state.metadata.get("turn_id") or state.run_id or ""),
             ) -> list[tuple[str, AppEventEnvelope]]:
+                current = await store.get(thread_id)
+                if not fence() or current is None or current.run_id != state.run_id or _terminal_verdict(current) != verdict:
+                    return []
                 return await _close_active_turns(
                     db,
                     context=context,
                     thread_id=thread_id,
-                    verdict_for=lambda active, _snapshot: (
-                        None if expected_run_id and active != expected_run_id else verdict
+                    verdict_for=lambda active, snapshot: (
+                        verdict if fence() and _record_matches(thread_id, current, active, snapshot) else None
                     ),
                 )
 
             items = await context.persistence.write(write)
+            if items:
+                await _arm_pending_memory_resume(
+                    context=context, thread_id=thread_id, state=state, verdict=verdict, fence=fence
+                )
         except BaseException:
             _logger.exception("[live:reconcile] failed thread_id=%s", thread_id)
             continue
@@ -433,14 +496,15 @@ async def reconcile_terminal_turns(*, context: "CoreLiveContext") -> int:
     return reconciled
 
 
-async def _active_turn_awaits_user_decision(*, context: "CoreLiveContext", thread_id: str) -> bool:
+async def _active_turn_awaits_user_decision(*, context: "CoreLiveContext", thread_id: str) -> bool | None:
     """Whether the thread's active turn is durably waiting for the user.
 
     Only a turn whose runtime state still holds a *resumable* pending approval
     qualifies — that is exactly what ``approval.respond`` continues from. Every
     other leftover (a turn stuck mid-execution, a wait with no answerable
     request, or one whose approval is already past the point of no return)
-    stays a crash leftover for the reaper.
+    stays a crash leftover for the reaper. Return None when a read fails:
+    the caller cannot safely distinguish a parked turn from a stale turn.
     """
     from .background import _logger
     store = context.runtime_state_store
@@ -448,9 +512,9 @@ async def _active_turn_awaits_user_decision(*, context: "CoreLiveContext", threa
         return False
     try:
         state = await store.get(thread_id)
-    except BaseException:
+    except Exception:
         _logger.exception("[live:recover] runtime-state read failed thread_id=%s", thread_id)
-        return False
+        return None
     if state is None or str(getattr(state, "loop_state", "") or "") != "wait":
         return False
     metadata = state.metadata if isinstance(getattr(state, "metadata", None), dict) else {}
@@ -474,9 +538,9 @@ async def _active_turn_awaits_user_decision(*, context: "CoreLiveContext", threa
     try:
         async with context.session_factory() as db:
             snapshot = await context.persistence.load(db, thread_id)
-    except BaseException:
+    except Exception:
         _logger.exception("[live:recover] snapshot read failed thread_id=%s", thread_id)
-        return False
+        return None
     return latest_active_turn_id(snapshot) == recorded_turn_id
 
 

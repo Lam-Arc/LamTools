@@ -429,6 +429,8 @@ class InMemoryArrangeStore:
                     current,
                     status="running",
                     occurrence_id=occurrence_id,
+                    # Resume only this occurrence, never the previous scheduled run.
+                    checkpoint=current.checkpoint if current.occurrence_id == occurrence_id else {},
                     signal=deepcopy(running_occurrence.signal),
                     lease_owner=worker_id,
                     lease_expires_at=now + timedelta(seconds=lease_seconds),
@@ -543,6 +545,7 @@ class InMemoryArrangeStore:
                 next_run_at=next_run_at,
                 run_count=run_count,
                 occurrence_id="" if repeat else current.occurrence_id,
+                checkpoint={} if repeat else current.checkpoint,
                 signal={},
                 lease_owner="",
                 lease_expires_at=None,

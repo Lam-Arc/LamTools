@@ -599,6 +599,50 @@ describe('shared Workbench runtime', () => {
     scope.stop()
   })
 
+  it('continues paging the recent window after jumping to the beginning of a long thread', async () => {
+    const threadId = 'thread-history'
+    const historyCursors: number[] = []
+    const scope = effectScope()
+    const runtime = scope.run(() => createWorkbench({
+      transport: new FakeTransport(),
+      sessions: { listSessions: async () => [{ id: threadId, title: 'History', status: 'idle', createdAt: '' }] },
+      clientFactory: {
+        createClient: ({ onConnectionState }) => ({
+          async connect() { onConnectionState('open') },
+          async request(method: string, params?: Record<string, unknown>) {
+            if (method === 'thread/resume') return { snapshot: pagedSnapshot(threadId, 81, 100, true) }
+            if (method === 'thread.pageAround') return { found: true, snapshot_page: pagedSnapshot(threadId, 1, 5, false) }
+            if (method === 'thread.history') {
+              const cursor = Number(params?.before_seq)
+              historyCursors.push(cursor)
+              return { snapshot_page: pagedSnapshot(threadId, cursor - 10, cursor - 1, true) }
+            }
+            return {}
+          },
+          respondServerRequest() { return false },
+          close() {},
+        }),
+      },
+    }))!
+    await runtime.refreshSessions()
+    await runtime.selectSession(threadId)
+    await nextTick()
+    await nextTick()
+    const cursorBeforeJump = runtime.snapshot.value?.history_page?.next_before_seq
+    expect(await runtime.loadHistoryAround(threadId, 'assistant-1')).toBe(true)
+    await nextTick()
+    expect(cursorBeforeJump).toBeGreaterThan(5)
+    expect(runtime.snapshot.value?.history_page?.next_before_seq).toBe(cursorBeforeJump)
+    for (let index = 0; index < 10 && !runtime.snapshot.value?.core?.items?.['assistant-61']; index++) {
+      await runtime.loadMoreHistory()
+      await nextTick()
+      await nextTick()
+    }
+    expect(historyCursors).toContain(71)
+    expect(runtime.snapshot.value?.core?.items?.['assistant-61']).toBeTruthy()
+    scope.stop()
+  })
+
   it('reads state (b) when the main turn ended but a sub-agent is still running', async () => {
     const sessions: CoreSessionListItem[] = [
       { id: 'thread-1', title: 'One', status: 'idle', createdAt: '' },

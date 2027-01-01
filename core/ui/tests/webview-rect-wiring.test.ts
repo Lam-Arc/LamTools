@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Rect } from '../src/workspace/model'
 import CoreSplitBrowser from '../src/components/CoreSplitBrowser.vue'
 import { WORKSPACE_AREA_RECT } from '../src/components/workspaceInjection'
 import { openOverlay, resetBrowserOverlays } from '../src/split/browserOverlays'

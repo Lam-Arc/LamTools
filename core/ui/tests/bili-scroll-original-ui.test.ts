@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
-// @ts-expect-error the plugin ships as a built browser module
 import { mount } from '../../../plugins/bili-scroll/ui/page.mjs'
 
 const cleanups: (() => void)[] = []
@@ -38,5 +37,6 @@ it('renders upstream tabs, switches, card filters and pagination using existing 
 
 it('retains the exact upstream client source alongside the adapter', () => {
   const source = readFileSync(resolve('../../plugins/bili-scroll/vendor/dsh-client.js'))
-  expect(createHash('sha256').update(source).digest('hex')).toBe('f7cd091239399755c6efeb90f516bdf39e3268d58b022ec27f7d6285cc809350')
+  // c1overzz/dsh-bili-scroll@4af98392, client.js (Git blob f57e5b47), before checkout conversion.
+  expect(createHash('sha256').update(source).digest('hex')).toBe('050b94efc59dfabefe54e87d1ccf84b2703ea7f92f2afe4ebb2c9f52322f92c1')
 })

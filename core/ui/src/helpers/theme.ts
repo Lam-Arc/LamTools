@@ -861,6 +861,14 @@ export interface ThemeCSSVars {
   '--theme-backdrop-window': string
   '--theme-main-background': string
   '--theme-main-text': string
+  '--theme-bubble-user-face': string
+  '--theme-bubble-user-ink': string
+  '--theme-bubble-assistant-face': string
+  '--theme-bubble-assistant-ink': string
+  '--theme-personal-user-face': string
+  '--theme-personal-user-ink': string
+  '--theme-personal-assistant-face': string
+  '--theme-personal-assistant-ink': string
   '--theme-model-ink-base': string
   '--theme-model-ink-fill': string
   '--theme-model-ink-text': string
@@ -939,6 +947,41 @@ export function modelInkThemeVars(light: boolean) {
     '--theme-model-ink-accent': light ? '#74415C' : '#F4C4D8',
   }
 }
+export function bubbleThemeVars(theme: ThemeData, lightMain: boolean) {
+  const mix = (a: string, b: string, fraction: number) => '#' + [1, 3, 5].map(i =>
+    Math.round(parseInt(a.slice(i, i + 2), 16) +
+      (parseInt(b.slice(i, i + 2), 16) - parseInt(a.slice(i, i + 2), 16)) * fraction)
+      .toString(16).padStart(2, '0')).join('')
+  const ratio = (face: string, ink: string) => {
+    const f = relativeLuminance(face), i = relativeLuminance(ink)
+    return (Math.max(f, i) + 0.05) / (Math.min(f, i) + 0.05)
+  }
+  const robust = (face: string, ink: string) =>
+    [face, mix(face, '#000000', 0.06), mix(face, '#ffffff', 0.06)].every(f => ratio(f, ink) >= 4.5)
+  const text = normalizeColor(theme.mainText, lightMain ? '#2e3138' : '#fbf7f0')
+  const fallbackInk = lightMain ? '#18191c' : '#ffffff'
+  let base = normalizeColor(theme.mainStops[0]?.color, lightMain ? '#fdfbf7' : '#1b1d22')
+  if (!robust(base, fallbackInk)) base = lightMain ? '#fdfbf7' : '#1b1d22'
+  const neutral = (tint: string, amount: number) => {
+    let face = mix(base, tint, amount)
+    if (!robust(face, fallbackInk)) face = base
+    return { face, ink: robust(face, text) ? text : fallbackInk }
+  }
+  const user = { face: '#df007f', ink: '#ffffff' }
+  const assistant = neutral('#a7c6f5', 0.12)
+  const personalAssistant = neutral(text, 0.065)
+  return {
+    '--theme-bubble-user-face': user.face,
+    '--theme-bubble-user-ink': user.ink,
+    '--theme-bubble-assistant-face': assistant.face,
+    '--theme-bubble-assistant-ink': assistant.ink,
+    '--theme-personal-user-face': user.face,
+    '--theme-personal-user-ink': user.ink,
+    '--theme-personal-assistant-face': personalAssistant.face,
+    '--theme-personal-assistant-ink': personalAssistant.ink,
+  }
+}
+
 export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
   const lightMain = relativeLuminance(theme.mainText) < 0.45
   const lightComposer = relativeLuminance(theme.composerText) < 0.45
@@ -961,6 +1004,7 @@ export function themeToCSSVars(theme: ThemeData): ThemeCSSVars {
     '--theme-main-background': themeAreaBackground(theme, 'main'),
     '--theme-main-text': theme.mainText,
     ...modelInkThemeVars(lightMain),
+    ...bubbleThemeVars(theme, lightMain),
     '--theme-raised-face': raisedFace(theme.mainStops[0]?.color || '#111111', theme.mainText),
     '--theme-sidebar-raised-face': raisedFace(theme.backdropStops[0]?.color || '#202020', theme.backdropText),
     '--theme-main-solid': theme.mainStops[0]?.color || '#111111',

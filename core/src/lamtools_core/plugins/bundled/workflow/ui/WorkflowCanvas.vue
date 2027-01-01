@@ -7,7 +7,7 @@
     tabindex="0"
     @contextmenu="onContextMenu"
   >
-    <div class="wf-canvas-toolbar" role="toolbar" :aria-label="t('画布布局工具')">
+    <div ref="toolbar" class="wf-canvas-toolbar" role="toolbar" :aria-label="t('画布布局工具')">
       <slot name="controls" />
       <span v-if="$slots.controls" class="wf-canvas-toolbar-divider" aria-hidden="true" />
       <button type="button" class="wf-canvas-tool" :class="{ active: gridEnabled }" data-workflow-action="toggle-grid" :aria-pressed="gridEnabled ? 'true' : 'false'" :aria-label="gridEnabled ? t('关闭网格吸附') : t('开启网格吸附')" :title="gridEnabled ? t('关闭网格吸附') : t('开启网格吸附')" @click="toggleGrid">
@@ -206,7 +206,8 @@ const emit = defineEmits<{
   'run-node': [nodeId: string]
 }>()
 
-const { screenToFlowCoordinate, setInteractive, fitView, setCenter, getSelectedNodes } = useVueFlow()
+const { screenToFlowCoordinate, setInteractive, fitView, fitViewOnInitDone, setCenter, getSelectedNodes,
+  minZoom, setMinZoom, viewport } = useVueFlow()
 const nodeTypes = {
   workflow: markRaw(WorkflowNodeComp) as any,
   'workflow-decoration': markRaw(WorkflowCanvasElementComp) as any,
@@ -214,6 +215,7 @@ const nodeTypes = {
 watch(() => props.locked, (val) => { setInteractive(!val) }, { immediate: true })
 
 const canvasRoot = ref<HTMLElement | null>(null)
+const toolbar = ref<HTMLElement | null>(null)
 const selectedNodeIds = ref<Set<string>>(new Set())
 const selectedCanvasElementIds = ref<Set<string>>(new Set())
 const portError = ref('')
@@ -1268,8 +1270,30 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return Boolean(element?.closest('input, textarea, select, [contenteditable="true"]'))
 }
 
+// user:“优化现有的，但是不加新功能”+(只在首次取景和主动适应时为工具栏留出空间，编辑和分屏变化保留当前视角。)
+const normalMinZoom = minZoom.value
+function fitWithToolbar(initial: boolean): void {
+  const padding = initial ? 0.1 : 0.2
+  const width = canvasRoot.value?.clientWidth ?? 0
+  const left = toolbar.value ? toolbar.value.offsetLeft + toolbar.value.offsetWidth + 6 : 0
+  // Vue Flow converts numeric padding to a fraction on each side.
+  const margin = Math.floor(width * padding / (2 * (1 + padding)))
+  if (left <= margin || left + margin >= width) {
+    if (!initial) void fitView({ padding, minZoom: normalMinZoom, duration: 0 })
+    return
+  }
+  // A narrow fit can be smaller than the wheel limit. Let the wheel start at
+  // that exact scale so scrolling out cannot jump back in on the first step.
+  void fitView({ padding: { left: `${left}px`, right: padding, y: padding }, minZoom: 0, duration: 0 })
+    .then(fitted => { if (fitted) setMinZoom(Math.min(normalMinZoom, viewport.value.zoom)) })
+}
+watch(fitViewOnInitDone, () => fitWithToolbar(true), { once: true })
+watch(() => viewport.value.zoom, zoom => {
+  if (zoom >= normalMinZoom && minZoom.value < normalMinZoom) setMinZoom(normalMinZoom)
+})
+
 function fitCanvas(): void {
-  void fitView({ padding: 0.2, duration: 0 })
+  fitWithToolbar(false)
 }
 
 function toggleGrid(): void {

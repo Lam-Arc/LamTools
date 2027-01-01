@@ -27,10 +27,10 @@ it('keeps processing stages distinct from network percentages and unsupported co
     await flushPromises()
     expect(panel.get('[data-download-id="recognition"]').text()).toContain('正在校验')
     expect(panel.get('[data-download-id="workshop"]').text()).toContain('工坊正在训练')
-    expect(panel.get('[data-download-id="workshop"]').find('button').exists()).toBe(false)
-    expect(panel.get('[data-download-id="reading"]').find('button').exists()).toBe(false)
+    expect(panel.find('[data-download-id="workshop"]').find('button').exists()).toBe(false)
+    expect(panel.find('[data-download-id="reading"]').find('button').exists()).toBe(false)
     expect(panel.get('[data-download-id="update"]').text()).not.toContain('0%')
     expect(panel.findAll('progress')).toHaveLength(0)
-    expect(panel.get('[data-download-section="components"]').exists()).toBe(true)
+    expect(panel.find('[data-download-section="components"]').exists()).toBe(true)
   } finally { panel.unmount() }
 })

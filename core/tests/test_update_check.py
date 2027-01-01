@@ -1,4 +1,4 @@
-"""Tests for the update check (official site first, GitHub fallback)."""
+"""Tests for the update check (GitHub first, official site fallback)."""
 
 from __future__ import annotations
 
@@ -37,6 +37,7 @@ def _release(
     assets: list[dict] | None = None,
     body: str = "",
 ) -> dict:
+    name = f"Sunday_{tag.strip().lstrip('vV')}_x64-setup.exe"
     return {
         "tag_name": tag,
         "name": tag,
@@ -46,8 +47,8 @@ def _release(
         if assets is not None
         else [
             {
-                "name": "Sunday_9.9.9_x64-setup.exe",
-                "browser_download_url": f"https://github.com/Lam-Arc/LamTools/releases/download/{tag}/Sunday_9.9.9_x64-setup.exe",
+                "name": name,
+                "browser_download_url": f"https://github.com/Lam-Arc/LamTools/releases/download/{tag}/{name}",
             }
         ],
     }
@@ -218,6 +219,64 @@ def _stub_by_url(monkeypatch, **routes):
 def _site_manifest(*, version="9.9.9", **extra) -> dict:
     return {"version": version, "download_url": f"https://site/downloads/Sunday_{version}_x64-setup.exe",
             "release_url": "https://site/#download", "release_notes": f"Sunday {version}", **extra}
+
+
+# user:“优化现有的，但是不加新功能”+(更新检查只使用当前版本和平台的同一份安装包信息。)
+@pytest.mark.parametrize("tag", ["v0.4.15", "0.4.15", "V0.4.15"])
+def test_update_selects_the_tagged_installer_and_its_own_metadata(monkeypatch, tag) -> None:
+    same_link = "https://example.test/installer"
+    selected = {
+        "name": "Sunday_0.4.15_x64-setup.exe", "browser_download_url": same_link,
+        "digest": "sha256:" + "a" * 64, "size": 123, "url": "https://api.example.test/42",
+    }
+    release = _release(tag=tag, assets=[
+        {**selected, "name": "Sunday_0.4.14_x64-setup.exe", "digest": "sha256:" + "b" * 64,
+         "size": 456, "url": "https://api.example.test/41"},
+        {**selected, "name": "Sunday_0.4.15_amd64.AppImage"},
+        {**selected, "name": "Sunday_0.4.150_x64-setup.exe"},
+        selected,
+    ])
+    calls = _stub_by_url(monkeypatch, **{RELEASES_LATEST_URL: release})
+    result = check_update()
+    assert calls == [RELEASES_LATEST_URL]
+    assert result["latest_version"] == "0.4.15"
+    assert result["download_url"] == same_link
+    assert result["file_name"] == selected["name"]
+    assert result["api_download_url"] == selected["url"]
+    assert result["size"] == 123 and result["sha256"] == "a" * 64
+
+
+@pytest.mark.parametrize("bad_url", ["", "   ", None])
+def test_update_skips_unavailable_installer_urls(monkeypatch, bad_url) -> None:
+    release = _release(tag="v0.4.15")
+    asset = release["assets"][0]
+    release["assets"].insert(0, {**asset, "browser_download_url": bad_url})
+    calls = _stub_by_url(monkeypatch, **{RELEASES_LATEST_URL: release})
+    assert check_update()["download_url"] == asset["browser_download_url"]
+    assert calls == [RELEASES_LATEST_URL]
+
+
+@pytest.mark.parametrize("version", ["0.4.14", "0.4.150", "0.4.15-beta.1", "0.4.15+build.2"])
+def test_update_never_offers_a_different_build(monkeypatch, version) -> None:
+    release = _release(tag="v0.4.15", assets=_release(tag=version)["assets"])
+    calls = _stub_by_url(monkeypatch, **{RELEASES_LATEST_URL: release})
+    result = check_update()
+    assert result["reason"] == "no_installer_for_platform"
+    assert result["latest_version"] == "0.4.15"
+    assert "download_url" not in result
+    assert calls == [RELEASES_LATEST_URL, site_update_url()]
+
+
+def test_update_linux_falls_back_to_the_right_deb_when_appimage_is_old(monkeypatch) -> None:
+    monkeypatch.setattr("lamtools_core.update.checker.platform.system", lambda: "Linux")
+    release = _release(tag="v0.4.15", assets=[
+        {"name": "Sunday_0.4.14_amd64.AppImage", "browser_download_url": "https://example.test/old"},
+        {"name": "Sunday_0.4.15_arm64.AppImage", "browser_download_url": "https://example.test/arm"},
+        {"name": "Sunday_0.4.15_x86_64.deb", "browser_download_url": "https://example.test/deb"},
+    ])
+    calls = _stub_by_url(monkeypatch, **{RELEASES_LATEST_URL: release})
+    assert check_update()["download_url"] == "https://example.test/deb"
+    assert calls == [RELEASES_LATEST_URL]
 
 
 def test_github_release_is_the_primary_source(monkeypatch) -> None:

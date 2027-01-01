@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { createLamToolsRuntime } from '@/index.ts'
 import { createIpcTransport } from '@/transport/ipcTransport.ts'
 import { createRemoteTransport } from '@/transport/remoteTransport.ts'
-import { ensureRemote, readKeepAlivePref, readTicket, remoteStatus } from '@/app/remoteSession.ts'
+import { ensureRemote, readKeepAlivePref, readTicket, readResumeTicket, remoteStatus, ticketDeviceId } from '@/app/remoteSession.ts'
 import { isUsable } from '@/app/remoteReconnect.ts'
 import { bootScreen, type BootProgressPayload } from './bootScreen.ts'
 import AndroidApp from './AndroidApp.vue'
@@ -148,17 +148,16 @@ function startCoreOnce(attempts = 3): Promise<unknown> {
  *  预算就再也没人切了，于是隧道已经连着，界面还停在本机、空着。这里改成听宿主的连接
  *  事件——只要有配对的票据、还没切过、用户也没主动选本机，就连上即切)。
  */
-function switchToRemote(peer: string, alreadyRemote: () => boolean): void {
-  if (!peer || desktopWorkbenchOwnership.blocksAutomaticSwitch()) return
-  if (alreadyRemote()) return
-  if (!readTicket()) return
-  try {
-    if (sessionStorage.getItem('sunday.p2p.switched') === peer) return
-    sessionStorage.setItem('sunday.p2p.switched', peer)
-  } catch {
-    return
-  }
+// A reload request is single-flight for this renderer, not for the lifetime of
+// sessionStorage. A reload can boot locally if the link drops in between.
+let automaticSwitchPending = false
+function switchToRemote(peer: string, alreadyRemote: () => boolean): boolean {
+  if (!peer || desktopWorkbenchOwnership.blocksAutomaticSwitch() || alreadyRemote()) return false
+  if (!readTicket() || ticketDeviceId(readResumeTicket() || readTicket()) !== peer) return false
+  if (automaticSwitchPending) return true
+  automaticSwitchPending = true
   window.location.reload()
+  return true
 }
 
 /** 连不上就过一会儿再试，直到连上或用户自己选回本机。
@@ -183,14 +182,14 @@ async function keepRemoteAlive(alreadyRemote: () => boolean): Promise<void> {
         // user:“只有业务真正可用才显示已连接”+(隧道通了但电脑上的 Core 没起来时，
         // 继续留在本机，不能为了「看起来连上了」把界面切过去)。
         const status = await remoteStatus()
-        if (isUsable(status)) {
+        if (isUsable(status) && status?.peer === peer) {
           if (!alreadyRemote()) {
-            switchToRemote(peer, alreadyRemote)
-            return
+            if (switchToRemote(peer, alreadyRemote)) return
+          } else {
+            delay = 3_000
+            await new Promise((resolve) => window.setTimeout(resolve, 15_000))
+            continue
           }
-          delay = 3_000
-          await new Promise((resolve) => window.setTimeout(resolve, 15_000))
-          continue
         }
       }
       await new Promise((resolve) => window.setTimeout(resolve, delay))
@@ -269,7 +268,7 @@ async function boot(): Promise<void> {
     }
     // user:“只有业务真正可用才显示已连接”+(宿主给的四层结论是唯一依据；隧道在、
     // Core 没起来或会话没恢复，都先用本机，不能拿着一半的连接去读数据)。
-    const peer = isUsable(knownRemote) && knownRemote?.peer ? knownRemote.peer : null
+    const peer = isUsable(knownRemote) && knownRemote?.peer && ticketDeviceId(readResumeTicket() || readTicket()) === knownRemote.peer ? knownRemote.peer : null
     usingRemote = peer !== null
     // user:“我切到本机之后它又变回去了”+(设备页以前拿隧道状态猜界面用的是哪一端：
     //  隧道连着就显示「当前：电脑」，可界面可能是启动时选的本机，两个说法互相矛盾。
@@ -283,7 +282,7 @@ async function boot(): Promise<void> {
     void remoteAttempt.then(async (late) => {
       if (!late || usingRemote) return
       const status = await remoteStatus()
-      if (isUsable(status)) switchToRemote(late, () => usingRemote)
+      if (isUsable(status) && status?.peer === late) switchToRemote(late, () => usingRemote)
     })
     void keepRemoteAlive(() => usingRemote)
     const activeTransport = peer === null ? gateTransport(transport, coreReady) : createRemoteTransport(peer)

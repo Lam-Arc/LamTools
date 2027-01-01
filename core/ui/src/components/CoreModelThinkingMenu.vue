@@ -136,6 +136,7 @@
               </section>
             </div>
 
+            <ComposerLocalModelAction v-if="open && localModelRef" :reference="localModelRef" @manage="close(); emit('manage-local-model')" />
             <div v-if="allowModelCreate || displayedModelOptions.length === 0" class="core-model-thinking-menu__model-footer">
               <div v-if="displayedModelOptions.length === 0" class="core-model-thinking-menu__empty">
                 <SundayStatus :kind="modelLoading ? 'loading' : 'empty'">{{ modelLoading ? t("正在加载模型…") : t("暂无可用模型") }}</SundayStatus>
@@ -176,6 +177,7 @@
 
 <script setup lang="ts">
 import SundayStatus from '@/components/SundayStatus.vue'
+import ComposerLocalModelAction from '@/components/ComposerLocalModelAction.vue'
 import { defaultUiText } from '@/i18n/index.ts'
 
 import { t } from '@/i18n/index.ts'
@@ -206,6 +208,7 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   modelOnly?: boolean
   allowModelCreate?: boolean
+  localModelRef?: string
 }>(), {
   modelValue: '',
   modelOptions: () => [],
@@ -221,6 +224,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'add-model': [providerId?: string]
+  'manage-local-model': []
   'update:modelValue': [value: string]
   'update:catalogView': [value: CoreModelCatalogView]
   'update:thinkingMode': [value: string]

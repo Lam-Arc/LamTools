@@ -7,6 +7,12 @@ from .operation_catalog import OperationCatalog, OperationHandler
 
 CORE_WORKBENCH_OPERATION_NAMES: tuple[str, ...] = (
     "thread.read",
+    "session.sunday.reset",
+    "session.sunday.archives",
+    "session.sunday.archive.read",
+    "session.sunday.archive.summary",
+    "session.sunday.archive.delete",
+    "session.sunday.archive.restore",
     "thread.delegations",
     "thread.writeReceipts",  # user:“全修”+(开放断线重连回执核对)。
     "thread.resume",

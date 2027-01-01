@@ -10,7 +10,7 @@ if (sundayOriginal) {
     val archive = file(providers.environmentVariable("SUNDAY_CROSSDESK_EMBED_AAR").get())
     val pin = providers.environmentVariable("SUNDAY_CROSSDESK_EMBED_AAR_SHA256").get()
     check(archive.isFile && pin.matches(Regex("[0-9a-f]{64}"))) { "Missing CrossDesk input or exact SHA-256" }
-    val checksum = java.security.MessageDigest.getInstance("SHA-256")
+    val checksum = SundayMessageDigest.getInstance("SHA-256")
     archive.inputStream().buffered().use { input ->
         val buffer = ByteArray(65536)
         while (true) {

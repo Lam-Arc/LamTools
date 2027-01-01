@@ -16,7 +16,8 @@ describe('shared workflow checkboxes', () => {
     wrapper.unmount()
   })
   it('submits workflow run input as a boolean', async () => {
-    const wrapper = mount(WorkflowRunInputForm, { props: { params: [{ name: 'enabled', type: 'boolean' }] } })
+    // user:“优化现有的，但是不加新功能”+(明确可选布尔输入的原有默认行为。)
+    const wrapper = mount(WorkflowRunInputForm, { props: { params: [{ name: 'enabled', type: 'boolean', required: false }] } })
     await wrapper.get('input.sunday-checkbox').setValue(true)
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual({ enabled: true })

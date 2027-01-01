@@ -20,7 +20,8 @@ import {
   zoomPercent,
 } from '../src/workspace/surface'
 import { resolveBrowserBounds } from '../src/split/browserVisibility'
-import { createSplitState, restoreSplitState } from '../src/workspace/types'
+import { areasOf, createWorkspace, placeOf } from '../src/workspace/model'
+import { parseWorkspace, serializeWorkspace } from '../src/workspace/persist'
 
 // user:“分屏是为了便于交互，如果有什么其他的你认为在 Sunday 中可以便于交互的方式，也可以自行设计”
 // (形态集合与每个形态的矩形都是纯函数：这里穷举边界值，真机上只需要确认“看起来对”)。
@@ -190,68 +191,64 @@ describe('suppressed page (float window sent behind)', () => {
 })
 
 describe('surface state across a restore', () => {
-  it('restores the mode together with zoom and the float frame, and normalises what cannot be shown', () => {
-    const state = createSplitState()
-    state.panes.p1 = {
-      id: 'p1',
-      activeTab: 't1',
-      tabs: [{
-        id: 't1', kind: 'browser', title: '示例', resource: 'https://example.com',
-        surface: 'focus', surfaceExpanded: true,
-        surfaceFrame: { x: 40, y: 50, width: 520, height: 400 },
-        zoom: 1.25,
-      }],
+  const frame = { x: 40, y: 50, width: 520, height: 400 }
+  const browser = { id: 't1', kind: 'browser', title: '示例', resource: 'https://example.com', zoom: 1.25 }
+  function restore(tab: object, rect = frame) {
+    const saved = {
+      version: 4,
+      surfaces: { t1: tab },
+      tree: {
+        kind: 'split', direction: 'row', ratio: .6,
+        a: { kind: 'leaf', area: { id: 'main', role: 'main', tabs: [], active: null } },
+        b: { kind: 'leaf', area: { id: 'p1', role: 'aux', tabs: ['t1'], active: 't1' } },
+      },
+      lastFloatRect: { t1: rect },
     }
-    state.tree = { type: 'split', id: 's1', direction: 'columns', ratio: .6, first: { type: 'pane', id: 'main' }, second: { type: 'pane', id: 'p1' } }
+    const parsed = parseWorkspace(JSON.stringify(saved), createWorkspace([], ''))
+    expect(parsed.dropped).toBe(0)
+    return parsed.model
+  }
 
-    const restored = restoreSplitState(JSON.stringify(state))
-    const tab = restored.panes.p1.tabs[0]
-    // user:“布局保存与恢复：每个 surface 的形态一起进存档”+
-    // (P0 期的旧断言要求形态一律回到分屏——那时形态只是“这一次的界面状态”。
-    //  P1-3 明确要求形态随布局恢复，所以这里改成“真的恢复”：聚焦仍然留给真有网页的浏览器标签，
-    //  恢复前由 normalizeStoredTab 判一次“摆不摆得出来”，判不出来的才会回落成 split)。
-    expect(tab.surface).toBe('focus')
-    // 真正要记住的是缩放与浮窗位置，它们与形态互不牵连
-    expect(tab.zoom).toBe(1.25)
-    expect(tab.surfaceFrame).toEqual({ x: 40, y: 50, width: 520, height: 400 })
-    // 分屏比例也还在
-    expect(restored.tree).toMatchObject({ type: 'split', ratio: .6 })
+  // user:“聚焦是一个无意义功能，移除”+(旧标记不能遮掉分屏。缩放、上次浮层位置和分屏比例仍需逐项保留。)
+  it('restores both areas, zoom and the float frame without reactivating obsolete focus flags', () => {
+    const restored = restore({ ...browser, surface: 'focus', surfaceExpanded: true })
+    expect(areasOf(restored).map(area => area.id)).toEqual(['main', 'p1'])
+    expect(placeOf(restored, 't1')).toEqual({ kind: 'area', areaId: 'p1' })
+    expect(restored.surfaces.t1).not.toHaveProperty('surface')
+    expect(restored.surfaces.t1.zoom).toBe(1.25)
+    expect(restored.lastFloatRect.t1).toEqual(frame)
+    expect(restored.tree).toMatchObject({ kind: 'split', ratio: .6 })
+    expect(parseWorkspace(serializeWorkspace(restored), createWorkspace([], '')).model).toEqual(restored)
   })
 
-  it('falls back to split when the stored mode cannot be shown by that content', () => {
-    // 编辑器没有网页可搬：存档里写着的“聚焦/浮层”一律回落成分屏，
-    // 而不是恢复成一个点了没反应的形态。
-    const state = createSplitState()
-    state.panes.p1 = {
-      id: 'p1',
-      activeTab: 't1',
-      tabs: [{ id: 't1', kind: 'editor', title: 'a.md', resource: '/a.md', surface: 'float', surfaceExpanded: true }],
+  it('preserves a real floating browser and its frame when migrating a legacy archive', () => {
+    const legacy = {
+      version: 2, tree: { type: 'pane', id: 'main' },
+      panes: { main: { tabs: [{ ...browser, surface: 'float', surfaceFrame: frame }] } },
     }
-    state.tree = { type: 'split', id: 's1', direction: 'columns', ratio: .5, first: { type: 'pane', id: 'main' }, second: { type: 'pane', id: 'p1' } }
+    const { model, migrated } = parseWorkspace(JSON.stringify(legacy), createWorkspace([], ''))
+    expect(migrated).toBe(true)
+    expect(placeOf(model, 't1')).toEqual({ kind: 'float' })
+    expect(model.floats[0].rect).toEqual(frame)
+    expect(model.surfaces.t1.zoom).toBe(1.25)
+  })
 
-    const tab = restoreSplitState(JSON.stringify(state)).panes.p1.tabs[0]
-    expect(tab.surface).toBe('split')
-    expect(tab.surfaceExpanded).toBe(false)
+  it('keeps an editor in its split when a stale browser-mode flag is present', () => {
+    const restored = restore({ id: 't1', kind: 'editor', title: 'a.md', resource: '/a.md', surface: 'float', surfaceExpanded: true })
+    expect(restored.surfaces.t1.fileView).toBe('editor')
+    expect(placeOf(restored, 't1')).toEqual({ kind: 'area', areaId: 'p1' })
+    expect(restored.floats).toEqual([])
+    expect(restored.surfaces.t1).not.toHaveProperty('surfaceExpanded')
   })
 
   it('drops a corrupt float frame instead of handing it to the layout', () => {
-    const state = createSplitState()
-    state.panes.p1 = {
-      id: 'p1',
-      activeTab: 't1',
-      tabs: [{ id: 't1', kind: 'browser', title: 'x', resource: 'https://example.com', surfaceFrame: { x: 0, y: 0, width: Number.NaN, height: 10 } }],
-    }
-    state.tree = { type: 'split', id: 's1', direction: 'columns', ratio: .5, first: { type: 'pane', id: 'main' }, second: { type: 'pane', id: 'p1' } }
-
-    const restored = restoreSplitState(JSON.stringify(state))
-    expect(restored.panes.p1.tabs[0].surfaceFrame).toBeUndefined()
+    const restored = restore(browser, { x: 0, y: 0, width: Number.NaN, height: 10 })
+    expect(restored.lastFloatRect.t1).toBeUndefined()
+    expect(placeOf(restored, 't1')).toEqual({ kind: 'area', areaId: 'p1' })
   })
 
-  it('normalises a stored zoom that is out of range', () => {
-    const state = createSplitState()
-    state.panes.p1 = { id: 'p1', activeTab: 't1', tabs: [{ id: 't1', kind: 'browser', title: 'x', resource: 'https://example.com', zoom: 99 }] }
-    state.tree = { type: 'split', id: 's1', direction: 'columns', ratio: .5, first: { type: 'pane', id: 'main' }, second: { type: 'pane', id: 'p1' } }
-
-    expect(restoreSplitState(JSON.stringify(state)).panes.p1.tabs[0].zoom).toBe(5)
+  it('normalises an out-of-range stored zoom when opening the browser', () => {
+    const restored = restore({ ...browser, zoom: 99 })
+    expect(normalizeZoom(restored.surfaces.t1.zoom)).toBe(5)
   })
 })

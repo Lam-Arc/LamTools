@@ -748,7 +748,8 @@
       "tokens"
     ],
     "callers": [
-      "core/ui/src/components/CoreGeneralEditor.vue"
+      "core/ui/src/components/CoreGeneralEditor.vue",
+      "core/ui/src/components/SundayPersonalCenter.vue"
     ],
     "previewCallers": []
   },
@@ -927,6 +928,20 @@
     ]
   },
   {
+    "path": "core/ui/src/components/ComposerLocalModelAction.vue",
+    "name": "ComposerLocalModelAction",
+    "signals": [
+      "button",
+      "event",
+      "flex",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/components/CoreModelThinkingMenu.vue"
+    ],
+    "previewCallers": []
+  },
+  {
     "path": "core/ui/src/components/context-menu/ContextMenuHost.vue",
     "name": "ContextMenuHost",
     "signals": [
@@ -1026,6 +1041,7 @@
       "core/ui/src/index.ts"
     ],
     "previewCallers": [
+      "core/ui/src/demo/ArrangeLab.vue",
       "core/ui/src/design-system/Gallery.vue"
     ]
   },
@@ -1102,6 +1118,7 @@
       "core/ui/src/components/RemoteSessionControls.vue",
       "core/ui/src/components/RightSidebarWidgetRenderer.vue",
       "core/ui/src/components/SettingsDraftDialog.vue",
+      "core/ui/src/components/SundayHistoryPanel.vue",
       "core/ui/src/components/ThemeStudio.vue",
       "core/ui/src/file-library/ProjectFiles.vue",
       "core/ui/src/pet/ui/SessionCard.vue",
@@ -1283,6 +1300,7 @@
       "core/ui/src/components/CoreSettings.vue"
     ],
     "previewCallers": [
+      "core/ui/src/demo/model-catalog-lab.ts",
       "core/ui/src/design-system/Gallery.vue"
     ]
   },
@@ -1595,6 +1613,7 @@
       "event",
       "grid",
       "flex",
+      "reduced-motion",
       "theme",
       "tokens"
     ],
@@ -1606,7 +1625,7 @@
       "core/ui/src/index.ts"
     ],
     "previewCallers": [
-      "core/ui/src/demo/model-catalog-lab.ts",
+      "core/ui/src/demo/SettingsLab.vue",
       "core/ui/src/design-system/Gallery.vue"
     ]
   },
@@ -2067,12 +2086,15 @@
       "theme"
     ],
     "callers": [
+      "core/ui/src/components/ComposerLocalModelAction.vue",
       "core/ui/src/components/CoreModelCatalog.vue",
       "core/ui/src/components/DesktopLocalLibrary.vue",
       "core/ui/src/components/DesktopLocalModels.vue",
       "core/ui/src/components/model-catalog/localModelAdmission.ts"
     ],
-    "previewCallers": []
+    "previewCallers": [
+      "core/ui/src/demo/local-model-lab-state.ts"
+    ]
   },
   {
     "path": "core/ui/src/components/DesktopLocalHub.vue",
@@ -2124,6 +2146,7 @@
       "core/ui/src/components/OnboardingWizard.vue"
     ],
     "previewCallers": [
+      "core/ui/src/demo/local-model-lab.ts",
       "core/ui/src/design-system/Gallery.vue"
     ]
   },
@@ -2140,7 +2163,9 @@
     "callers": [
       "core/ui/src/components/RemoteConnectionPanel.vue"
     ],
-    "previewCallers": []
+    "previewCallers": [
+      "core/ui/src/demo/PairingLab.vue"
+    ]
   },
   {
     "path": "core/ui/src/components/DevicePairingSheet.vue",
@@ -2157,7 +2182,9 @@
       "core/ui/src/components/AndroidRemoteConnect.vue",
       "core/ui/src/components/RemoteConnectionPanel.vue"
     ],
-    "previewCallers": []
+    "previewCallers": [
+      "core/ui/src/demo/PairingLab.vue"
+    ]
   },
   {
     "path": "core/ui/src/components/DirectCallView.vue",
@@ -2573,7 +2600,9 @@
     "callers": [
       "core/ui/src/components/LibraryHomeView.vue"
     ],
-    "previewCallers": []
+    "previewCallers": [
+      "core/ui/src/design-system/LibraryJourneyPreview.vue"
+    ]
   },
   {
     "path": "core/ui/src/components/ManagedDownloads.vue",
@@ -2607,6 +2636,7 @@
       "core/ui/src/components/MemoryView.vue",
       "core/ui/src/components/MessageView.vue",
       "core/ui/src/components/PlanLibraryView.vue",
+      "core/ui/src/components/SundayHistoryPanel.vue",
       "core/ui/src/components/WikiView.vue",
       "core/ui/src/index.ts",
       "core/ui/src/study/NotesManager.vue",
@@ -2668,7 +2698,8 @@
     ],
     "callers": [
       "core/ui/src/components/ChatThread.vue",
-      "core/ui/src/components/MessageView.vue"
+      "core/ui/src/components/MessageView.vue",
+      "core/ui/src/components/SundayHistoryPanel.vue"
     ],
     "previewCallers": [
       "core/ui/src/design-system/Gallery.vue"
@@ -2814,7 +2845,9 @@
     "callers": [
       "core/ui/src/app/LamToolsApp.vue"
     ],
-    "previewCallers": []
+    "previewCallers": [
+      "core/ui/src/demo/OnboardingLab.vue"
+    ]
   },
   {
     "path": "core/ui/src/components/OperationTrustSettings.vue",
@@ -3185,7 +3218,6 @@
       "button",
       "checkbox",
       "switch",
-      "dialog",
       "event",
       "grid",
       "flex",
@@ -3195,7 +3227,8 @@
     "callers": [
       "core/ui/src/components/AccountShell.vue",
       "core/ui/src/components/CoreSettings.vue",
-      "core/ui/src/components/RemoteDesktopView.vue"
+      "core/ui/src/components/RemoteDesktopView.vue",
+      "core/ui/src/components/SundayPersonalCenter.vue"
     ],
     "previewCallers": []
   },
@@ -3255,7 +3288,6 @@
     "name": "RemoteFileTransfer",
     "signals": [
       "button",
-      "dialog",
       "event",
       "flex",
       "theme",
@@ -3618,7 +3650,9 @@
     "callers": [
       "core/ui/src/components/CoreSettings.vue"
     ],
-    "previewCallers": []
+    "previewCallers": [
+      "core/ui/src/demo/VoiceLab.vue"
+    ]
   },
   {
     "path": "core/ui/src/components/settings/SpeechSynthesisSettings.vue",
@@ -3639,6 +3673,7 @@
       "core/ui/src/components/CoreSettings.vue"
     ],
     "previewCallers": [
+      "core/ui/src/demo/VoiceLab.vue",
       "core/ui/src/design-system/Gallery.vue"
     ]
   },
@@ -3692,7 +3727,6 @@
     "name": "SundayAppDialog",
     "signals": [
       "button",
-      "dialog",
       "event",
       "grid",
       "flex",
@@ -3706,9 +3740,58 @@
       "core/ui/src/components/CoreWorkspaceTabs.vue",
       "core/ui/src/components/ErrorFeedbackDialog.vue",
       "core/ui/src/components/RemoteConnectionPanel.vue",
-      "core/ui/src/components/SundayPersonalStatusCard.vue",
+      "core/ui/src/components/SundayDelegationPanel.vue",
+      "core/ui/src/components/SundayHistoryPanel.vue",
+      "core/ui/src/components/SundayPersonalCenter.vue",
       "core/ui/src/preview/easynet-preview.ts",
       "core/ui/src/ui-lab/Lab.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/SundayDelegationPanel.vue",
+    "name": "SundayDelegationPanel",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/SundayPersonalCenter.vue",
+      "core/ui/src/components/SundayPersonalStatusCard.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/SundayDelegationReceipt.vue",
+    "name": "SundayDelegationReceipt",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "reduced-motion",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/ChatThread.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/SundayHistoryPanel.vue",
+    "name": "SundayHistoryPanel",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/app/LamToolsApp.vue",
+      "core/ui/src/components/SundayPersonalCenter.vue"
     ],
     "previewCallers": []
   },
@@ -3727,12 +3810,43 @@
     "previewCallers": []
   },
   {
+    "path": "core/ui/src/components/SundayOutcomeReceipt.vue",
+    "name": "SundayOutcomeReceipt",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "reduced-motion",
+      "theme",
+      "tokens"
+    ],
+    "callers": [
+      "core/ui/src/components/ChatThread.vue"
+    ],
+    "previewCallers": []
+  },
+  {
+    "path": "core/ui/src/components/SundayPersonalCenter.vue",
+    "name": "SundayPersonalCenter",
+    "signals": [
+      "button",
+      "event",
+      "grid",
+      "flex",
+      "theme"
+    ],
+    "callers": [
+      "core/ui/src/components/SundayPersonalStatusCard.vue"
+    ],
+    "previewCallers": []
+  },
+  {
     "path": "core/ui/src/components/SundayPersonalStatusCard.vue",
     "name": "SundayPersonalStatusCard",
     "signals": [
       "button",
       "event",
-      "grid",
       "flex",
       "theme"
     ],
@@ -3768,7 +3882,6 @@
       "flex"
     ],
     "callers": [
-      "core/ui/src/components/MobileChatList.vue",
       "core/ui/src/components/SessionSidebar.vue"
     ],
     "previewCallers": []
@@ -4012,7 +4125,10 @@
       "core/ui/src/ui-lab/Lab.vue"
     ],
     "previewCallers": [
-      "core/ui/src/design-system/Gallery.vue"
+      "core/ui/src/demo/OnboardingLab.vue",
+      "core/ui/src/demo/PairingLab.vue",
+      "core/ui/src/design-system/Gallery.vue",
+      "core/ui/src/design-system/NetworkJourneyPreview.vue"
     ]
   },
   {
@@ -4342,6 +4458,81 @@
     "previewCallers": []
   },
   {
+    "path": "core/ui/src/demo/ArrangeLab.vue",
+    "name": "ArrangeLab",
+    "signals": [
+      "button",
+      "event",
+      "flex",
+      "theme"
+    ],
+    "callers": [],
+    "previewCallers": [
+      "core/ui/src/demo/arrange-lab.ts"
+    ]
+  },
+  {
+    "path": "core/ui/src/demo/OnboardingLab.vue",
+    "name": "OnboardingLab",
+    "signals": [
+      "button",
+      "switch",
+      "event",
+      "grid",
+      "flex",
+      "theme"
+    ],
+    "callers": [],
+    "previewCallers": [
+      "core/ui/src/demo/onboarding-lab.ts"
+    ]
+  },
+  {
+    "path": "core/ui/src/demo/PairingLab.vue",
+    "name": "PairingLab",
+    "signals": [
+      "button",
+      "switch",
+      "dialog",
+      "event",
+      "grid",
+      "flex",
+      "theme"
+    ],
+    "callers": [],
+    "previewCallers": [
+      "core/ui/src/demo/pairing-lab.ts"
+    ]
+  },
+  {
+    "path": "core/ui/src/demo/SettingsLab.vue",
+    "name": "SettingsLab",
+    "signals": [
+      "button",
+      "event",
+      "flex",
+      "theme"
+    ],
+    "callers": [],
+    "previewCallers": [
+      "core/ui/src/demo/settings-lab.ts"
+    ]
+  },
+  {
+    "path": "core/ui/src/demo/VoiceLab.vue",
+    "name": "VoiceLab",
+    "signals": [
+      "button",
+      "event",
+      "flex",
+      "theme"
+    ],
+    "callers": [],
+    "previewCallers": [
+      "core/ui/src/demo/voice-lab.ts"
+    ]
+  },
+  {
     "path": "core/ui/src/design-system/AccountPreview.vue",
     "name": "AccountPreview",
     "signals": [
@@ -4425,6 +4616,19 @@
     ]
   },
   {
+    "path": "core/ui/src/design-system/LibraryJourneyPreview.vue",
+    "name": "LibraryJourneyPreview",
+    "signals": [
+      "button",
+      "event",
+      "flex"
+    ],
+    "callers": [
+      "core/ui/src/ui-lab/Lab.vue"
+    ],
+    "previewCallers": []
+  },
+  {
     "path": "core/ui/src/design-system/LightboxPreview.vue",
     "name": "LightboxPreview",
     "signals": [
@@ -4488,6 +4692,21 @@
       "tokens"
     ],
     "callers": [],
+    "previewCallers": [
+      "core/ui/src/design-system/Gallery.vue"
+    ]
+  },
+  {
+    "path": "core/ui/src/design-system/NetworkJourneyPreview.vue",
+    "name": "NetworkJourneyPreview",
+    "signals": [
+      "switch",
+      "grid",
+      "flex"
+    ],
+    "callers": [
+      "core/ui/src/ui-lab/Lab.vue"
+    ],
     "previewCallers": [
       "core/ui/src/design-system/Gallery.vue"
     ]
@@ -4715,7 +4934,6 @@
     "name": "DeviceFileTransfer",
     "signals": [
       "button",
-      "dialog",
       "event",
       "grid",
       "flex",

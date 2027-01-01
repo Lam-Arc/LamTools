@@ -108,12 +108,14 @@ info "Staging source into the WSL filesystem: $SOURCE_ROOT"
 remove_tool_path "$SOURCE_ROOT"
 mkdir -p "$SOURCE_ROOT"
 # user:“修完打包发布新版本”+(冻结后端会读取仓库根目录的 wiki，Linux 暂存区必须同时保留这些资源)。
+# user:“优化现有的，但是不加新功能”+(带齐数据库工作区、桌面端的本地依赖和 wheel 资源，排除旧构建产物。)
 tar -C "$ROOT" \
   --exclude='.git' \
   --exclude='*/node_modules' \
   --exclude='core/dist' \
   --exclude='core/desktop/dist' \
-  --exclude='core/desktop/src-tauri/target' \
+  --exclude='core/desktop/artifacts' \
+  --exclude='*/target' \
   --exclude='core/build' \
   --exclude='core/.lam' \
   --exclude='core/data' \
@@ -129,9 +131,15 @@ tar -C "$ROOT" \
   --exclude='*/__pycache__' \
   --exclude='*/.pytest_cache' \
   -cf - core/desktop core/ui core/src core/config core/skills \
+  core/sunday-core core/p2p-status core/runtime/windows-sandbox \
   core/pyproject.toml core/lamtools-core-backend.spec core/desktop_backend.py \
   scripts/package-linux.sh scripts/verify-backend-ws.py wiki \
   | tar -C "$SOURCE_ROOT" -xf -
+
+for _input in core/{sunday-core,p2p-status,desktop/src-tauri}/Cargo.{toml,lock} \
+  core/runtime/windows-sandbox/{package.json,package-lock.json}; do
+  [[ -f "$SOURCE_ROOT/$_input" ]] || die "Missing Linux build input: $_input"
+done
 
 for _icon_path in "${TAURI_ICON_PATHS[@]}"; do
   [[ -f "$SOURCE_ROOT/core/desktop/src-tauri/$_icon_path" ]] \

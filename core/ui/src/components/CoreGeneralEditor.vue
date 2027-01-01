@@ -311,6 +311,7 @@ import { UI_LANGUAGES, uiLanguage, saveUiLanguage } from '@/i18n/index.ts'
 import { useSettingsDraft } from '@/composables/useSettingsDraftGuard.ts'
 import { useSplitPreviewPreference } from '@/split/previewPreference.ts'
 import {
+  beginCoreSendBehaviorWrite,
   CORE_SEND_BEHAVIOR_DEFAULT_MODE,
   CORE_SEND_BEHAVIOR_NAMESPACE,
   coreSendBehaviorModeRef,
@@ -406,6 +407,7 @@ async function changeSendBehavior(rawMode: unknown): Promise<void> {
   error.value = ''
   if (sendBehaviorWriting) return
   sendBehaviorWriting = true
+  const finishWrite = beginCoreSendBehaviorWrite()
   try {
     while (sendBehaviorPendingMode) {
       const target = sendBehaviorPendingMode
@@ -429,6 +431,7 @@ async function changeSendBehavior(rawMode: unknown): Promise<void> {
   } finally {
     sendBehaviorWriting = false
     setCoreSendBehaviorMode(sendBehaviorPersisted)
+    finishWrite()
   }
 }
 

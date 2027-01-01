@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import type { TransportHttpRequest } from '../src/transport'
 import InlineFileComposer from '../src/components/InlineFileComposer.vue'
 import ReferenceItems from '../src/components/ReferenceItems.vue'
 import { renderFileReferenceNodes } from '../src/helpers/fileReferenceRendering'
@@ -79,7 +80,8 @@ describe('file references in the real interface', () => {
     expect(wrapper.findAll('.reference-item')).toHaveLength(2)
   })
   it('does not refetch previews on each parent render and opens restored path-only icons with the default app', async () => {
-    const request = vi.fn(async (input: { path: string }) => input.path.startsWith('/files/resolve-reference')
+    // user:“优化现有的，但是不加新功能”+(实际打开请求应携带序列化的文件路径。)
+    const request = vi.fn(async (input: TransportHttpRequest) => input.path.startsWith('/files/resolve-reference')
       ? { status: 200, headers: {}, body: new TextEncoder().encode(JSON.stringify({ path: 'C:/note.txt' })) }
       : { status: 200, headers: { 'content-type': 'text/plain' }, body: new TextEncoder().encode('note') })
     const file = { id: 'a', path: 'C:/note.txt', filename: 'note.txt', mime_type: 'text/plain', preview_type: 'text', size: 1 }
@@ -96,7 +98,8 @@ describe('file references in the real interface', () => {
     // user:“没有浮窗预览这一说，砍掉”+(没有分屏时直接交给默认应用，不再读取到居中浮层)。
     const openCall = request.mock.calls.find(([input]) => input.path === '/files/open-reference')?.[0]
     expect(openCall).toBeTruthy()
-    expect(JSON.parse(new TextDecoder().decode((openCall as { body: Uint8Array }).body)).path).toBe('C:/note.txt')
+    if (!openCall?.body) throw new Error('Expected an open-reference request body')
+    expect(JSON.parse(new TextDecoder().decode(openCall.body)).path).toBe('C:/note.txt')
   })
   it('uses identical file menus in Markdown and outcomes, with a distinct link menu', async () => {
     const actions = useReferenceActions({ request: vi.fn() } as never, () => 'C:/project')

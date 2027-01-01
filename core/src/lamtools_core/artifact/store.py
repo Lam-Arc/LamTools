@@ -158,14 +158,18 @@ class ArtifactStore:
         provenance: dict[str, Any] | None = None,
         reactivate: bool = True,
         transaction: Any = None,
+        check_availability: bool = True,
     ) -> ArtifactRecord:
         """登记（或刷新）一份成果：只记"当前是什么"，内容就是路径上的文件。
 
         同一路径再次登记仍是同一条成果——刷新元信息，默认把软删状态复活；
         不保留任何历史版本。
         """
-        root = Path(work_root).resolve()
-        normalized, canonical_path, _local_path = _normalize_path(root, path)
+        def normalize():
+            root = Path(work_root).resolve()
+            return root, _normalize_path(root, path)
+
+        root, (normalized, canonical_path, _local_path) = await asyncio.to_thread(normalize)
         if not mime_type:
             mime_type = mimetypes.guess_type(name or canonical_path)[0] or ""
         now = datetime.now()
@@ -224,9 +228,12 @@ class ArtifactStore:
             row.item_id = str(provenance.get("item_id") or row.item_id or "")
             row.tool_name = str(provenance.get("tool_name") or row.tool_name or "")
             await db.flush()
-            return _artifact_record(row)
+            return _artifact_record(row, check_availability=False)
 
-        return await write(transaction) if transaction is not None else await self.write_coordinator.run(write)
+        record = await write(transaction) if transaction is not None else await self.write_coordinator.run(write)
+        # A caller recording a durable receipt may need only the committed
+        # metadata. It must not consume availability when skipping this probe.
+        return await asyncio.to_thread(_refresh_availability, record) if check_availability else record
 
     async def ingest_run_item(
         self,
@@ -417,13 +424,13 @@ class ArtifactStore:
         task.add_done_callback(release)
         return task
 
-    async def get(self, artifact_id_or_alias: str) -> ArtifactRecord | None:
+    async def get(self, artifact_id_or_alias: str, *, check_availability: bool = True) -> ArtifactRecord | None:
         async with self.session_factory() as db:
             row = await db.get(CoreArtifact, artifact_id_or_alias)
             if row is None:
                 alias = await db.get(CoreArtifactAlias, artifact_id_or_alias)
                 row = await db.get(CoreArtifact, alias.artifact_id) if alias is not None else None
-        return await asyncio.to_thread(_artifact_record, row) if row is not None else None
+        return await asyncio.to_thread(_artifact_record, row, check_availability=check_availability) if row is not None else None
 
     async def list(self, project_id: str, *, include_deleted: bool = False) -> list[ArtifactRecord]:
         async with self.session_factory() as db:
@@ -432,6 +439,14 @@ class ArtifactStore:
                 query = query.where(CoreArtifact.deleted.is_(False))
             rows = list((await db.execute(query.order_by(CoreArtifact.created_at, CoreArtifact.id))).scalars())
         return await asyncio.to_thread(_artifact_records, rows)
+
+    async def reference_candidates(self, project_id: str) -> list[tuple[str, str]]:
+        """Read just the indexed path and display name; the caller probes matches."""
+        async with self.session_factory() as db:
+            query = select(CoreArtifact.path, CoreArtifact.name).where(
+                CoreArtifact.project_id == project_id, CoreArtifact.deleted.is_(False),
+            ).order_by(CoreArtifact.created_at, CoreArtifact.id)
+            return [(path, name) for path, name in (await db.execute(query)).all()]
 
     async def list_all(self, *, include_deleted: bool = False) -> list[ArtifactRecord]:
         # user:“库本身的全局与项目划分也仅是一个文件划分”+(库是全局的：一次列出所有项目的资料，
@@ -503,8 +518,9 @@ class ArtifactStore:
             if row is None:
                 raise LookupError(f"Artifact not found: {artifact_id}")
             row.favorite = bool(favorite)
-            return _artifact_record(row)
-        return await self.write_coordinator.run(write)
+            return _artifact_record(row, check_availability=False)
+        record = await self.write_coordinator.run(write)
+        return await asyncio.to_thread(_refresh_availability, record)
 
     async def set_tags(self, artifact_id: str, tags: list[str]) -> ArtifactRecord:
         """资料库的标签：自由字符串，规范成小写去重，最多 12 个，单个不超过 32 字。"""
@@ -515,9 +531,10 @@ class ArtifactStore:
             if row is None:
                 raise LookupError(f"Artifact not found: {artifact_id}")
             row.tags_json = cleaned
-            return _artifact_record(row)
+            return _artifact_record(row, check_availability=False)
 
-        return await self.write_coordinator.run(write)
+        record = await self.write_coordinator.run(write)
+        return await asyncio.to_thread(_refresh_availability, record)
 
     async def set_usage(self, artifact_id: str, usage: dict[str, Any]) -> ArtifactRecord:
         """素材的用法三行：从哪进、依赖什么、最小片段；空对象表示清空。
@@ -531,9 +548,10 @@ class ArtifactStore:
             if row is None:
                 raise LookupError(f"Artifact not found: {artifact_id}")
             row.usage_json = cleaned
-            return _artifact_record(row)
+            return _artifact_record(row, check_availability=False)
 
-        return await self.write_coordinator.run(write)
+        record = await self.write_coordinator.run(write)
+        return await asyncio.to_thread(_refresh_availability, record)
 
     async def record_use(self, artifact_ids: list[str], *, used_in: str) -> list[ArtifactRecord]:
         """一次取用落痕：次数 +1，记下时间与位置；同一位置只保留最近一次。
@@ -562,10 +580,11 @@ class ArtifactStore:
                 row.used_in_json = history[:20]
                 row.usage_count = int(row.usage_count or 0) + 1
                 row.last_used_at = stamp
-                updated.append(_artifact_record(row))
+                updated.append(_artifact_record(row, check_availability=False))
             return updated
 
-        return await self.write_coordinator.run(write)
+        records = await self.write_coordinator.run(write)
+        return await asyncio.to_thread(lambda: [_refresh_availability(record) for record in records])
 
     async def set_rating(self, artifact_id: str, rating: int) -> ArtifactRecord:
         """评分 0 到 5，0 表示未评。"""
@@ -576,9 +595,10 @@ class ArtifactStore:
             if row is None:
                 raise LookupError(f"Artifact not found: {artifact_id}")
             row.rating = value
-            return _artifact_record(row)
+            return _artifact_record(row, check_availability=False)
 
-        return await self.write_coordinator.run(write)
+        record = await self.write_coordinator.run(write)
+        return await asyncio.to_thread(_refresh_availability, record)
 
     async def set_folder(self, artifact_id: str, folder: str) -> ArtifactRecord:
         """把一个成果归到资料库的某一层（空串 = 取消归档）。"""
@@ -588,8 +608,9 @@ class ArtifactStore:
             if row is None:
                 raise LookupError(f"Artifact not found: {artifact_id}")
             row.folder = cleaned
-            return _artifact_record(row)
-        return await self.write_coordinator.run(write)
+            return _artifact_record(row, check_availability=False)
+        record = await self.write_coordinator.run(write)
+        return await asyncio.to_thread(_refresh_availability, record)
 
     async def upload(
         self,
@@ -815,6 +836,11 @@ def _safe_upload_name(value: str) -> str:
     name = Path(str(value or "").strip()).name.strip()
     if not name or name in {".", ".."}:
         raise ValueError("upload name is required")
+    if os.name == "nt":
+        # A phone can upload names that are valid on Android but cannot be
+        # created in a Windows project. Keep hidden files (e.g. .env) intact.
+        from lamtools_core.attachment.files import portable_basename
+        return portable_basename(name)
     return name
 
 
@@ -920,7 +946,7 @@ def _artifact_page_payload(rows: list[CoreArtifact]) -> dict[str, Any]:
     return payload
 
 
-def _artifact_record(row: CoreArtifact) -> ArtifactRecord:
+def _artifact_record(row: CoreArtifact, *, check_availability: bool = True) -> ArtifactRecord:
     return ArtifactRecord(
         artifact_id=row.id,
         kind=row.kind,
@@ -941,7 +967,7 @@ def _artifact_record(row: CoreArtifact) -> ArtifactRecord:
         item_id=row.item_id,
         tool_name=row.tool_name,
         provenance=dict(row.provenance_json or {}),
-        availability="available" if _content_exists(row) else "missing",
+        availability="available" if not check_availability or _content_exists(row) else "missing",
         favorite=bool(row.favorite),
         folder=row.folder or "",
         tags=[str(item) for item in (row.tags_json or [])],
@@ -954,7 +980,13 @@ def _artifact_record(row: CoreArtifact) -> ArtifactRecord:
     )
 
 
-def _content_exists(row: CoreArtifact) -> bool:
+def _refresh_availability(record: ArtifactRecord) -> ArtifactRecord:
+    # Availability is live filesystem state, not part of the SQLite mutation.
+    record.availability = "available" if _content_exists(record) else "missing"
+    return record
+
+
+def _content_exists(row: CoreArtifact | ArtifactRecord) -> bool:
     """工作区成果看文件在不在；附件与别的形态交给读取时判定。"""
     path = str(row.path or "")
     if Path(path).is_absolute():

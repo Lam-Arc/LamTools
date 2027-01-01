@@ -239,3 +239,33 @@ describe('theme schedule', () => {
     expect(resolveScheduledThemeMode({ lightFrom: '09:00', darkFrom: '09:00' }, at(12, 0))).toBe('light')
   })
 })
+
+describe('chat bubble theme surfaces', () => {
+  it('pairs each face and ink with readable contrast in light and dark themes, including glass', () => {
+    const mix = (face: string, opposite: number) => '#' + [1, 3, 5].map(i =>
+      Math.round(parseInt(face.slice(i, i + 2), 16) * 0.94 + opposite * 0.06)
+        .toString(16).padStart(2, '0')).join('')
+    const contrast = (face: string, ink: string) => {
+      const a = relativeLuminance(face), b = relativeLuminance(ink)
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    }
+    const themes = [SUNDAY_LIGHT_THEME, SUNDAY_DARK_THEME,
+      ...THEME_PRESETS.flatMap(p => [p.lightTheme, p.darkTheme].filter(Boolean).map(t => normalizeTheme(t!))),
+      normalizeTheme({ ...SUNDAY_LIGHT_THEME, mainStops: [{ color: '#444444', position: 0 }] }),
+      normalizeTheme({ ...SUNDAY_DARK_THEME, mainStops: [{ color: '#dddddd', position: 0 }] })]
+    for (const theme of themes) {
+      const vars = themeToCSSVars(theme)
+      for (const scope of ['bubble', 'personal'] as const) {
+        expect(vars[`--theme-${scope}-user-face`]).toBe('#df007f')
+        expect(vars[`--theme-${scope}-user-ink`]).toBe('#ffffff')
+        for (const role of ['user', 'assistant'] as const) {
+          const face = vars[`--theme-${scope}-${role}-face`]
+          const ink = vars[`--theme-${scope}-${role}-ink`]
+          for (const actual of [face, mix(face, 0), mix(face, 255)]) {
+            expect(contrast(actual, ink), `${scope}/${role} ${actual}/${ink}`).toBeGreaterThanOrEqual(4.5)
+          }
+        }
+      }
+    }
+  })
+})

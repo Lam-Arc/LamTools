@@ -31,7 +31,7 @@ async function captureVisualStates(page: Page, scope: Locator, stage: string) {
       content: '[data-visual-mask-fields] :is(input, textarea) { color: transparent !important; } [data-visual-mask-fields] :is(input, textarea)::placeholder { color: transparent !important; }',
     })
     await page.screenshot({ path: join(destination, stage + '-' + variant + '.png') })
-    await fieldMask.evaluate(node => node.remove())
+    await fieldMask.evaluate(node => node.parentNode?.removeChild(node))
     await scope.evaluate(element => {
       element.removeAttribute('data-visual-mask-fields')
       element.querySelectorAll('[data-visual-mask]').forEach(node => node.replaceWith(...node.childNodes))
@@ -41,7 +41,10 @@ async function captureVisualStates(page: Page, scope: Locator, stage: string) {
     content: 'body::after { content: ""; position: fixed; inset: 0; z-index: 99999; pointer-events: none; backdrop-filter: blur(20px); }',
   })
   await page.screenshot({ path: join(destination, stage + '-blur.png') })
-  await blur.evaluate(node => node.remove())
+  await blur.evaluate(node => node.parentNode?.removeChild(node))
+  const grayscale = await page.addStyleTag({ content: 'html { filter: grayscale(1); }' })
+  await page.screenshot({ path: join(destination, stage + '-gray.png') })
+  await grayscale.evaluate(node => node.parentNode?.removeChild(node))
 }
 
 // user:“假设完全没有文字/仅大字/少量小字的情况下，能不能大概猜到要干什么”+(检查三种文字密度下的同一版式及分步反馈。)
@@ -186,7 +189,9 @@ it('keeps the two paths visually distinct at three text densities', async () => 
       expect(await right.getByLabel('模型 ID').inputValue()).toBe('chat')
 
       await right.getByRole('button', { name: '选择预设' }).click()
-      await page.locator('.ui-select-menu').getByRole('button', { name: 'DeepSeek', exact: true }).click()
+      const deepSeek = menu.locator('button[data-option-id="deepseek"]')
+      expect(await deepSeek.getByText('DeepSeek', { exact: true }).isVisible()).toBe(true)
+      await deepSeek.click()
       await page.locator('.ui-select-menu').waitFor({ state: 'detached' })
       expect(await right.getByRole('alert').count()).toBe(0)
       expect(await secret.inputValue()).toBe('')
@@ -214,6 +219,33 @@ it('keeps the two paths visually distinct at three text densities', async () => 
       const conversation = page.locator('.review-conversation')
        expect(await conversation.locator('textarea').isVisible()).toBe(true)
       await captureVisualStates(page, conversation, '05-message')
+
+      // user:“优化现有的，但是不加新功能”+(桌面版还显示本地模型入口，验证按钮也要在常用窗口高度内完整可见。)
+      await page.addInitScript(() => {
+        Object.assign(window, { __TAURI_INTERNALS__: { invoke: async () => null } })
+      })
+      await page.reload()
+      await customAction.click()
+      const local = right.locator('[data-local-models]')
+      expect(await local.isVisible()).toBe(true)
+      const submit = right.locator('[data-onboarding-submit]')
+      for (const [width, height] of [[1280, 800], [1366, 768], [1280, 720]]) {
+        await page.setViewportSize({ width, height })
+        await expect.poll(() => right.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0)
+        const action = (await submit.boundingBox())!
+        expect(action.y + action.height).toBeLessThanOrEqual(height)
+        expect(action.height).toBeGreaterThanOrEqual(42)
+        expect((await quickStart.boundingBox())!.x + circle.width).toBeLessThan((await right.locator('.onboarding-steps').boundingBox())!.x)
+      }
+      await captureVisualStates(page, dialog, '06-custom-desktop')
+      await page.setViewportSize({ width: 380, height: 740 })
+      expect(await stepTop()).toBeGreaterThan(circle.y + circle.height)
+      await submit.scrollIntoViewIfNeeded()
+      expect(await right.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+      expect(await submit.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
+      const narrowQuick = (await quickStart.boundingBox())!
+      expect((await right.boundingBox())!.y).toBeGreaterThanOrEqual(narrowQuick.y + narrowQuick.height)
+      await captureVisualStates(page, dialog, '07-custom-narrow')
     } finally {
       await browser.close()
     }

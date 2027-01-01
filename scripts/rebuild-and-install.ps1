@@ -1,4 +1,4 @@
-# Rebuild Sunday, install into the running install directory, then launch it.
+﻿# Rebuild Sunday, install into the running install directory, then launch it.
 #
 # One-shot script for: compile -> stage -> Inno setup -> silent upgrade -> start.
 # Designed to be launched detached (it must survive the caller exiting).
@@ -16,6 +16,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir).TrimEnd('\')
+if (-not $InstallDir -or $InstallDir -eq [IO.Path]::GetPathRoot($InstallDir).TrimEnd('\')) {
+    throw 'Select an application directory, not a drive root.'
+}
+$Version = (Get-Content -LiteralPath "$Root\core\desktop\src-tauri\tauri.conf.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version
+if ($Version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') { throw 'Invalid desktop version' }
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $LogDir = Join-Path $Root '.lam\logs'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -37,37 +43,15 @@ function Ensure-AppRunning() {
 
 function Fail([string]$Reason) {
     Write-Log "RESULT FAIL $Reason"
-    Ensure-AppRunning
+    if ($installAttempted -and -not $NoLaunch) { Ensure-AppRunning }
     exit 1
 }
 
 Write-Log "script start (install dir: $InstallDir)"
 Write-Log "log: $Log"
 
-# ---------------------------------------------------------------- 1) stop app
-try {
-    $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.Path -and ($_.Path -like "$InstallDir\*")
-    }
-    foreach ($proc in $procs) {
-        Write-Log "stopping $($proc.ProcessName) pid=$($proc.Id) path=$($proc.Path)"
-        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-    }
-    Start-Sleep -Seconds 2
-} catch {
-    Write-Log "stop warning: $($_.Exception.Message)"
-}
-
-# also stop backend/p2p leftovers pointing at the install dir
-foreach ($name in @('sunday-core', 'sunday-p2p')) {
-    Get-Process -Name $name -ErrorAction SilentlyContinue | ForEach-Object {
-        if ($_.Path -and $_.Path -like "$InstallDir\*") {
-            Write-Log "stopping $name pid=$($_.Id)"
-            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-        }
-    }
-}
-Start-Sleep -Seconds 1
+# user:“优化现有的，但是不加新功能”+(打包成功后由安装器统一释放程序文件，保留项目中的独立工具。)
+$installAttempted = $false
 
 # ---------------------------------------------------------------- 2) package
 Write-Log 'running scripts/package.ps1'
@@ -75,7 +59,8 @@ Write-Log 'running scripts/package.ps1'
 $pkg = Join-Path $Root 'scripts\package.ps1'
 $pkgLog = Join-Path $LogDir "package-$Stamp.log"
 $cmdLine = '"' + (Get-Command powershell.exe).Source + '" -NoProfile -ExecutionPolicy Bypass -File "' + $pkg + '" > "' + $pkgLog + '" 2>&1'
-$pkgProc = Start-Process -FilePath $env:ComSpec -ArgumentList @('/c', $cmdLine) -Wait -PassThru -WindowStyle Hidden
+# cmd /s strips one outer pair of quotes. Preserve the inner path quotes.
+$pkgProc = Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/s', '/c', ('"' + $cmdLine + '"')) -Wait -PassThru -WindowStyle Hidden
 Write-Log "package exit=$($pkgProc.ExitCode) log=$pkgLog"
 if (Test-Path -LiteralPath $pkgLog) {
     Get-Content -LiteralPath $pkgLog -Tail 40 | ForEach-Object { Add-Content -LiteralPath $Log -Value $_ -Encoding UTF8 }
@@ -83,11 +68,23 @@ if (Test-Path -LiteralPath $pkgLog) {
 if ($pkgProc.ExitCode -ne 0) { Fail "package.ps1 exit=$($pkgProc.ExitCode) (see $pkgLog)" }
 
 # ---------------------------------------------------------------- 3) installer
-$bundleDir = Join-Path $Root 'core\desktop\src-tauri\target\release\bundle\inno'
-$setup = Get-ChildItem -LiteralPath $bundleDir -Filter 'Sunday_*_x64-setup.exe' -ErrorAction SilentlyContinue |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $setup) { Fail "installer not found in $bundleDir" }
+$releaseDir = Join-Path $Root 'core\desktop\src-tauri\target\release'
+$setupPath = Join-Path $releaseDir ('bundle\inno\Sunday_{0}_x64-setup.exe' -f $Version)
+$setup = Get-Item -LiteralPath $setupPath -ErrorAction SilentlyContinue
+if (-not $setup -or $setup.PSIsContainer -or $setup.Length -eq 0 -or
+    ($setup.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Fail "installer missing or invalid: $setupPath" }
 Write-Log "installer: $($setup.FullName) ($($setup.Length) bytes, $($setup.LastWriteTime))"
+
+$payload = @{
+    'Sunday.exe' = Join-Path $releaseDir 'Sunday.exe'
+    'sunday-p2p.exe' = Join-Path $Root 'core\p2p\target\release\sunday-p2p.exe'
+    'sunday-backend\sunday-core.exe' = Join-Path $Root 'core\dist\SundayCore\SundayCore.exe'
+}
+$expected = @{}
+foreach ($name in $payload.Keys) {
+    if (-not (Test-Path -LiteralPath $payload[$name] -PathType Leaf)) { Fail "missing build output for $name" }
+    $expected[$name] = (Get-FileHash -LiteralPath $payload[$name] -Algorithm SHA256).Hash
+}
 
 $hash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Log "sha256: $hash"
@@ -95,13 +92,22 @@ Set-Content -LiteralPath "$($setup.FullName).sha256" -Value "$hash  $($setup.Nam
 
 # ---------------------------------------------------------------- 4) install
 Write-Log "installing silently into $InstallDir"
-$args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', "/DIR=$InstallDir")
-$install = Start-Process -FilePath $setup.FullName -ArgumentList $args -Wait -PassThru
+# Start-Process joins arguments before passing the command line to Windows.
+$setupArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', ('/DIR="' + $InstallDir + '"'))
+$installAttempted = $true
+$install = Start-Process -FilePath $setup.FullName -ArgumentList $setupArgs -Wait -PassThru -WindowStyle Hidden
 Write-Log "installer exit=$($install.ExitCode)"
 if ($install.ExitCode -ne 0) { Fail "installer exit=$($install.ExitCode)" }
 
+$installAttempted = $false
+foreach ($name in $expected.Keys) {
+    $installed = Join-Path $InstallDir $name
+    if (-not (Test-Path -LiteralPath $installed -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash -ne $expected[$name]) {
+        Fail "installed file does not match this build: $installed"
+    }
+}
 $exe = Join-Path $InstallDir 'Sunday.exe'
-if (-not (Test-Path -LiteralPath $exe)) { Fail "installed exe missing: $exe" }
 $info = Get-Item -LiteralPath $exe
 Write-Log "installed exe: $($info.Length) bytes, $($info.LastWriteTime)"
 

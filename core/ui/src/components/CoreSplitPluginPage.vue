@@ -2,7 +2,7 @@
 import SundayStatusMark from '@/components/SundayStatusMark.vue'
 import SundayStatus from '@/components/SundayStatus.vue'
 // user:“支持一下”+(标签只保存页面身份；从当前启用目录挂载，每个实例独立清理)。
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { SplitTab } from '@/workspace/types'
 import type { PluginRpc } from '@/plugins/types'
 import { contributionState, ensureContributions } from '@/plugins/contributions'
@@ -31,6 +31,12 @@ const downloadFocus = computed(() => {
   return downloadPage.value && focus?.tabId === props.tab.id ? { gid: focus.gid, sequence: focus.sequence } : null
 })
 const documentOpened = ref(props.visible)
+// 同一个文档连接沿用握手时的项目，首次显示或换实例才重新绑定。
+const documentScope = shallowRef(bound.value)
+watch([signature, documentOpened], () => { documentScope.value = bound.value })
+function openFile(path: string, { workRoot, projectId, sessionId }: typeof bound.value) {
+  emit('open-file', path, { workRoot, projectId, sessionId })
+}
 watch(() => props.visible, visible => { if (visible) documentOpened.value = true })
 let instance: ReturnType<typeof createPluginPageInstance> | undefined, lastSignature = '', generation = 0, alive = true
 function dispose() {
@@ -49,9 +55,11 @@ function start(force = false) {
   }
   if (documentPage.value) return
   loading.value = true
-  instance = createPluginPageInstance(host.value, entry, bound.value, props.requestRpc, { visible: props.visible, loadModule: loadPluginPageModule,
+  // user:“优化现有的，但是不加新功能”+(打开文件与 RPC 使用同一份实例上下文，避免切换项目后串到新目录。)
+  const scope = bound.value
+  instance = createPluginPageInstance(host.value, entry, scope, props.requestRpc, { visible: props.visible, loadModule: loadPluginPageModule,
     openPage: id => emit('open-page', { plugin: entry.plugin, id }),
-    openFile: path => emit('open-file', path, bound.value),
+    openFile: path => openFile(path, scope),
     pickDirectory: () => pickDirectory(),
   })
   void instance.ready.catch(cause => { if (alive && current === generation) error.value = String(cause) })
@@ -81,8 +89,8 @@ onBeforeUnmount(() => { alive = false; generation++; dispose() })
     <div v-if="downloadPage" class="split-plugin-page__managed">
       <ManagedDownloads :visible="visible" :request-rpc="requestRpc" />
     </div>
-    <PluginDocumentFrame v-if="documentPage && documentOpened" :key="signature" :page="documentPage" :scope="bound" :visible="visible" :request-rpc="requestRpc" :content-height="downloadPage" :download-focus="downloadFocus"
-      @open-page="id => emit('open-page', { plugin: documentPage!.plugin, id })" @open-file="path => emit('open-file', path, bound)" />
+    <PluginDocumentFrame v-if="documentPage && documentOpened" :key="signature" :page="documentPage" :scope="documentScope" :visible="visible" :request-rpc="requestRpc" :content-height="downloadPage" :download-focus="downloadFocus"
+      @open-page="id => emit('open-page', { plugin: documentPage!.plugin, id })" @open-file="path => openFile(path, documentScope)" />
     <div v-show="!documentPage" ref="host" class="split-plugin-page__host" />
   </div>
 </template>

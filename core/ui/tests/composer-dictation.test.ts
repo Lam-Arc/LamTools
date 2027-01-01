@@ -21,7 +21,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.mocked(capturePcm).mockImplementation(async (onFrame) => {
     frame = onFrame
-    return { stop }
+    return { stop, setMuted: vi.fn() }
   })
   vi.mocked(splitNative).mockImplementation(async (_cmd, args) => {
     const { kind } = args.request as { kind: string }
@@ -85,13 +85,13 @@ it('mic denial never leaves a live recorder or modifies a draft', async () => {
   expect(view.emitted('commit')).toBeUndefined()
 })
 it('late permission completion after a session change stops immediately', async () => {
-  let grant!: (v: {stop: () => Promise<void>}) => void
+  let grant!: (v: Awaited<ReturnType<typeof capturePcm>>) => void
   vi.mocked(capturePcm).mockImplementation(() => new Promise(resolve => { grant = resolve }))
   const view = render()
   await view.get('[data-dictation-mic]').trigger('click')
   await flushPromises()
   await view.setProps({ session: 'other' })
-  grant({ stop })
+  grant({ stop, setMuted: vi.fn() })
   await flushPromises()
   expect(stop).toHaveBeenCalled()
   expect(view.emitted('commit')).toBeUndefined()
@@ -101,7 +101,7 @@ it('queues the first capture frame until the recognizer is ready', async () => {
   vi.mocked(capturePcm).mockImplementationOnce(async (push) => {
     push(Int16Array.from([17, 42]), 16000)
     await Promise.resolve()
-    return { stop }
+    return { stop, setMuted: vi.fn() }
   })
   const view = render()
   await view.get('[data-dictation-mic]').trigger('click')

@@ -112,3 +112,98 @@ async def test_recovery_rebuilds_the_missing_card_exactly_once(tmp_path):
     finally:
         context.runtime_task_registry.clear()
         await db.close()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["main", "child"])
+@pytest.mark.parametrize("read_failure", ["io", "cancel"])
+async def test_decision_reconciliation_preserves_unknown_runtime_state(tmp_path, monkeypatch, scope, read_failure):
+    """A failed lookup is not proof that an unanswered card is stale."""
+    import asyncio
+    from lamtools_core.app.live_operations import reconcile_open_interactions
+    from lamtools_core.turn import Interaction
+
+    db = await open_core_app_db(tmp_path / "core.db")
+    context = await _context(db, tmp_path)
+    thread_id = "decision-parent"
+    owner_id = thread_id if scope == "main" else f"{thread_id}:sub:worker"
+    turn_id = f"{owner_id}:turn:1"
+    try:
+        request_id = await _seed_waiting_without_card(db, thread_id=owner_id, turn_id=turn_id)
+        if scope == "main":
+            assert await _recover_missing_approval_card(context=context, thread_id=thread_id)
+        await context.turn_store.create_interaction(Interaction(
+            interaction_id=request_id, turn_id=turn_id, thread_id=thread_id,
+            scope="main" if scope == "main" else f"agent:{owner_id}",
+            kind="question", status="open", tool_call_id="call_question",
+            agent_session_id=owner_id if scope == "child" else "",
+        ))
+        card = await context.turn_store.get_interaction(request_id)
+        assert card is not None and card.status == "open"
+        get_state = db.runtime_state_store.get
+
+        async def unavailable(session_id):
+            if session_id == owner_id:
+                if read_failure == "cancel":
+                    raise asyncio.CancelledError
+                raise OSError("temporarily unable to read runtime state")
+            return await get_state(session_id)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(db.runtime_state_store, "get", unavailable)
+            if read_failure == "cancel":
+                with pytest.raises(asyncio.CancelledError):
+                    await reconcile_open_interactions(context=context, thread_id=thread_id)
+            else:
+                assert await reconcile_open_interactions(context=context, thread_id=thread_id) == 0
+        assert (await context.turn_store.get_interaction(request_id)).status == "open"
+        assert (await get_state(owner_id)).status == "waiting"
+        # A healthy retry preserves the actual pending decision; a genuinely
+        # ended turn still removes its obsolete card, rather than keeping it forever.
+        assert await reconcile_open_interactions(context=context, thread_id=thread_id) == 0
+        state = await get_state(owner_id)
+        state.status = "cancelled"
+        state.metadata.pop("pending_approval", None)
+        state.metadata.pop("pending_waiting_request", None)
+        await db.runtime_state_store.save(state)
+        assert await reconcile_open_interactions(context=context, thread_id=thread_id) == 1
+        assert (await context.turn_store.get_interaction(request_id)).status == "cancelled"
+    finally:
+        context.runtime_task_registry.clear()
+        await db.close()
+
+@pytest.mark.asyncio
+async def test_startup_recovery_defers_when_pending_decision_cannot_be_read(tmp_path, monkeypatch):
+    """A transient state read during startup must not cancel a parked turn."""
+    db = await open_core_app_db(tmp_path / "core.db")
+    context = await _context(db, tmp_path)
+    thread_id = "decision-restart"
+    turn_id = f"{thread_id}:turn:1"
+    try:
+        request_id = await _seed_waiting_without_card(db, thread_id=thread_id, turn_id=turn_id)
+        get_state = db.runtime_state_store.get
+        reads = 0
+
+        async def intermittent(session_id):
+            nonlocal reads
+            if session_id == thread_id:
+                reads += 1
+                if reads == 2:
+                    raise OSError("temporary runtime-state lookup failure")
+            return await get_state(session_id)
+
+        # Emulate a crashed original owner, not the still-running test PID.
+        monkeypatch.setattr("lamtools_core.runtime_owner.process_is_alive", lambda pid: False)
+        with monkeypatch.context() as patch:
+            patch.setattr(db.runtime_state_store, "get", intermittent)
+            assert await recover_stale_active_turns(context=context) == 0
+        assert reads >= 2
+        assert (await get_state(thread_id)).status == "waiting"
+        # Recovery is still possible on the next healthy read.
+        assert await recover_stale_active_turns(context=context) == 0
+        async with db.session_factory() as session:
+            snapshot = await db.persistence.load(session, thread_id)
+        assert snapshot["core"]["requests"][request_id]["status"] == "open"
+        assert snapshot["turns"][turn_id]["status"] == "waiting"
+    finally:
+        context.runtime_task_registry.clear()
+        await db.close()

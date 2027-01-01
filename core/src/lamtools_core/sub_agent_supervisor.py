@@ -978,6 +978,7 @@ class SubAgentSupervisor:
     async def interrupt_active(
         self, *, include_paused: bool = False, final_status: str | None = None,
         member_name: str | None = None,
+        control_guard: Callable[[], bool] | None = None,
     ) -> list[dict[str, Any]]:
         """Interrupt every locally owned active child and return its records.
 
@@ -991,6 +992,8 @@ class SubAgentSupervisor:
         victims: list[SubAgentRecord] = []
         tasks: list[asyncio.Task[None]] = []
         async with self._lock:
+            if control_guard is not None and not control_guard():
+                return []
             # user:“继续”+(单成员入口只筛选这一成员；原会话级停止默认范围保持)。
             if member_name is not None:
                 self._required(validate_name(member_name))
@@ -1616,15 +1619,32 @@ class SubAgentSupervisor:
         if identity is None or identity[0] is not self:
             raise ValueError("ask_parent is only available inside a bound sub-agent context")
         _supervisor, child_type, name = identity
-        titles = [
-            str(item.get("title") or "").strip()
-            for item in questions
-            if isinstance(item, dict)
-        ]
-        titles = [title for title in titles if title]
-        body = "\n".join(f"- 子代理 {name} 提问：{title}" for title in titles) or (
-            f"- 子代理 {name} 需要你的决定。"
-        )
+        # The parent is this member's user. Preserve the actual decision
+        # context instead of reducing a structured question to its title.
+        lines = []
+        for item in questions:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            if not title:
+                continue
+            question_id = str(item.get("id") or "").strip()
+            question_type = str(item.get("type") or "text")
+            required = "required" if item.get("required") else "optional"
+            lines.append(f"- {name} asks [{question_id}; {question_type}; {required}]: {title}")
+            description = str(item.get("description") or "").strip()
+            if description:
+                lines.append(f"  Context: {description}")
+            for option in item.get("options") or []:
+                if isinstance(option, dict):
+                    label = str(option.get("label") or "").strip()
+                    detail = str(option.get("description") or "").strip()
+                    if label:
+                        lines.append(f"  - {label}" + (f": {detail}" if detail else ""))
+            placeholder = str(item.get("placeholder") or "").strip()
+            if placeholder:
+                lines.append(f"  Hint: {placeholder}")
+        body = "\n".join(lines) or f"- {name} needs your decision."
         invocation_id = _child_invocation_id.get() or "legacy"
         message_key = f"question:{invocation_id}:{uuid.uuid4().hex[:12]}"
         inserted = self._mail(
@@ -1904,6 +1924,9 @@ class SubAgentSupervisor:
         _notify_member_event()
         # user:“所有message均唤醒”+(成员完成/失败也写一条带唤醒标记的信箱消息：
         # 唤醒只认信箱，事件表退化为审计。父子两条通道因此只有一种载体。)
+        # Only terminal results wake; pause/resume/close/interruption remain durable
+        # mail without starting an unsolicited model turn. Explicit messages and
+        # questions retain their own wake flag.
         wake_key = f"wake:{key}"
         self._mail(
             record.name,
@@ -1912,7 +1935,7 @@ class SubAgentSupervisor:
             or format_member_event(event_payload),
             message_key=wake_key,
             tags=event,
-            wake=1,
+            wake=int(event in MEMBER_WAKE_EVENTS),
         )
         # user:“子代理异常，主诉：子代理完成后不会回传最终回复”+(父回合还在跑时，
         # 成员一完成就把完整最终消息作为指导注入该回合；回合已结束则由信箱的
@@ -2463,6 +2486,28 @@ class SubAgentSupervisor:
                 msg_id = str(row["id"]) if row else None
             return inserted, msg_id
 
+    def mail_receipt_matches(
+        self, receipt: str | None, *, name: str, direction: str,
+        message_key: str, body: str, tags: str, wake: int,
+    ) -> bool:
+        """Verify a duplicate's immutable evidence, including its wake semantics.
+
+        Both mailbox writers persist the same digest in the same SQLite file.
+        The native writer has committed before returning its duplicate receipt;
+        a short read-only check is needed only on retry, not on first delivery.
+        """
+        if not receipt:
+            return False
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT digest,tags,wake FROM sub_agent_mailbox "
+                "WHERE id=? AND parent_thread_id=? AND name=? AND direction=? AND message_key=?",
+                (receipt, self.parent_thread_id, name, direction, message_key),
+            ).fetchone()
+        return bool(row and row["digest"] == digest
+                    and row["tags"] == tags and row["wake"] == (1 if wake else 0))
+
 
 _SUPERVISORS: dict[tuple[str, str], SubAgentSupervisor] = {}
 
@@ -2686,13 +2731,13 @@ def register_sub_agent_lifecycle_operations(
                 # be terminal, so this never touches the parent runtime. A
                 # per-member Stop keeps its documented "can be continued"
                 # meaning; only a session terminate writes the final state.
-                victims = await supervisor.interrupt_active()
+                victims = await supervisor.interrupt_active(control_guard=metadata.get("control_guard"))
                 return OperationResult(request.name, payload={
                     "items": victims,
                     "lifecycle_action": "members_interrupted",
                 })
             if request.name == "sub_agent.terminate":
-                victims = await supervisor.interrupt_active(include_paused=True, final_status="terminated")
+                victims = await supervisor.interrupt_active(include_paused=True, final_status="terminated", control_guard=metadata.get("control_guard"))
                 return OperationResult(request.name, payload={"items": victims, "lifecycle_action": "members_terminated"})
             if request.name == "sub_agent.pause":
                 # Per-member Stop has the same meaning as the session Stop: the
@@ -2942,7 +2987,9 @@ def list_threads_with_pending_wakes(database_path: str | Path) -> list[str]:
         with sqlite3.connect(path) as db:
             rows = db.execute(
                 "SELECT DISTINCT parent_thread_id FROM sub_agent_mailbox "
-                "WHERE direction='child_to_parent' AND delivered_at IS NULL AND wake=1"
+                "WHERE direction='child_to_parent' AND delivered_at IS NULL AND wake=1 "
+                "AND NOT (substr(message_key,1,5)='wake:' AND substr(tags,1,7)='member_' "
+                "AND tags NOT IN ('member_finished','member_failed'))"
             ).fetchall()
     except sqlite3.OperationalError:
         return []
@@ -2978,7 +3025,9 @@ def peek_wake_messages(
             rows = db.execute(
                 "SELECT id,name,body,tags,wake_count,created_at FROM sub_agent_mailbox "
                 "WHERE parent_thread_id=? AND direction='child_to_parent' "
-                "AND delivered_at IS NULL AND wake=1 ORDER BY created_at,id",
+                "AND delivered_at IS NULL AND wake=1 "
+                "AND NOT (substr(message_key,1,5)='wake:' AND substr(tags,1,7)='member_' "
+                "AND tags NOT IN ('member_finished','member_failed')) ORDER BY created_at,id",
                 (str(parent_thread_id),),
             ).fetchall()
     except sqlite3.OperationalError:
@@ -3032,7 +3081,11 @@ def bump_wake_counts(database_path: str | Path, parent_thread_id: str, ids: list
 
 
 def migrate_pending_member_events_to_wake(database_path: str | Path) -> int:
-    """Turn undelivered lifecycle events into wake messages, exactly once."""
+    """Move legacy lifecycle events to mailbox once, waking only on results.
+
+    Wake queries also ignore legacy nonterminal flags already stored by older
+    versions, without scanning or rewriting historical mail on every poll.
+    """
     path = Path(database_path)
     if not path.is_file():
         return 0
@@ -3074,7 +3127,7 @@ def migrate_pending_member_events_to_wake(database_path: str | Path) -> int:
                     f"wake:{row['event_key']}",
                     now,
                     event,
-                    1,
+                    int(event in MEMBER_WAKE_EVENTS),
                 ),
             ).rowcount
             if inserted:

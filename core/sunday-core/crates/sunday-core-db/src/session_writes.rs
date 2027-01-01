@@ -622,21 +622,14 @@ pub fn session_patch(engine: &DbEngine, req: &Value) -> Result<Value, DbError> {
 fn collect_matching_thread_ids(
     conn: &Connection,
     sql: &str,
-    roots: &[String],
+    lower: &str,
+    upper: &str,
     owned: &mut HashSet<String>,
 ) -> Result<(), DbError> {
     let mut stmt = conn.prepare_cached(sql)?;
-    let mut rows = stmt.query([])?;
+    let mut rows = stmt.query([lower, upper])?;
     while let Some(r) = rows.next()? {
-        let Some(val) = r.get::<_, Option<String>>(0)? else {
-            continue;
-        };
-        if roots
-            .iter()
-            .any(|root| val == *root || val.starts_with(&format!("{root}:sub:")))
-        {
-            owned.insert(val);
-        }
+        owned.insert(r.get::<_, String>(0)?);
     }
     Ok(())
 }
@@ -735,21 +728,24 @@ pub fn session_delete(engine: &DbEngine, req: &Value) -> Result<Value, DbError> 
             )?);
         }
 
-        let roots = vec![session_id.to_string()];
-        let mut owned_set: HashSet<String> = roots.iter().cloned().collect();
+        let mut owned_set = HashSet::from([session_id.to_string()]);
+        // Binary prefix range: no case folding, wildcards, or unrelated rows.
+        let lower = format!("{session_id}:sub:");
+        let upper = format!("{session_id}:sub;");
         for sql in [
-            "SELECT DISTINCT thread_id FROM core_runtime_sessions",
-            "SELECT DISTINCT thread_id FROM core_app_events",
-            "SELECT DISTINCT thread_id FROM core_history_entries",
-            "SELECT DISTINCT thread_id FROM core_thread_snapshot_items",
-            "SELECT DISTINCT thread_id FROM core_thread_snapshot_artifacts",
-            "SELECT DISTINCT thread_id FROM core_thread_snapshot_turns",
-            "SELECT DISTINCT thread_id FROM core_thread_snapshots",
-            "SELECT DISTINCT session_id FROM core_attachments",
-            "SELECT DISTINCT thread_id FROM core_goals",
-            "SELECT DISTINCT thread_id FROM core_handoff_contexts",
+            "SELECT DISTINCT thread_id FROM core_runtime_sessions WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_app_events WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_history_entries WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_thread_snapshot_items WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_thread_snapshot_artifacts WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_thread_snapshot_turns WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_thread_outlines WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_thread_snapshots WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT session_id FROM core_attachments WHERE session_id >= ?1 AND session_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_goals WHERE thread_id >= ?1 AND thread_id < ?2",
+            "SELECT DISTINCT thread_id FROM core_handoff_contexts WHERE thread_id >= ?1 AND thread_id < ?2",
         ] {
-            collect_matching_thread_ids(conn, sql, &roots, &mut owned_set)?;
+            collect_matching_thread_ids(conn, sql, &lower, &upper, &mut owned_set)?;
         }
         let owned_ids: Vec<String> = owned_set.into_iter().collect();
 

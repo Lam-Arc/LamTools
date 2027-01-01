@@ -797,7 +797,9 @@ pub fn sub_agent_list_threads_with_pending_wakes(engine: &DbEngine) -> Result<Va
     let res = engine.read(|conn| {
         let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT parent_thread_id FROM sub_agent_mailbox
-             WHERE direction='child_to_parent' AND delivered_at IS NULL AND wake=1",
+             WHERE direction='child_to_parent' AND delivered_at IS NULL AND wake=1
+             AND NOT (substr(message_key,1,5)='wake:' AND substr(tags,1,7)='member_'
+                      AND tags NOT IN ('member_finished','member_failed'))",
         )?;
         let mut rows = stmt.query([])?;
         let mut out = Vec::new();
@@ -825,6 +827,8 @@ pub fn sub_agent_peek_wake_messages(engine: &DbEngine, req: &Value) -> Result<Va
         let mut stmt = conn.prepare_cached(
             "SELECT id,name,body,tags,wake_count,created_at FROM sub_agent_mailbox
              WHERE parent_thread_id=?1 AND direction='child_to_parent' AND delivered_at IS NULL AND wake=1
+             AND NOT (substr(message_key,1,5)='wake:' AND substr(tags,1,7)='member_'
+                      AND tags NOT IN ('member_finished','member_failed'))
              ORDER BY created_at, id",
         )?;
         let mut rows = stmt.query([parent_tid])?;
@@ -1020,6 +1024,7 @@ pub fn sub_agent_migrate_pending_member_events_to_wake(
             if event.is_empty() {
                 continue;
             }
+            let wake = if matches!(event, "member_finished" | "member_failed") { 1 } else { 0 };
             let body = format_member_event_rust(obj);
             let digest = sha256_hex(body.as_bytes());
             let mail_id = next_hex_id();
@@ -1027,8 +1032,8 @@ pub fn sub_agent_migrate_pending_member_events_to_wake(
             let inserted = conn.execute(
                 "INSERT OR IGNORE INTO sub_agent_mailbox
                  (id,parent_thread_id,name,direction,body,digest,message_key,created_at,tags,wake)
-                 VALUES(?1,?2,?3,'child_to_parent',?4,?5,?6,?7,?8,1)",
-                params![mail_id, ptid, name, body, digest, msg_key, now, event],
+                 VALUES(?1,?2,?3,'child_to_parent',?4,?5,?6,?7,?8,?9)",
+                params![mail_id, ptid, name, body, digest, msg_key, now, event, wake],
             )?;
             if inserted > 0 {
                 migrated += 1;

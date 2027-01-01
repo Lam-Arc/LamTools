@@ -10,7 +10,8 @@ describe('searchable component inventory', () => {
       { path: 'core/ui/src/components/Screen.vue', signals: [], imports: ['core/ui/src/components/Example.vue'] },
       { path: 'core/ui/src/design-system/Gallery.vue', signals: [], imports: ['core/ui/src/components/Example.vue'] },
     ]
-    const item = renderComponentIndex(files).find(entry => entry.name === 'Example')!
+    // user:“优化现有的，但是不加新功能”+(按目录实际记录的组件名称查找。)
+    const item = renderComponentIndex(files).find((entry: { name: string }) => entry.name === 'Example')!
     expect(item.signals).toEqual(['button', 'event'])
     expect(item.callers).toEqual(['core/ui/src/components/Screen.vue'])
     expect(item.previewCallers).toEqual(['core/ui/src/design-system/Gallery.vue'])

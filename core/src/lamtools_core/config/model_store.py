@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .id_validation import validate_config_id
+from .provider_store import atomic_create_config, config_filename_taken
 from typing import Any
 
 from lamtools_core.llm.model_capabilities import Capability, resolve_capability
@@ -414,6 +415,22 @@ class ModelStore:
         validate_config_id("model record", model_id)
         return ModelStore._scope_config_dir(scope, work_root) / MODELS_SUBDIR / f"{model_id}{MODEL_FILENAME_SUFFIX}"
 
+    def available_id(
+        self, base: str, *, scope: str, work_root: str | None, include_aliases: bool = False,
+    ) -> str:
+        # user:“优化现有的，但是不加新功能”+(保留旧入口的别名避让规则，同时避开同名或损坏的文件。)
+        taken = {key.casefold() for key in self._load_map(work_root)}
+        candidate, suffix = base, 2
+        while (
+            candidate.casefold() in taken
+            or config_filename_taken(self.write_path(candidate, scope=scope, work_root=work_root))
+            or (include_aliases and self.get_sync(candidate, work_root=work_root) is not None)
+        ):
+            tail = f"-{suffix}"
+            candidate = f"{base[:min(124, 128 - len(tail))]}{tail}"
+            suffix += 1
+        return candidate
+
     def write_managed(
         self, model: ModelConfig, *, scope: str, work_root: str | None,
         original: ModelConfig | None = None, default_selection: bool | None = None,
@@ -421,14 +438,14 @@ class ModelStore:
         if default_selection is True and not model.enabled:
             raise ValueError("不能将已停用的模型设为默认")
         with self._cache_lock:
-            path = self.write(model, scope=scope, work_root=work_root, original=original)
+            path = self.write(model, scope=scope, work_root=work_root, original=original, create_only=original is None)
             if default_selection is not None:
                 self.set_default(model.id, scope=scope, work_root=work_root, selected=default_selection)
             return path
 
     def write(
         self, model: ModelConfig, *, scope: str, work_root: str | None,
-        original: ModelConfig | None = None,
+        original: ModelConfig | None = None, create_only: bool = False,
     ) -> Path:
         if not model.id:
             try:
@@ -445,7 +462,16 @@ class ModelStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         from lamtools_core.config.root import atomic_write_text
 
-        atomic_write_text(path, self._serialize(model))
+        if create_only or (original is None and not path.exists() and not path.is_symlink()):
+            if config_filename_taken(path):
+                raise ValueError("模型配置文件已经存在，请刷新后重试")
+            atomic_create_config(path, self._serialize(model))
+        else:
+            if original is None:
+                current = None if path.is_symlink() else self._parse(path)
+                if current is None or current.id != model.id:
+                    raise ValueError("模型配置文件已经变化，请刷新后重试")
+            atomic_write_text(path, self._serialize(model))
         from .change_notice import mark_self_written
 
         mark_self_written(path)
