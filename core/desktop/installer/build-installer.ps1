@@ -407,10 +407,40 @@ if ($NativeLibraryIndex) {
 if ($stockCrossDeskRuntime) { $arguments += "/DStockCrossDeskRuntime=1" }
 if ($packagedOfficialPolicy) { $arguments += "/DStockCrossDeskOfficialPolicy=1" }
 
-Write-Host "Compiling Sunday installer with $compiler"
-& $compiler @arguments
-if ($LASTEXITCODE -ne 0) {
-    throw "Inno Setup compiler failed with exit code $LASTEXITCODE."
+# ISCC's recursive file reader still has a MAX_PATH boundary even when
+# PowerShell can enumerate long paths. Use a private, short junction for
+# compilation only; the original verified stage and deployed paths are unchanged.
+$compilerSourceAlias = $null
+try {
+    $longestInput = (Get-ChildItem -LiteralPath $source -File -Recurse -Force |
+        ForEach-Object { $_.FullName.Length } | Measure-Object -Maximum).Maximum
+    if ($longestInput -ge 260) {
+        $tempRoot = [IO.Path]::GetTempPath()
+        $aliasPath = Join-Path $tempRoot ('sd-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+        if (Test-Path -LiteralPath $aliasPath) { throw 'Installer source alias unexpectedly exists.' }
+        $aliasMax = $longestInput - $source.TrimEnd('').Length + $aliasPath.Length
+        if ($aliasMax -ge 260) { throw "Installer input remains too long through temporary alias ($aliasMax characters)." }
+        New-Item -ItemType Junction -Path $aliasPath -Target $source -ErrorAction Stop | Out-Null
+        $compilerSourceAlias = $aliasPath
+        $arguments = @($arguments | ForEach-Object {
+            if ($_ -ceq "/DSourceDir=$source") { "/DSourceDir=$compilerSourceAlias" } else { $_ }
+        })
+        Write-Host "Using short private installer source alias ($longestInput -> $aliasMax characters)."
+    }
+    Write-Host "Compiling Sunday installer with $compiler"
+    & $compiler @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Inno Setup compiler failed with exit code $LASTEXITCODE."
+    }
+} finally {
+    if ($compilerSourceAlias -and (Test-Path -LiteralPath $compilerSourceAlias)) {
+        $aliasItem = Get-Item -LiteralPath $compilerSourceAlias
+        if ($aliasItem.LinkType -ne 'Junction' -or
+            ([IO.Path]::GetFullPath([string]$aliasItem.Target).TrimEnd('') -ne $source.TrimEnd(''))) {
+            throw 'Installer source alias identity changed; refusing cleanup.'
+        }
+        [IO.Directory]::Delete($compilerSourceAlias)
+    }
 }
 
 $installerName = "Sunday_${Version}_x64-setup.exe"
