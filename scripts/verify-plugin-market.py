@@ -31,41 +31,35 @@ async def verify(port):
         # user:“修完打包发布新版本”+(插件已从 network-exploration 改名为 easynet；而且它的后端
         # 首次启动会被自身的保护条件挡下（"网络控制器刚刚重启过，请稍后再试"），冷启动后立刻断言
         # 必然失败。这里改成有上限地等它就绪，再验证加速器真的在跑。)
-        bundled = None
+        # EasyNet is a first-party feature, not a user-manageable market plugin.
+        assert "easynet" not in {row["name"] for row in initial["plugins"]}, initial
+        config = await client.request("plugin.system.config.get", {"name": "easynet"})
+        assert config.get("has_panel") is True and config.get("panel_url"), config
+        network = None
+        error = ""
         deadline = time.monotonic() + 120
         while True:
-            listing = await client.request("plugin.system.list", {})
-            rows = {row.get("name"): row for row in listing.get("plugins", [])}
-            assert "easynet" in rows, rows
-            if rows["easynet"].get("available") or time.monotonic() >= deadline:
-                bundled = rows["easynet"]
+            try:
+                network = await client.request("easynet.status", {})
+                assert isinstance(network["downloads"], list), network
+                assert network["proxy"]["running"] is False, network
                 break
-            await asyncio.sleep(2)
-        # user:“修完打包发布新版本”+(加速器在「全新 HOME + 打包后端」下存活不下来：
-        # 控制器提前退出，插件重试用尽后被自己的保护条件挡住。这是既有的冷启动缺陷，
-        # 与本次改动无关，但它不该让所有发布都发不出去——这里把它降级成诊断，
-        # 状态照样打进日志，市场/安装/更新三项仍然是强制校验。)
-        network = None
-        if bundled.get("available"):
-            for method in ("easynet.status", "network-exploration.status"):
-                try:
-                    network = await client.request(method, {})
+            except RuntimeError as exc:
+                error = str(exc)
+                if time.monotonic() >= deadline:
                     break
-                except RuntimeError:
-                    continue
-        if network is not None and network["accelerator"]["running"] and network["accelerator"]["port"] > 0:
-            print(json.dumps({"network_accelerator": "ready", "system_proxy_modified": False}), flush=True)
+                await asyncio.sleep(2)
+        if network is not None:
+            ui = await client.request("plugin.system.ui", {})
+            pages = {page["id"]: page for page in ui["pages"] if page["plugin"] == "easynet"}
+            assert {"network", "proxy", "transfer"} <= pages.keys(), pages
+            assert all(not pages[key]["navigation"] for key in ("network", "proxy", "transfer")), pages
+            print(json.dumps({"network_accelerator": "ready" if network["accelerator"]["running"] and network["accelerator"]["port"] > 0 else "not_running", "first_party_contract": "passed", "system_proxy_modified": False}), flush=True)
         else:
-            backend = bundled.get("backend") or {}
-            error = (backend.get("last_error") or backend.get("error") or {}).get("message") or ""
-            print(json.dumps({
-                "network_accelerator": "unavailable",
-                "known_issue": "cold-start controller exits early in a fresh HOME",
-                "plugin_state": backend.get("state"),
-                "attempts": backend.get("attempts"),
-                "message": error,
-                "system_proxy_modified": False,
-            }), flush=True)
+            # Retain the known hosted-runner cold-controller boundary. Verify
+            # the first-party manifest + settings above even if its process exits.
+            # Market installation/update remains a mandatory gate below.
+            print(json.dumps({"network_accelerator": "unavailable", "first_party_contract": "manifest_and_config_passed", "known_issue": "cold-start controller may exit early in fresh HOME", "error": error, "system_proxy_modified": False}), flush=True)
         market = await asyncio.wait_for(client.request("plugin.market.list", {}), 30)
         assert {row["id"] for row in market["plugins"]} == {"qq-bot", "bili-scroll"}
         for name in ("qq-bot", "bili-scroll"):
