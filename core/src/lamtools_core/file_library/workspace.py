@@ -88,11 +88,11 @@ SKIP_SEARCH_DIRS = frozenset({
 })
 
 
-_FILE_LOCKS: dict[str, asyncio.Lock] = {}
+# Each entry retains the lock and the number of contexts using or waiting for
+# it. Idle paths are removed immediately; a woken waiter still owns a reference
+# even while asyncio.Lock.locked() is temporarily false.
+_FILE_LOCKS: dict[str, tuple[asyncio.Lock, int]] = {}
 _FILE_LOCKS_GUARD = threading.Lock()
-#: Upper bound on the lock table so a long-lived process touching many distinct
-#: paths cannot grow it without limit (2026-09-25 审计 P3).
-_MAX_FILE_LOCKS = 512
 
 
 class ScanBudget:
@@ -177,29 +177,24 @@ def _file_lock_key(path: str | Path) -> str:
     return os.path.normcase(os.path.normpath(str(resolved)))
 
 
-def _get_file_lock(path: str | Path) -> asyncio.Lock:
-    key = _file_lock_key(path)
-    with _FILE_LOCKS_GUARD:
-        lock = _FILE_LOCKS.get(key)
-        if lock is None:
-            if len(_FILE_LOCKS) >= _MAX_FILE_LOCKS:
-                # 每个不同路径一个锁，进程内只增不减（2026-09-25 审计 P3）：
-                # 超限时先丢掉当前没被持有的锁。
-                for stale in [item for item, held in _FILE_LOCKS.items() if not held.locked()]:
-                    del _FILE_LOCKS[stale]
-                    if len(_FILE_LOCKS) < _MAX_FILE_LOCKS:
-                        break
-            lock = asyncio.Lock()
-            _FILE_LOCKS[key] = lock
-        return lock
-
-
 @asynccontextmanager
 async def file_lock(path: str | Path) -> AsyncIterator[None]:
     """Serialize workspace operations targeting the same resolved path."""
-    lock = _get_file_lock(path)
-    async with lock:
-        yield
+    key = _file_lock_key(path)
+    with _FILE_LOCKS_GUARD:
+        entry = _FILE_LOCKS.get(key)
+        lock, users = entry if entry is not None else (asyncio.Lock(), 0)
+        _FILE_LOCKS[key] = (lock, users + 1)
+    try:
+        async with lock:
+            yield
+    finally:
+        with _FILE_LOCKS_GUARD:
+            _, users = _FILE_LOCKS[key]
+            if users == 1:
+                del _FILE_LOCKS[key]
+            else:
+                _FILE_LOCKS[key] = (lock, users - 1)
 
 
 def _failed_result(

@@ -18,7 +18,7 @@ import threading
 from typing import Any
 from weakref import WeakKeyDictionary
 
-CORE_DB_FFI_VERSION = 1
+CORE_DB_FFI_VERSION = 2
 
 _logger = logging.getLogger("lamtools_core.db.rust")
 
@@ -142,6 +142,12 @@ class RustDbError(RuntimeError):
 _RUST_WRITE_OPS: frozenset[str] = frozenset(
     {
         "append_and_project_batch",
+        "runtime_save",
+        "runtime_cas_patch",
+        "runtime_append_history",
+        "runtime_replace_history",
+        "runtime_append_dialogue_record",
+        "agent_run_upsert",
         "session_create",
         "session_update",
         "session_patch",
@@ -180,13 +186,15 @@ class RustCoreDb:
         self._closed = False
 
     @classmethod
-    def try_open(cls, db_path: Path | str) -> "RustCoreDb | None":
+    def try_open(cls, db_path: Path | str, *, strict: bool = False) -> "RustCoreDb | None":
         lib = _load_native_library()
         if lib is None:
             return None
         resolved = str(Path(db_path).resolve())
         handle = int(lib.sunday_core_db_open(resolved.encode("utf-8")))
         if handle <= 0:
+            if strict:
+                raise RustDbError("open", "Native mailbox database open failed")
             _logger.warning("[db:rust] sunday_core_db_open failed for %s", resolved)
             return None
         _logger.info("[db:rust] native engine opened for %s (handle=%d)", resolved, handle)
@@ -239,10 +247,15 @@ class RustCoreDb:
     async def call(self, op: str, payload: dict[str, Any] | None = None) -> Any:
         # user:“规划并实现”+(Rust 写操作共用 Python SQLiteWriteCoordinator 写锁，避免双锁撞车引发 5 秒 busy_timeout 与 database is locked)
         if op in _RUST_WRITE_OPS:
+            from lamtools_core.async_tasks import finish_on_cancel
             from .sqlite_write import async_write_lock_for_identity
 
             async with async_write_lock_for_identity(self._lock_identity):
-                return await asyncio.to_thread(self.call_sync, op, payload)
+                # Cancellation of to_thread's waiter does not stop SQLite.
+                # Retain the fence until the native commit/rollback finishes.
+                return await finish_on_cancel(
+                    asyncio.to_thread(self.call_sync, op, payload), name=f"rust-db:{op}",
+                )
         return await asyncio.to_thread(self.call_sync, op, payload)
 
     def stats(self) -> dict[str, int]:
@@ -297,7 +310,7 @@ def borrow_rust_db_for_path(db_path: Path | str) -> RustCoreDb | None:
     return None
 
 
-def acquire_rust_db_for_path(db_path: Path | str) -> tuple[RustCoreDb | None, bool]:
+def acquire_rust_db_for_path(db_path: Path | str, *, strict: bool = False) -> tuple[RustCoreDb | None, bool]:
     """Acquire a shared or ref-counted `RustCoreDb` for ``db_path``.
 
     user:“开始”+(若核心库已打开同一路径则直接复用同一个 Rust 引擎，否则按路径引用计数打开，关闭时自动释放句柄)。
@@ -316,7 +329,7 @@ def acquire_rust_db_for_path(db_path: Path | str) -> tuple[RustCoreDb | None, bo
             engine, count = entry
             _PATH_REGISTRY[key] = (engine, count + 1)
             return engine, True
-    opened = RustCoreDb.try_open(db_path)
+    opened = RustCoreDb.try_open(db_path, strict=True) if strict else RustCoreDb.try_open(db_path)
     if opened is None:
         return None, False
     with _PATH_LOCK:

@@ -1305,58 +1305,17 @@ function enhanceTable(table: HTMLTableElement): void {
   const shell = document.createElement('div')
   shell.className = 'markdown-table-shell'
 
-  const scrollbar = document.createElement('div')
-  scrollbar.className = 'markdown-table-scrollbar'
-  scrollbar.tabIndex = 0
-  scrollbar.setAttribute('role', 'region')
-  scrollbar.setAttribute('aria-label', t("横向滚动表格"))
-
-  const scrollTrack = document.createElement('div')
-  scrollTrack.className = 'markdown-table-scroll-track'
-  scrollTrack.setAttribute('aria-hidden', 'true')
-  scrollbar.appendChild(scrollTrack)
-
   const viewport = document.createElement('div')
   viewport.className = 'markdown-table-viewport'
-
+  viewport.tabIndex = 0
+  viewport.setAttribute('role', 'region')
+  viewport.setAttribute('aria-label', t("横向滚动表格"))
   table.before(shell)
-  shell.append(scrollbar, viewport)
+  shell.appendChild(viewport)
   viewport.appendChild(table)
-
-  const syncTablePosition = () => {
-    table.style.transform = `translate3d(${-scrollbar.scrollLeft}px, 0, 0)`
-  }
-  const updateOverflow = () => {
-    const viewportWidth = viewport.clientWidth
-    const tableWidth = Math.ceil(table.scrollWidth)
-    const overflowing = tableWidth > viewportWidth + 1
-    shell.classList.toggle('markdown-table-shell--overflowing', overflowing)
-    scrollbar.hidden = !overflowing
-    scrollTrack.style.width = `${Math.max(tableWidth, viewportWidth)}px`
-    if (!overflowing && scrollbar.scrollLeft !== 0) scrollbar.scrollLeft = 0
-    syncTablePosition()
-  }
-
-  scrollbar.addEventListener('scroll', syncTablePosition, { passive: true })
-  let resizeObserver: ResizeObserver | null = null
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(updateOverflow)
-    resizeObserver.observe(viewport)
-    resizeObserver.observe(table)
-  } else {
-    window.addEventListener('resize', updateOverflow)
-  }
-  updateOverflow()
-
-  tableCleanup.set(shell, () => {
-    scrollbar.removeEventListener('scroll', syncTablePosition)
-    resizeObserver?.disconnect()
-    if (!resizeObserver) window.removeEventListener('resize', updateOverflow)
-    // user:"md自动渲染可能存在bug，会出现被胶囊形边线包裹的空行"
-    // 壳不在分段的 nodes 列表里（disposeSegment 删不到它），回收时必须
-    // 自己从 DOM 摘掉，否则流式期间每次重建都会留下一个空壳。
-    shell.remove()
-  })
+  // Keep the same native scrollport for both axes; no translated table or
+  // separate fake scrollbar. Its sticky header shares the body's column grid.
+  tableCleanup.set(shell, () => shell.remove())
 }
 
 // ── Render mermaid diagrams after DOM update ──
@@ -1899,88 +1858,68 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   background: var(--theme-main-soft-background);
 }
 
-/* Tables render as self-contained cards. The card viewport owns vertical
-   scrolling, so its header can stick without interacting with the thread's
-   top fade mask. */
+/* One native scrollport, one column grid; text never expands the chat. */
 .markdown-body :deep(.markdown-table-shell) {
   position: relative;
+  box-sizing: border-box;
   width: 100%;
   max-width: 100%;
   min-width: 0;
   margin: var(--space-2) 0;
-  padding: var(--space-2);
-  border: 1px solid var(--theme-main-border);
+  border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
   border-radius: var(--radius);
   corner-shape: var(--sunday-g2-corner, superellipse(2));
-  background: var(--theme-main-background);
-}
-.markdown-body :deep(.code-copy:active) {
-  background: color-mix(in srgb, var(--theme-main-text, #fff) var(--alpha-active), transparent);
-  transform: scale(.96);
-}
-.markdown-body :deep(.markdown-table-scrollbar) {
-  position: relative;
-  height: var(--space-3);
-  overflow-x: auto;
-  overflow-y: hidden;
-  background: var(--theme-main-solid, var(--theme-main-background));
-}
-.markdown-body :deep(.markdown-table-scrollbar[hidden]) {
-  display: none;
-}
-.markdown-body :deep(.markdown-table-scroll-track) {
-  height: 1px;
+  overflow: hidden;
+  --markdown-table-surface: var(--message-surface-chat-face, var(--theme-main-solid, var(--theme-main-background)));
+  background: var(--markdown-table-surface);
 }
 .markdown-body :deep(.markdown-table-viewport) {
   width: 100%;
   max-width: 100%;
   max-height: min(60vh, 480px);
   min-width: 0;
-  overflow-x: clip;
+  overflow-x: auto;
   overflow-y: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--theme-main-text) 30%, transparent) transparent;
 }
-.markdown-body :deep(table) {
-  border-collapse: collapse;
+.markdown-body :deep(.markdown-table-viewport:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.markdown-body :deep(.markdown-table-viewport > table) {
+  border-collapse: separate;
+  border-spacing: 0;
   width: max-content;
   min-width: 100%;
   max-width: none;
   margin: 0;
   table-layout: auto;
-  transform-origin: left top;
 }
-.markdown-body :deep(thead) {
+.markdown-body :deep(.markdown-table-viewport thead) {
   position: sticky;
   top: 0;
-  z-index: var(--z-background-info);
-  background: var(--theme-main-solid, var(--theme-main-background));
+  z-index: 1;
+  background: var(--markdown-table-surface);
 }
-.markdown-body :deep(.markdown-table-shell--overflowing thead) {
-  top: 0;
-}
-/* Phones cannot grab the 12px scroll strip above the header, and
-   `overflow-x: clip` blocks touch panning, so a wide table was unreachable
-   content. Below the mobile breakpoint the viewport pans natively and the
-   custom strip steps aside; the JS translation stays at 0 because a
-   display:none scrollbar reports no scroll offset. */
-@media (max-width: 640px) {
-  .markdown-body :deep(.markdown-table-viewport) {
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-  }
-  .markdown-body :deep(.markdown-table-scrollbar) {
-    display: none;
-  }
-}
-.markdown-body :deep(th),
-.markdown-body :deep(td) {
-  border: 1px solid color-mix(in srgb, var(--theme-main-text, #f2efeb) 12%, transparent);
-  padding: 4px 8px;
+.markdown-body :deep(.markdown-table-viewport th),
+.markdown-body :deep(.markdown-table-viewport td) {
+  padding: 9px 12px;
   text-align: left;
+  vertical-align: top;
   font-size: 13px;
+  line-height: 1.5;
+  max-width: 32ch;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-main-text) 9%, transparent);
 }
-.markdown-body :deep(th) {
-  background: var(--theme-main-soft-background);
-  font-weight: 600;
+.markdown-body :deep(.markdown-table-viewport th) {
+  background: color-mix(in srgb, var(--theme-main-text) 7%, var(--markdown-table-surface));
+  font-weight: 650;
+}
+.markdown-body :deep(.markdown-table-viewport tbody tr:last-child td) {
+  border-bottom: 0;
 }
 
 /* Horizontal rule */

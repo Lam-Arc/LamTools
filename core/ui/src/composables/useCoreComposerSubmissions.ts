@@ -9,6 +9,7 @@ import {
   type SubmitCoreComposerTaskResult,
 } from '@/appServer/workbenchActions.ts'
 import { buildCoreComposerInputItems } from '@/composer/inputItems.ts'
+import type { CoreQuestionAnswers } from '@/composables/useCoreApprovalController.ts'
 import type { UseCoreLiveComposerControllerOptions } from '@/composables/useCoreLiveComposerController.ts'
 import type { CoreCommandCatalogItem, CoreInputItem } from '@/types.ts'
 
@@ -38,6 +39,7 @@ interface SubmissionAttempt extends CoreComposerSubmission {
   workRoot: string
   turnOptions?: Record<string, unknown>
   clearComposer: boolean
+  questionAnswers?: CoreQuestionAnswers
   resumeParentDone?: boolean
   resumeMembers: boolean
   acknowledged?: boolean
@@ -49,7 +51,7 @@ function copySubmissionValue<T>(value: T): T {
 
 type NewSubmission = Pick<SubmissionAttempt,
   'threadId' | 'rawText' | 'attachments' | 'intent' | 'activeTurnId' | 'catalog' |
-  'workRoot' | 'clearComposer' | 'ownsDraft' | 'resumeMembers' | 'replaceTurnId' | 'replaceRevision'>
+  'workRoot' | 'clearComposer' | 'ownsDraft' | 'resumeMembers' | 'replaceTurnId' | 'replaceRevision' | 'questionAnswers'>
 
 interface SubmissionControl {
   submitting: Ref<boolean>
@@ -135,7 +137,11 @@ export function useCoreComposerSubmissions(
           ? buildCoreComposerInputItems(attempt.text, attempt.attachments, attempt.catalog)
           : []
         if (attempt.activeTurnId && !attempt.resumeParentDone) {
-          await options.resumeTurn?.(attempt.threadId, attempt.activeTurnId, input, attempt.id)
+          if (attempt.questionAnswers) {
+            await options.resumeTurn?.(attempt.threadId, attempt.activeTurnId, input, attempt.id, { questionAnswers: attempt.questionAnswers })
+          } else {
+            await options.resumeTurn?.(attempt.threadId, attempt.activeTurnId, input, attempt.id)
+          }
           attempt.resumeParentDone = true
           acceptSubmission(attempt)
         }
@@ -144,13 +150,14 @@ export function useCoreComposerSubmissions(
         if (attempt.resumeMembers) await options.resumeSubAgents?.(attempt.threadId)
         attempt.state = 'accepted'
         if (!attempt.acknowledged) acceptSubmission(attempt)
-        return null
+        return { status: 'resumed', inputItems: input, ok: true }
       }
       if (attempt.turnOptions === undefined) {
         // Invoke the provider before yielding: the host captures its controls now.
         const turnOptions = attempt.replaceTurnId
           ? options.turnOptions?.({ historicalEdit: true }) : options.turnOptions?.()
         attempt.turnOptions = copySubmissionValue(await turnOptions || {})
+        if (attempt.questionAnswers) attempt.turnOptions.question_answers = attempt.questionAnswers
       }
       attempt.state = 'sending'
       publishSubmissions()
@@ -164,6 +171,7 @@ export function useCoreComposerSubmissions(
         attachments: attempt.attachments,
         workRoot: attempt.workRoot,
         turnOptions: attempt.turnOptions,
+        questionAnswers: attempt.questionAnswers,
         clientMessageId: attempt.id,
         forceGuide: attempt.intent === 'guide',
         allowCommand: attempt.ownsDraft,
@@ -193,7 +201,11 @@ export function useCoreComposerSubmissions(
               // 暂停的那一轮，和点“继续”是同一个语义。
               const pausedTurnId = corePausedTurnIdFromError(error) || options.resumableTurnId?.value || ''
               try {
-                await options.resumeTurn(attempt.threadId, pausedTurnId, input, attempt.id)
+                if (attempt.questionAnswers) {
+                  await options.resumeTurn(attempt.threadId, pausedTurnId, input, attempt.id, { questionAnswers: attempt.questionAnswers })
+                } else {
+                  await options.resumeTurn(attempt.threadId, pausedTurnId, input, attempt.id)
+                }
                 attempt.intent = 'resume'
                 attempt.resumeParentDone = true
                 if (options.activeThreadId.value === attempt.threadId) lastError.value = ''
@@ -289,12 +301,14 @@ export function useCoreComposerSubmissions(
       }
     }
     const attachments = copySubmissionValue(input.attachments)
+    const questionAnswers = normalizeQuestionAnswers(input.questionAnswers)
     const prior = [...attempts.values()].find(attempt => attempt.threadId === input.threadId
       && attempt.rawText === input.rawText && attempt.ownsDraft === input.ownsDraft
       && attempt.replaceTurnId === input.replaceTurnId
       && attempt.replaceRevision === input.replaceRevision
       && (attempt.intent !== 'resume' || attempt.activeTurnId === input.activeTurnId)
       && JSON.stringify(attempt.attachments) === JSON.stringify(attachments)
+      && JSON.stringify(attempt.questionAnswers) === JSON.stringify(questionAnswers)
       && ['unknown', 'failed'].includes(attempt.state))
     if (prior) return await runSubmission(prior)
 
@@ -304,6 +318,7 @@ export function useCoreComposerSubmissions(
       id: crypto.randomUUID(),
       text,
       attachments,
+      questionAnswers,
       catalog: copySubmissionValue(input.catalog),
       state: input.intent === 'resume' ? 'sending' : 'preparing',
       error: '',
@@ -316,6 +331,15 @@ export function useCoreComposerSubmissions(
   }
 
   return { submissions, submit, acknowledgeSubmission, retrySubmission, editSubmission, dismissSubmission }
+}
+
+function normalizeQuestionAnswers(value?: CoreQuestionAnswers): CoreQuestionAnswers | undefined {
+  // Immutable, canonical ordering: matching retries use the same group and
+  // question IDs and exact values, not just identical visible message text.
+  if (!value || !Object.keys(value).length) return undefined
+  return Object.fromEntries(Object.keys(value).sort().map(groupId => [groupId,
+    Object.fromEntries(Object.keys(value[groupId]).sort().map(id => [id, value[groupId][id]])),
+  ]))
 }
 
 function errorMessage(error: unknown): string {

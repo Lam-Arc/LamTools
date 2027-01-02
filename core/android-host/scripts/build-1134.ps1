@@ -18,7 +18,7 @@ $env:PYTHONUTF8='1'
 $env:SUNDAY_RT_ABI='aarch64'
 $env:SUNDAY_RT_ASSETS=(Resolve-Path $RuntimeAssets).Path
 $manifest=Get-Content "$env:SUNDAY_RT_ASSETS\runtime\manifest.json" -Raw | ConvertFrom-Json
-if ($manifest.abi -ne 'aarch64' -or $manifest.coreVersion -ne '0.4.16') { throw 'Unexpected guest runtime' }
+if ($manifest.abi -ne 'aarch64' -or $manifest.coreVersion -ne '0.4.17') { throw 'Unexpected guest runtime' }
 if (!$env:TAURI_CLI) { $env:TAURI_CLI="$root\core\desktop\node_modules\@tauri-apps\cli\tauri.js" }
 $cliVersion=& node $env:TAURI_CLI --version
 if ($LASTEXITCODE -or $cliVersion -notmatch '\b2\.11\.4\b') { throw 'Install the locked Tauri CLI 2.11.4' }

@@ -967,7 +967,7 @@ export function bubbleThemeVars(theme: ThemeData, lightMain: boolean) {
     if (!robust(face, fallbackInk)) face = base
     return { face, ink: robust(face, text) ? text : fallbackInk }
   }
-  const user = { face: '#df007f', ink: '#ffffff' }
+  const user = lightMain ? { face: '#A00059', ink: '#ffffff' } : { face: '#FF89BF', ink: '#231820' }
   const assistant = neutral('#a7c6f5', 0.12)
   const personalAssistant = neutral(text, 0.065)
   return {

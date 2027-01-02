@@ -16,6 +16,8 @@ say ``required: false`` explicitly.
 """
 from __future__ import annotations
 
+import re
+import time
 from typing import Any
 
 from lamtools_core.tool.optional_arguments import optional_string
@@ -253,3 +255,110 @@ __all__ = [
     "normalize_questions",
     "question_input_schema",
 ]
+
+
+def close_pending_question_groups(
+    state: Any,
+    *,
+    reason: str,
+    answers: dict[str, Any] | None = None,
+    closed_out: list[dict[str, Any]] | None = None,
+) -> int:
+    """Mark every pending question group done; return how many were closed.
+
+    ``answers`` is keyed by group id and then by question id. When a group has no
+    entry there, its questions keep whatever status they already carry — a skip
+    must not invent answers.
+    """
+    metadata = getattr(state, "metadata", None)
+    if not isinstance(metadata, dict):
+        return 0
+    groups = metadata.get("question_groups")
+    if not isinstance(groups, list) or not groups:
+        return 0
+
+    closed = 0
+    now_ms = int(time.time() * 1000)
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        group_id = str(group.get("group_id") or "")
+        provided = answers.get(group_id) if isinstance(answers, dict) else None
+        status = str(group.get("status") or "")
+
+        if status != "pending":
+            # user:“已回答过的卡展开之后再补充回答，点确定之后会出问题”+(已关闭的组也要
+            # 收下补充的答案：以前这里整组跳过，补答既不进组状态、也不发事件，
+            # 卡片这一侧就什么也没记住。补答只更新题目，不重新关组。)
+            if status == "done" and isinstance(provided, dict):
+                updated = False
+                for question in group.get("questions") or []:
+                    if not isinstance(question, dict):
+                        continue
+                    answer = provided.get(str(question.get("id") or ""))
+                    if (isinstance(answer, str) and answer.strip()
+                            and (question.get("status") != "answered"
+                                 or question.get("answer") != answer.strip())):
+                        question["status"] = "answered"
+                        question["answer"] = answer.strip()
+                        updated = True
+                if updated and isinstance(closed_out, list):
+                    closed_out.append(group)
+            continue
+
+        if isinstance(provided, dict):
+            for question in group.get("questions") or []:
+                if not isinstance(question, dict):
+                    continue
+                answer = provided.get(str(question.get("id") or ""))
+                if isinstance(answer, str) and answer.strip():
+                    question["status"] = "answered"
+                    question["answer"] = answer.strip()
+        group["status"] = "done"
+        group["closed_reason"] = reason
+        group["closed_at_ms"] = now_ms
+        if isinstance(closed_out, list):
+            closed_out.append(group)
+        closed += 1
+    return closed
+
+def resolve_question_answers(
+    groups: list[Any], message: str, answers: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Explicit card IDs win; legacy text may identify only one exact title."""
+    if isinstance(answers, dict) and answers:
+        return answers
+    resolved: dict[str, Any] = {}
+    for line in str(message or "").splitlines():
+        match = re.match(r"^\s*Q(\d+)\s+(.*)$", line)
+        if not match:
+            continue
+        index = int(match.group(1)) - 1
+        candidates = []
+        for group in groups:
+            if not isinstance(group, dict) or group.get("status") not in {"pending", "done"}:
+                continue
+            questions = group.get("questions")
+            if not isinstance(questions, list) or not 0 <= index < len(questions):
+                continue
+            question = questions[index]
+            if not isinstance(question, dict):
+                continue
+            title = str(question.get("title") or "").strip()
+            if not title:
+                continue
+            remainder = match.group(2)
+            if not remainder.startswith(title):
+                continue
+            suffix = remainder[len(title):].lstrip()
+            if suffix[:1] not in {":", "："} or not suffix[1:].strip():
+                continue
+            gid, qid = str(group.get("group_id") or ""), str(question.get("id") or "")
+            if gid and qid:
+                candidates.append((gid, qid, suffix[1:].strip()))
+        if len(candidates) == 1:
+            gid, qid, answer = candidates[0]
+            resolved.setdefault(gid, {})[qid] = answer
+    return resolved
+
+

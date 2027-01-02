@@ -104,6 +104,20 @@ def apply_run_item_event_in_place(state: dict[str, Any], event: RunItemEvent) ->
         state["seen_event_ids"] = state["seen_event_ids"][-2000:]
 
     if is_retired_run_event(state, event.turn_id, event.run_id):
+        # A user answering an existing question is a new host fact about
+        # that card, not a late output of its retired model execution.
+        # Update only the original card; never revive or mutate the turn.
+        payload = event.payload or {}
+        existing = (state.get("items") or {}).get(event.item_id)
+        original = existing.get("payload") or {} if isinstance(existing, dict) else {}
+        if (event.kind == "message" and event.status == "completed"
+                and (event.metadata or {}).get("runtime_phase") == "runtime.question_group"
+                and payload.get("type") == original.get("type") == "questionGroup"
+                and payload.get("closed_reason") in {"user_message", "skipped"}
+                and payload.get("question_group_id")
+                and payload.get("question_group_id") == original.get("question_group_id")
+                and isinstance(existing, dict) and existing.get("turn_id") == event.turn_id):
+            _upsert_item(state, event)
         return state
     if event.kind == "status":
         status = event.payload.get("status") or event.status

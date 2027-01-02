@@ -132,5 +132,20 @@ async def pending_steering(
     for record in candidates:
         if record.client_message_id not in legacy:
             items = record.payload_json.get("runtime_input") or record.payload_json.get("input") or []
-            recovered.append({"id": str(record.client_message_id), "input": items, "content": input_items_text(items)})
+            recovered.append({"id": str(record.client_message_id), "input": items, "content": input_items_text(items),
+                              **({"question_answers": record.payload_json["question_answers"]}
+                                 if isinstance(record.payload_json.get("question_answers"), dict) else {})})
     return recovered
+
+
+def merge_guidance_question_answers(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Retain exact group/question IDs in chronological handoff order."""
+    result: dict[str, Any] = {}
+    for item in items:
+        answers = item.get("question_answers")
+        if not isinstance(answers, dict):
+            continue
+        for group_id, questions in answers.items():
+            if isinstance(questions, dict):
+                result.setdefault(group_id, {}).update(questions)
+    return result

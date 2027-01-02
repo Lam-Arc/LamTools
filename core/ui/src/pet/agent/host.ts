@@ -7,7 +7,7 @@
  *  审批回执都走 Sunday 原有实现，而不是简化版聊天。)
  */
 import { computed, reactive, shallowRef, type ComputedRef, type Ref } from 'vue'
-import { CoreAppServerClient } from '@/appServer/client.ts'
+import { CoreAppServerClient, CoreRequestAcceptanceUnknownError } from '@/appServer/client.ts'
 import type { CoreAppEvent, CoreAppSnapshot } from '@/appServer/protocol.ts'
 import {
   createCoreAppServerRuntimeController,
@@ -22,7 +22,8 @@ import { lockedMessageIdsBeforeCompaction } from '@/appServer/messageParts.ts'
 import { selectVisiblePendingDecisions, type CorePendingDecision } from '@/appServer/pendingDecisions.ts'
 import { type CoreDecisionSelectionPayload } from '@/appServer/workbenchActions.ts'
 import { buildCoreComposerInputItems } from '@/composer/inputItems.ts'
-import { useCoreApprovalController, type CoreApprovalHandlingResult } from '@/composables/useCoreApprovalController.ts'
+import { questionSkipClientId, type CoreQuestionSkipPayload } from '@/helpers/questionGroupAnswered'
+import { useCoreApprovalController, type CoreApprovalHandlingResult, type CoreQuestionAnswers } from '@/composables/useCoreApprovalController.ts'
 import { useCoreWorkbenchProjectionController } from '@/composables/useCoreWorkbenchProjectionController.ts'
 import { isInternalSessionId } from '@/sessions/visibility.ts'
 import type { CoreInputItem, CoreMessage, CoreMessageEditBasis } from '@/types.ts'
@@ -48,8 +49,8 @@ export function emptyBindings(): PetBindingsState {
 }
 
 export interface SendResult {
-  /** Ping 只走「开始新回合 / 引导当前回合」，永远不排队。 */
-  status: 'started' | 'guided' | 'ignored'
+  /** Ping starts, steers or resumes; no client-side queue fallback. */
+  status: 'started' | 'guided' | 'resumed' | 'accepted' | 'ignored'
   message: string
 }
 
@@ -62,6 +63,8 @@ export class SessionChannel {
   workRoot: string | undefined
   private readonly runtime = reactive(createCoreAppServerRuntimeState()) as ReturnType<typeof createCoreAppServerRuntimeState> & { state: CoreAppSnapshot | null }
   private readonly controller: ReturnType<typeof createCoreAppServerRuntimeController>
+  // Keep the original mutation identity and target when acceptance is uncertain.
+  private readonly uncertainSubmissions = new Map<string, { clientId: string; mode: 'send' | 'resume' | 'stop'; turnId: string; turnOptions: Record<string, unknown> }>()
   private opened = false
   private opening: Promise<void> | null = null
   lastError = ''
@@ -124,7 +127,8 @@ export class SessionChannel {
         return true
       },
       respondApproval: (requestId, decision, guidance) => this.respondApproval(requestId, decision, guidance),
-      submitText: async (text) => {
+      submitText: async (text, answers) => {
+        if (answers) return await this.submitQuestionAnswer(text, answers)
         const result = await this.send(text)
         if (result.status === 'ignored') throw new Error(result.message)
       },
@@ -207,7 +211,12 @@ export class SessionChannel {
   }
 
   turnStatus(): ComputedRef<string> {
-    return computed(() => String((this.runtime.state as CoreAppSnapshot | null)?.status || 'idle'))
+    return computed(() => {
+      const snapshot = this.snapshot
+      if (!snapshot) return 'idle'
+      const status = selectTurnControl(snapshot).status
+      return status === 'stopping' ? 'interrupting' : status
+    })
   }
 
   turnActive(): ComputedRef<boolean> {
@@ -258,19 +267,56 @@ export class SessionChannel {
     const trimmed = text.trim()
     if (!trimmed && attachments.length === 0) return { status: 'ignored', message: '空消息' }
     const input = buildCoreComposerInputItems(trimmed, attachments, [])
-    const status = this.turnStatus().value
-    const active = status === 'running' || status === 'waiting' || status === 'interrupting'
-    if (!active) {
-      await this.controller.startTurn(this.sessionId, input, this.workRoot, turnOptions, undefined)
-      return { status: 'started', message: '已发送' }
+    return await this.deliverInput(input, turnOptions)
+  }
+
+  /** Question cards submit standard user text plus the explicit group identity. */
+  async submitQuestionAnswer(text: string, questionAnswers: CoreQuestionAnswers | undefined, turnOptions: Record<string, unknown> = {}): Promise<void> {
+    if (!this.opened) await this.open()
+    if (!this.snapshot || this.snapshot.thread_id !== this.sessionId) throw new Error('会话通道未就绪')
+    if (!text.trim()) throw new Error('空消息')
+    const result = await this.deliverInput(buildCoreComposerInputItems(text.trim(), [], []), turnOptions, questionAnswers, true)
+    if (result.status === 'ignored') throw new Error(result.message)
+  }
+
+  /** One delivery policy for card text, capture attachments and question answers. */
+  private async deliverInput(input: CoreInputItem[], turnOptions: Record<string, unknown>, questionAnswers?: CoreQuestionAnswers, question = false): Promise<SendResult> {
+    const snapshot = this.snapshot
+    if (snapshot && snapshot.thread_id !== this.sessionId) throw new Error('会话通道未就绪')
+    const key = JSON.stringify([question, input, Object.entries(questionAnswers || {}).sort(([a], [b]) => a.localeCompare(b))
+      .map(([group, answers]) => [group, Object.entries(answers).sort(([a], [b]) => a.localeCompare(b))])])
+    const control = snapshot ? selectTurnControl(snapshot) : null
+    const attempt = this.uncertainSubmissions.get(key) || {
+      clientId: crypto.randomUUID(), mode: control?.actionMode || 'send', turnId: control?.turnId || '', turnOptions: { ...turnOptions },
     }
-    // 与 activeTurnId() 用同一个 selector：合并 snapshot.turns 与 core.turns 后按
-    // seq 取最新活跃回合，不能依赖对象键的插入顺序。
-    const activeTurnId = this.activeTurnId().value
-    if (!activeTurnId) return { status: 'ignored', message: '当前任务还没有可引导的回合' }
-    const outcome = await this.controller.steerTurn(this.sessionId, activeTurnId, input, undefined)
-    if (outcome.applied) return { status: 'guided', message: '已作为引导发送给当前任务' }
-    return { status: 'ignored', message: '当前任务暂时无法接收引导（不会排队）' }
+    try {
+      let result: SendResult
+      if (attempt.mode === 'resume') {
+        if (!attempt.turnId) throw new Error('当前任务没有可恢复的回合')
+        await this.controller.resumeTurn(this.sessionId, attempt.turnId, input as never, attempt.clientId, { questionAnswers })
+        result = { status: 'resumed', message: '已继续当前任务' }
+      } else if (attempt.mode === 'stop') {
+        if (!attempt.turnId) throw new Error('当前任务没有可引导的回合')
+        const outcome = await this.controller.steerTurn(this.sessionId, attempt.turnId, input, attempt.clientId, questionAnswers)
+        // A server-committed boundary handoff is an acceptance, never queue again.
+        result = outcome.applied
+          ? { status: 'guided', message: '已作为引导发送给当前任务' }
+          : outcome.submitted
+            ? { status: 'started', message: '已发送' }
+            : outcome.queued
+              ? { status: 'accepted', message: '服务端已接收，等待执行' }
+              : { status: 'ignored', message: outcome.message || '当前任务暂时无法接收引导（不会排队）' }
+      } else {
+        await this.controller.startTurn(this.sessionId, input, this.workRoot, { ...attempt.turnOptions, ...(questionAnswers ? { question_answers: questionAnswers } : {}) }, attempt.clientId)
+        result = { status: 'started', message: '已发送' }
+      }
+      this.uncertainSubmissions.delete(key)
+      return result
+    } catch (error) {
+      if (error instanceof CoreRequestAcceptanceUnknownError) this.uncertainSubmissions.set(key, attempt)
+      else this.uncertainSubmissions.delete(key)
+      throw error
+    }
   }
 
   /** 通用 RPC（卡片窗口复用主界面同一批配置接口：模型目录等）。 */
@@ -324,6 +370,16 @@ export class SessionChannel {
     await this.controller.startTurn(this.sessionId, buildCoreComposerInputItems(text, attachments), this.workRoot, {
       replace_turn_id: turnId, expected_revision: basis.revision,
     })
+  }
+
+  /** Explicit Skip follows the same resume contract, without sending the draft. */
+  async skipQuestions(payload: CoreQuestionSkipPayload): Promise<void> {
+    if (!this.opened) await this.open()
+    const snapshot = this.snapshot
+    const control = snapshot?.thread_id === this.sessionId ? selectTurnControl(snapshot) : null
+    if (!control?.canResume || !control.pausedTurnId) throw new Error('当前任务没有可跳过的提问')
+    await this.controller.resumeTurn(this.sessionId, control.pausedTurnId, undefined,
+      questionSkipClientId(payload), { skipQuestions: true, skipQuestionGroupId: payload.groupId || undefined })
   }
 
   /** 暂停恢复：与主界面「继续运行」同一控制器方法（turn/resume）。 */

@@ -54,16 +54,13 @@ describe('process stream stays inside the message column', () => {
   })
 })
 
-describe('markdown tables on phones', () => {
-  const mobile = mediaBlock(markdownRenderer, 640)
-
-  it('pans natively instead of relying on the 12px scroll strip', () => {
-    expect(ruleBody(mobile, '.markdown-body :deep(.markdown-table-viewport)')).toMatch(/overflow-x:\s*auto/)
-    expect(ruleBody(mobile, '.markdown-body :deep(.markdown-table-scrollbar)')).toMatch(/display:\s*none/)
-  })
-
-  it('keeps the desktop branch clipped with its custom scrollbar', () => {
-    expect(ruleBody(markdownRenderer, '.markdown-body :deep(.markdown-table-viewport)')).toMatch(/overflow-x:\s*clip/)
+describe('markdown tables at every viewport width', () => {
+  it('pans natively and keeps the scrollport inside the message', () => {
+    const region = ruleBody(markdownRenderer, '.markdown-body :deep(.markdown-table-viewport)')
+    expect(region).toMatch(/overflow-x:\s*auto/)
+    expect(region).toMatch(/overflow-y:\s*auto/)
+    expect(region).toMatch(/max-width:\s*100%/)
+    expect(markdownRenderer).not.toContain("scrollbar.className = 'markdown-table-scrollbar'")
   })
 })
 

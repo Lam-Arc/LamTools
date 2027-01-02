@@ -46,6 +46,7 @@ class SubAgentRunResult:
     model_rounds: int = 0  # total model call rounds (= len(kernel steps))
     tool_call_breakdown: dict[str, int] = field(default_factory=dict)  # {tool_name: count}
     death_scene: str = ""  # last model round: reply + tools called + statuses
+    pause_reason: str = ""
 
     @property
     def succeeded(self) -> bool:

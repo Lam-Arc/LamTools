@@ -1,6 +1,5 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import { nextTick } from 'vue'
 import MarkdownRenderer from '../src/components/MarkdownRenderer.vue'
 
 const TABLE = `| 学院 | 专业 | 毕业人数 |
@@ -23,27 +22,14 @@ describe('MarkdownRenderer tables', () => {
     expect(shell.findAll('table')).toHaveLength(1)
   })
 
-  it('shows a top scrollbar only when the table overflows and syncs its position', async () => {
-    const wrapper = mount(MarkdownRenderer, {
-      attachTo: document.body,
-      props: { content: TABLE },
-    })
-    const table = wrapper.get('table').element as HTMLTableElement
-    const viewport = wrapper.get('.markdown-table-viewport').element as HTMLElement
-    const scrollbar = wrapper.get('.markdown-table-scrollbar').element as HTMLElement
-
-    Object.defineProperty(table, 'scrollWidth', { configurable: true, value: 900 })
-    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 400 })
-    window.dispatchEvent(new Event('resize'))
-    await nextTick()
-
-    expect(scrollbar.hidden).toBe(false)
-    expect(wrapper.get('.markdown-table-shell').classes()).toContain('markdown-table-shell--overflowing')
-    expect(wrapper.get('.markdown-table-scroll-track').attributes('style')).toContain('width: 900px')
-
-    scrollbar.scrollLeft = 120
-    scrollbar.dispatchEvent(new Event('scroll'))
-    expect(table.style.transform).toBe('translate3d(-120px, 0, 0)')
+  it('uses one keyboard-focusable native scroll region for both axes', () => {
+    const wrapper = mount(MarkdownRenderer, { props: { content: TABLE } })
+    const viewport = wrapper.get('.markdown-table-viewport')
+    expect(viewport.attributes('tabindex')).toBe('0')
+    expect(viewport.attributes('role')).toBe('region')
+    expect(viewport.get('table').element.style.transform).toBe('')
+    expect(wrapper.find('.markdown-table-scrollbar').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   // user:"md自动渲染可能存在bug，会出现被胶囊形边线包裹的空行"
@@ -61,6 +47,7 @@ describe('MarkdownRenderer tables', () => {
     for (const row of rows) {
       content += `${row}\n`
       await wrapper.setProps({ content })
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
       await wrapper.vm.$nextTick()
       expect(wrapper.findAll('.markdown-table-shell').length, `after chunk: ${row}`).toBeLessThanOrEqual(1)
     }
@@ -68,6 +55,7 @@ describe('MarkdownRenderer tables', () => {
     // 表格段收口后再来一段普通文字：旧尾部连同壳一起回收，新段只有一个壳。
     content += '\n\n收尾说明。'
     await wrapper.setProps({ content })
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('.markdown-table-shell')).toHaveLength(1)
 

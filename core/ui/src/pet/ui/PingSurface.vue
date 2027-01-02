@@ -10,6 +10,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import PingRing from './PingRing.vue'
 import QuickAnswerCard from './QuickAnswerCard.vue'
+import { QUICK_CAPTURE_EVENT, QUICK_CAPTURE_ACK, type QuickCapturePayload } from '../ping/quickHandoff'
 import PingMarkerFx from './PingMarkerFx.vue'
 import SessionPicker, { type SessionPickerView } from './SessionPicker.vue'
 import { createPingRuntime } from '../ping/usePingRuntime.ts'
@@ -104,7 +105,7 @@ async function emitToApp(event: string, payload?: unknown): Promise<void> {
 const eventOffs: Array<() => void> = []
 
 async function subscribeEvents(): Promise<void> {
-  const { listen } = await import('@tauri-apps/api/event')
+  const { listen, emitTo } = await import('@tauri-apps/api/event')
   // user:“为什么会一瞬间给我弹出来这么多东西”+(热更新会重新挂载页面；
   // 事件监听必须随时可摘掉，否则一次快捷键会被重复执行多次。)
   eventOffs.push(await listen<{ x: number; y: number; inside: boolean }>('pet://cursor', ({ payload }) => {
@@ -114,6 +115,14 @@ async function subscribeEvents(): Promise<void> {
     ping.onCursorMoved(payload.x, payload.y)
     // 只在有可点 UI 时才量矩形（隐藏时窗口整体穿透，不需要命中区）。
     if (overlayActive.value) void reportHitRects()
+  }))
+  eventOffs.push(await listen<QuickCapturePayload>(QUICK_CAPTURE_EVENT, async ({payload}) => {
+    if (!payload?.id || !payload.image?.startsWith('data:image/png;base64,')) return
+    try {
+      const base = agentClient.value?.apiBase || await bridge.apiBase()
+      await emitTo('ping-capture', QUICK_CAPTURE_ACK, {id: payload.id})
+      void ping.quickAsk.ask(base, payload.text, payload.image)
+    } catch (error) { console.error('[ping] quick capture handoff failed', error) }
   }))
   // 主界面设置/桌宠面板改了同一份 config.json：重读后立即生效。
   eventOffs.push(await listen('pet://config-changed', () => { void reloadConfig() }))
@@ -155,6 +164,14 @@ const overlayActive = computed(() => (
   || ping.quickAsk.state.visible
 ))
 
+// Card mode keeps native hit-testing in auto/rect mode, while a click can
+// activate the small input region for keyboard typing.
+watch(() => ping.quickAsk.state.visible, visible => {
+  void bridge.setPingInputMode(visible ? 'card' : 'auto').catch(console.error)
+})
+function focusQuickCard() {
+  void bridge.setPingInputMode('card-focus').catch(console.error)
+}
 watch(overlayActive, active => {
   if (!active) return
   void bridge.showPingOverlay().catch(error => {
@@ -367,6 +384,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   ping.quickAsk.close()
+  void bridge.setPingInputMode('auto').catch(() => undefined)
   window.removeEventListener('keydown', onSelectionEscape)
   teardownEvents()
   if (rectRetryTimer) window.clearTimeout(rectRetryTimer)
@@ -379,7 +397,7 @@ onBeforeUnmount(() => {
   <div class="ping-surface" data-region="ping-surface">
     <PingRing :ping="ping" />
     <PingMarkerFx :ping="ping" />
-    <QuickAnswerCard :state="ping.quickAsk.state" @close="ping.quickAsk.close" />
+    <QuickAnswerCard :state="ping.quickAsk.state" allow-followup @input-focus="focusQuickCard" @followup="ping.quickAsk.followup" @close="ping.quickAsk.close" />
     <SessionPicker
       :picker="picker"
       :load-sessions="loadSessions"

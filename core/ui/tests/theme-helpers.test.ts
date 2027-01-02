@@ -256,8 +256,8 @@ describe('chat bubble theme surfaces', () => {
     for (const theme of themes) {
       const vars = themeToCSSVars(theme)
       for (const scope of ['bubble', 'personal'] as const) {
-        expect(vars[`--theme-${scope}-user-face`]).toBe('#df007f')
-        expect(vars[`--theme-${scope}-user-ink`]).toBe('#ffffff')
+        expect(vars[`--theme-${scope}-user-face`]).toBe(relativeLuminance(theme.mainText) < 0.45 ? '#A00059' : '#FF89BF')
+        expect(vars[`--theme-${scope}-user-ink`]).toBe(relativeLuminance(theme.mainText) < 0.45 ? '#ffffff' : '#231820')
         for (const role of ['user', 'assistant'] as const) {
           const face = vars[`--theme-${scope}-${role}-face`]
           const ink = vars[`--theme-${scope}-${role}-ink`]

@@ -1010,3 +1010,55 @@ describe('Sunday personal input', () => {
     expect(calls).toEqual(['start'])
   })
 })
+
+
+describe('external answer with only child continuation available', () => {
+  it('sends the answer to the active conversation without treating it as an empty child resume', async () => {
+    const calls: string[] = []
+    const controller = useCoreLiveComposerController({
+      activeThreadId: ref('parent'), connectedThreadId: ref('parent'), connectionState: ref('open'),
+      activeTurnId: ref(''), resumableTurnId: ref(''), text: ref(''), cursor: ref(0), status: ref('completed'),
+      attachments: ref<CoreInputItem[]>([]), subAgentControl: ref(true), resumableSubAgents: ref(['worker']),
+      resumeSubAgents: async () => { calls.push('child-resume') },
+      connect: async () => undefined,
+      startTurn: async (_id, input) => { calls.push(`start:${JSON.stringify(input)}`) },
+      pauseTurn: async () => undefined, interruptTurn: async () => undefined, forceResetTurn: async () => undefined,
+      queueInput: async () => undefined, listCommands: async () => [], getWorkRoot: () => '', executeCommand: async () => true,
+    })
+    expect(controller.actionMode.value).toBe('resume')
+    await expect(controller.submit()).resolves.toMatchObject({ status: 'resumed', ok: true })
+    expect(calls.splice(0)).toEqual(['child-resume'])
+    await expect(controller.submit({ text: 'Q1 继续吗？：继续' })).resolves.toMatchObject({ status: 'started', ok: true })
+    expect(calls).toEqual(['start:' + JSON.stringify([{ type: 'text', text: 'Q1 继续吗？：继续' }])])
+  })
+})
+
+it('skip retries reuse the same question identity and never submit composer input', async () => {
+  const text=ref('keep draft'), attachments=ref<CoreInputItem[]>([{type:'text',text:'keep attachment'}])
+  const turn=ref('turn-1')
+  const calls:unknown[][]=[]
+  const controller=useCoreLiveComposerController({
+    pauseTurn:async()=>undefined, activeThreadId:ref('thread-1'), connectedThreadId:ref('thread-1'),
+    connectionState:ref('open'), text, cursor:ref(0), status:ref('paused'), attachments,
+    resumableTurnId:turn, connect:async()=>undefined,
+    resumeTurn:async(...args)=>{calls.push(args); if(calls.length===1) throw Error('uncertain')},
+    startTurn:async()=>{throw Error('must not start')},
+    interruptTurn:async()=>undefined, forceResetTurn:async()=>undefined,
+    queueInput:async()=>{throw Error('must not queue')}, listCommands:async()=>[],
+    getWorkRoot:()=>'',executeCommand:async()=>true,
+  })
+  const payload={partId:'p1',groupId:'g1'}
+  await expect(controller.skipQuestions(payload)).rejects.toThrow('uncertain')
+  await controller.skipQuestions({...payload,partId:'rendered-again'})
+  await controller.skipQuestions({partId:'p2',groupId:'g2'})
+  expect(calls).toEqual([
+    ['thread-1','turn-1',undefined,'question-skip:g1',{skipQuestions:true,skipQuestionGroupId:'g1'}],
+    ['thread-1','turn-1',undefined,'question-skip:g1',{skipQuestions:true,skipQuestionGroupId:'g1'}],
+    ['thread-1','turn-1',undefined,'question-skip:g2',{skipQuestions:true,skipQuestionGroupId:'g2'}],
+  ])
+  turn.value=''
+  await expect(controller.skipQuestions(payload)).rejects.toThrow('当前任务没有可跳过的提问')
+  expect(calls).toHaveLength(3)
+  expect(text.value).toBe('keep draft')
+  expect(attachments.value).toEqual([{type:'text',text:'keep attachment'}])
+})

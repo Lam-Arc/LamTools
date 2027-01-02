@@ -1,3 +1,4 @@
+import type { CoreQuestionAnswers } from '@/composables/useCoreApprovalController.ts'
 import type { CoreCommandCatalogItem, CoreInputItem, MessagePart } from '@/types.ts'
 import { buildCoreComposerInputItems } from '@/composer/inputItems.ts'
 import { parseComposerInput, resolveComposerCommandKind } from '@/composer/syntax.ts'
@@ -32,7 +33,7 @@ export interface SubmitCoreComposerTaskOptions {
   commandCatalog?: CoreCommandCatalogItem[]
   attachments?: CoreInputItem[]
   executeCommand?: (command: string, argumentsText?: string) => Promise<boolean>
-  steerTurn?: (threadId: string, turnId: string, inputItems: CoreInputItem[], clientMessageId?: string) => Promise<boolean | CoreSteerAttempt>
+  steerTurn?: (threadId: string, turnId: string, inputItems: CoreInputItem[], clientMessageId?: string, questionAnswers?: CoreQuestionAnswers) => Promise<boolean | CoreSteerAttempt>
   queueInput: (
     threadId: string,
     inputItems: CoreInputItem[],
@@ -48,6 +49,7 @@ export interface SubmitCoreComposerTaskOptions {
   ) => Promise<boolean | CoreStartTurnOutcome>
   workRoot?: string
   turnOptions?: Record<string, unknown>
+  questionAnswers?: CoreQuestionAnswers
   forceGuide?: boolean
   /** user:“全做”+(外部提交和历史编辑的正文不能触发输入框命令)。 */
   allowCommand?: boolean
@@ -65,6 +67,7 @@ export type SubmitCoreComposerTaskResult =
   /** The refused steer already became a real user message in a NEW turn. */
   | { status: 'submitted'; inputItems: CoreInputItem[]; ok: true }
   | { status: 'started'; inputItems: CoreInputItem[]; ok: boolean }
+  | { status: 'resumed'; inputItems: CoreInputItem[]; ok: true }
 
 export interface CoreComposerSubmissionEffectOptions {
   clearComposer?: boolean
@@ -171,7 +174,9 @@ export async function submitCoreComposerTask(
       return { status: 'queued', inputItems }
     }
     // user:“做吧”+(引导与排队、重试使用同一请求身份，回执丢失不重复发送)。
-    const steered = await options.steerTurn(options.threadId, options.activeTurnId, inputItems, options.clientMessageId)
+    const steered = options.questionAnswers
+      ? await options.steerTurn(options.threadId, options.activeTurnId, inputItems, options.clientMessageId, options.questionAnswers)
+      : await options.steerTurn(options.threadId, options.activeTurnId, inputItems, options.clientMessageId)
     const steerOutcome = typeof steered === 'boolean' ? { ok: steered } : steered
     if (steerOutcome.ok) return { status: 'guided', inputItems }
     // user:“引导在结束边界之后被接收：原回合结束，创建一条真实用户消息并开启新

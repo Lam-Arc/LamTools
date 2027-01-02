@@ -1374,6 +1374,7 @@ class SqlAlchemyThreadSnapshotStore:
         if not items or self.event_model is None:
             return
         ref_targets: list[tuple[str, str]] = []
+        ref_bounds: dict[str, int] = {}
         max_seq = 0
         unbounded = False
         for map_id, val in items.items():
@@ -1388,6 +1389,8 @@ class SqlAlchemyThreadSnapshotStore:
                 max_seq = max(max_seq, ref_seq)
             else:
                 unbounded = True
+            bound = ref_seq if ref_seq > 0 else 2**63 - 1
+            ref_bounds[target_iid] = max(ref_bounds.get(target_iid, 0), bound)
             ref_targets.append((str(map_id), target_iid))
         if not ref_targets:
             return
@@ -1409,6 +1412,8 @@ class SqlAlchemyThreadSnapshotStore:
                 stmt = stmt.where(model.seq <= max_seq)
             stmt = stmt.order_by(model.seq.asc())
             for event_row in (await db.execute(stmt)).scalars():
+                if event_row.seq > ref_bounds.get(str(event_row.item_id), 2**63 - 1):
+                    continue
                 payload = dict(event_row.payload_json or {})
                 payload["seq"] = event_row.seq
                 payload.setdefault("thread_id", thread_id)
@@ -1471,7 +1476,8 @@ class SqlAlchemyThreadSnapshotStore:
                 registry[aid] = val
 
     async def _hydrate_split_turns(
-        self, db: AsyncSession, thread_id: str, state: dict[str, Any]
+        self, db: AsyncSession, thread_id: str, state: dict[str, Any],
+        *, turn_id: str | None = None,
     ) -> None:
         # user:“嗯”+(Python 读取兜底：回填拆分存盘的 turns / core.turns)
         if not await self._has_auxiliary_table(db, "core_thread_snapshot_turns"):
@@ -1480,9 +1486,11 @@ class SqlAlchemyThreadSnapshotStore:
             await db.execute(
                 text(
                     "SELECT turn_id, core_turn_json, app_turn_json FROM core_thread_snapshot_turns "
-                    "WHERE thread_id = :tid ORDER BY seq ASC, turn_id ASC"
+                    "WHERE thread_id = :tid "
+                    + ("AND turn_id = :turn " if turn_id else "")
+                    + "ORDER BY seq ASC, turn_id ASC"
                 ),
-                {"tid": thread_id},
+                {"tid": thread_id, **({"turn": turn_id} if turn_id else {})},
             )
         ).all()
         if not rows:
@@ -1554,6 +1562,15 @@ class SqlAlchemyThreadSnapshotStore:
         state = dict(row.snapshot_json or self.projector.empty(thread_id))
         state["snapshot_seq"] = row.snapshot_seq
         state["revision"] = _row_revision(row, state)
+        # Native projection stores turn metadata in split rows. Resume is a
+        # transactional Python write: hydrate its exact old turn before retiring
+        # the execution, rather than inventing an empty turn or scanning history.
+        for event in events:
+            if event.method == "turn/started" and event.payload.get("resumed") is True:
+                turn_id = str(event.turn_id or event.payload.get("turn_id")
+                              or event.payload.get("turnId") or "").strip()
+                if turn_id:
+                    await self._hydrate_split_turns(db, thread_id, state, turn_id=turn_id)
         await self._hydrate_resource_usage(db, state, thread_id)
         core = state.get("core")
         if not isinstance(core, dict):

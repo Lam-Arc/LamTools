@@ -128,8 +128,7 @@ describe('CoreQuestionGroup answered persistence', () => {
     let finish!: () => void
     const pending = new Promise<void>(resolve => { finish = resolve })
     const wrapper = mount(CoreQuestionGroup, {
-      props: { part: partWith('p1'), personal: true },
-      global: { provide: { 'sunday-question-submit': () => pending } },
+      props: { part: partWith('p1'), personal: true, submitQuestion: () => pending },
     })
     await choice(wrapper, '继续').trigger('click')
     await wrapper.get('[data-question-submit]').trigger('click')

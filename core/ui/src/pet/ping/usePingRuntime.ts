@@ -145,6 +145,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
   })
   let loadingTier2 = false
   let loadingTier3 = ''
+  let tier3Request = 0
 
   /** 请求进行中的轻量标记动画：只做视觉确认，绝不阻塞提交。 */
   const markerFx = reactive({
@@ -235,6 +236,8 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
   }
 
   function collapseTiers(): void {
+    tier3Request += 1
+    loadingTier3 = ''
     tierState.expanded = ''
     tierState.l2.visible = false
     tierState.l2.sectors = []
@@ -267,6 +270,8 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
   /** 覆盖层光标移动时同步轮盘悬停态；由组合方的事件循环转发，Ping 不自己监听光标。 */
   function onCursorMoved(x: number, y: number): void {
     if (!ring.visible) return
+    const previousDistance = Math.hypot(ring.pointerX - ring.x, ring.pointerY - ring.y)
+    const distance = Math.hypot(x - ring.x, y - ring.y)
     ring.pointerX = x
     ring.pointerY = y
     ring.hovered = sectorAt(x, y)
@@ -281,16 +286,29 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     // 第二级：光标落在项目环上；悬停项目展开第三级。
     const l2Hover = tierSectorAt(x, y, tierState.l2)
     if (l2Hover) {
+      // A diagonal outward gesture from an edge project to the horizontal
+      // session fan must not switch projects whilst crossing the outer rim.
+      if (tierState.l3.visible && tierState.l3.projectId
+          && distance > tierState.l2.radius && distance > previousDistance
+          && l2Hover !== `project:${tierState.l3.projectId}`) return
       tierState.l2.hovered = l2Hover
       const item = tierState.l2.sectors.find(sector => sector.id === l2Hover)
       const projectId = item?.id.startsWith('project:') ? item.id.slice('project:'.length) : ''
       if (projectId) void openTier3(projectId)
+      else {
+        tier3Request += 1
+        loadingTier3 = ''
+        tierState.l3.visible = false
+        tierState.l3.hovered = ''
+        tierState.l3.projectId = ''
+      }
       return
     }
     tierState.l2.hovered = ''
 
     // 一级：悬停「切换会话」展开项目环；悬停其他项收起整条链。
-    if (ring.hovered) {
+    const rootOuter = deps.config.ping.radius + deps.config.ping.ringWidth / 2
+    if (ring.hovered && (!tierState.l2.visible || distance <= rootOuter + 4)) {
       const sector = ring.sectors.find(item => item.id === ring.hovered)
       if (sector?.kind === 'switch') {
         void openTier2()
@@ -301,7 +319,6 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     }
 
     // 光标在环与环之间的缝隙：只要还在链的范围内就保持，离开就收起。
-    const distance = Math.hypot(x - ring.x, y - ring.y)
     const chainOuter = tierState.l3.visible
       ? tierState.l3.radius + tierState.l3.width / 2
       : tierState.l2.visible
@@ -474,7 +491,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     }
   }
 
-  /** 第三级：以选中的项目项为中心角，在二级外缘再展开一层局部扇环。 */
+  /** 第三级：会话环固定在项目环同侧的水平轴，不随悬停项目上下旋转。 */
   async function openTier3(projectId: string): Promise<void> {
     if (tierState.l3.visible && tierState.l3.projectId === projectId) return
     if (loadingTier3 === projectId) return
@@ -483,8 +500,12 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     )
     if (projectIndex < 0) return
     loadingTier3 = projectId
+    const request = ++tier3Request
+    tierState.l3.visible = false
+    tierState.l3.hovered = ''
     try {
       const sessions = deps.listSessions ? await deps.listSessions(projectId) : []
+      if (request !== tier3Request || !ring.visible || !tierState.l2.visible) return
       const sorted = [...sessions].sort((a, b) => timeValue(b.updatedAt) - timeValue(a.updatedAt))
       if (sorted.length === 0) {
         tierState.l3.visible = false
@@ -499,12 +520,10 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
         .slice(0, max)
         .map(session => tierItem(`session:${session.id}`, session.title || session.id.slice(0, 8), ''))
       if (sorted.length > max) sectors.push(tierItem('more', '更多…', ''))
-      let before = 0
-      for (let index = 0; index < projectIndex; index += 1) {
-        before += tierState.l2.slots[index] || 0
-      }
-      const projectSlot = tierState.l2.slots[projectIndex] || 0.3
-      const parentMid = tierState.l2.start + before + projectSlot / 2
+      // The entire session fan stays symmetric about the same horizontal
+      // axis as the expanded side, independent of which project was chosen.
+      const tierMid = tierState.l2.start + tierState.l2.span / 2
+      const parentMid = Math.cos(tierMid) >= -1e-6 ? 0 : Math.PI
       const baseInner = tierState.l2.radius + tierState.l2.width / 2 + 8
       const desiredWidth = tierState.l2.width || Math.max(46, deps.config.ping.ringWidth * 2.2)
       const layout = layoutTier(sectors, parentMid, baseInner, desiredWidth)
@@ -525,7 +544,7 @@ export function createPingRuntime(deps: PingRuntimeDeps) {
     } catch (error) {
       deps.report('ping:tier3', error)
     } finally {
-      loadingTier3 = ''
+      if (request === tier3Request) loadingTier3 = ''
     }
   }
 

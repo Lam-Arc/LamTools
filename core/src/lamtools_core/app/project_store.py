@@ -1213,7 +1213,7 @@ def _project_session_statement(work_root: str):
 async def _project_pinned_session_ids(
     db: Any,
     project: CoreProject,
-    session_visible: Callable[[str, dict[str, Any]], bool],
+    session_visible: Callable[[SessionRecord], bool],
 ) -> list[str]:
     rows = (await db.execute(
         select(CoreThreadSnapshot)
@@ -1227,7 +1227,7 @@ async def _project_pinned_session_ids(
     for row in rows:
         session = session_record_from_snapshot(row)
         try:
-            visible = bool(session_visible(session.id, session.metadata))
+            visible = bool(session_visible(session))
         except Exception:  # noqa: BLE001 — fail closed when plugin session visibility is unavailable
             visible = not bool(str(session.metadata.get("owner_plugin") or "").strip())
         if visible:

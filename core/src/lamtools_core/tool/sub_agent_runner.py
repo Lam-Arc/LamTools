@@ -1196,6 +1196,7 @@ class KernelSubAgentRunner:
             model_rounds=model_rounds,
             tool_call_breakdown=tool_call_breakdown,
             death_scene=death_scene,
+            pause_reason=str(result.state.metadata.get("pause_reason") or ""),
         )
 
     @staticmethod

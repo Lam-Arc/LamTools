@@ -1,3 +1,4 @@
+import type { CoreQuestionAnswers } from '@/composables/useCoreApprovalController.ts'
 import { hydrateSnapshot as defaultHydrateSnapshot } from '@/appServer/snapshot.ts'
 import { compareCoreQueueOrder, coreQueueOrderKey } from '@/appServer/selectors.ts'
 import type {
@@ -939,6 +940,25 @@ export function createCoreAppServerRuntimeController<
       ...(text?.trim() ? { text: text.trim() } : {}),
     }, threadId)
     applyResponse(response)
+    // A rejected guide is an exceptional state-reconciliation path. Fetch a
+    // fresh snapshot only when this thread is still being viewed, and never
+    // apply late state to another session. No repeated writes.
+    const reason = String(response.reason || '')
+    if (response.applied !== true && !response.snapshot
+        && ['run_not_active', 'turn_ending', 'active_turn_mismatch', 'queue_item_unavailable'].includes(reason)
+        && runtime.activeThreadId === threadId) {
+      const client = runtime.client
+      void (async () => {
+        try {
+          const refreshed = await client?.request('thread/read', { thread_id: threadId }, 15_000)
+          if (runtime.client === client && runtime.activeThreadId === threadId && isCoreAppSnapshot(refreshed?.snapshot)) {
+            flushPendingEvents()
+            hydrate(refreshed.snapshot as Snapshot, { mergePaged: true })
+          }
+        } catch { /* Preserve the original queue rejection for the UI. */ }
+      })()
+    }
+
     return {
       applied: response.applied === true,
       reason: String(response.reason || ''),
@@ -998,6 +1018,7 @@ export function createCoreAppServerRuntimeController<
     turnId: string,
     input: string | InputItem[],
     clientMessageId?: string,
+    questionAnswers?: CoreQuestionAnswers,
   ): Promise<CoreSteerOutcome> {
     await ensureClient()
     const inputItems = typeof input === 'string' ? [{ type: 'text' as const, text: input }] : input
@@ -1007,6 +1028,7 @@ export function createCoreAppServerRuntimeController<
       // user:“做吧”+(引导发送重试沿用提交身份)。
       client_message_id: clientMessageId || crypto.randomUUID(),
       input: inputItems,
+      ...(questionAnswers ? { question_answers: questionAnswers } : {}),
       // 引导是否生效由事件与 applied 字段回答；整包快照在大线程上是纯延迟。
       include_snapshot: false,
     }, threadId)
@@ -1086,7 +1108,7 @@ export function createCoreAppServerRuntimeController<
 
   async function resumeTurn(
     threadId: string, turnId: string, input?: CoreAppInputItem[], clientMessageId?: string,
-    options?: { skipQuestions?: boolean },
+    options?: { skipQuestions?: boolean; skipQuestionGroupId?: string; questionAnswers?: Record<string, Record<string, string>> },
   ) {
     await ensureClient()
     const key = JSON.stringify([threadId, turnId])
@@ -1098,7 +1120,8 @@ export function createCoreAppServerRuntimeController<
         client_message_id: clientId,
         // user:“跳过等于 done”+(跳过不落用户消息：恢复请求带一个显式标记，后端在
         // 同一次动作里把提问组关成 done，closed_reason=skipped。)
-        ...(options?.skipQuestions ? { skip_questions: true } : {}),
+        ...(options?.skipQuestions ? { skip_questions: true, ...(options.skipQuestionGroupId ? { skip_question_group_id: options.skipQuestionGroupId } : {}) } : {}),
+        ...(options?.questionAnswers ? { question_answers: options.questionAnswers } : {}),
         // Text typed while the turn was paused rides the same continue press as
         // a supplementary input for the same turn.
         ...(input && input.length > 0 ? { input } : {}),

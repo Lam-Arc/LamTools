@@ -20,8 +20,8 @@ from weakref import WeakKeyDictionary, WeakValueDictionary
 
 from lamtools_core.app.rust_db import (
     RustCoreDb,
+    RustDbError,
     acquire_rust_db_for_path,
-    borrow_rust_db_for_path,
     release_rust_db_for_path,
 )
 from lamtools_core.config.model_store import ModelStore
@@ -349,6 +349,7 @@ class SubAgentSupervisor:
         self._child_sources: dict[str, tuple[str, str, str]] = {}
         self._provider_messages_by_invocation: dict[str, set[str]] = {}
         self._closed = False
+        self._initializing = False
         self._owned_runner: Any | None = None
         # Session-scoped activity signal: set on every member state change that a
         # parent run may be waiting for (completion, failure, close, orphan).
@@ -359,8 +360,12 @@ class SubAgentSupervisor:
         # it named finishes. Empty when no such fact is outstanding.
         self._member_wait_turn_id = ""
         # user:“开始”+(复用或按路径引用计数打开 Rust WAL 数据库引擎，消除事件循环同步 sqlite3 阻塞)。
-        self._rust_db, self._owns_rust_db_ref = acquire_rust_db_for_path(self.database_path)
-        self._init_db()
+        self._rust_db, self._owns_rust_db_ref = acquire_rust_db_for_path(self.database_path, strict=True)
+        try:
+            self._init_db()
+        except BaseException:
+            self.release_db()
+            raise
 
     def _active_rust_db(self) -> RustCoreDb | None:
         if self._rust_db is not None and self._rust_db.is_active:
@@ -400,7 +405,7 @@ class SubAgentSupervisor:
         return lock
 
     def has_active_work(self) -> bool:
-        return any(not task.done() for task in self._tasks.values()) or any(
+        return self._initializing or any(not task.done() for task in self._tasks.values()) or any(
             not task.done() for task in self._inline_tasks.values()
         )
 
@@ -1455,9 +1460,25 @@ class SubAgentSupervisor:
                     current.summary = str(getattr(result, "message", "") or getattr(result, "error", ""))
                     decision = str(getattr(result, "decision", "done"))
                     current.status = _result_status(result)
-                    current.completed_at = time.time()
-                    current.elapsed_ms = int((current.completed_at - (current.started_at or current.completed_at)) * 1000)
-                    current.lease_until = 0.0
+                    # An answer accepted during question writeback/closeout has
+                    # no further kernel boundary in this invocation. Keep the
+                    # existing drive alive only for a newly unoffered message,
+                    # never for a manual session pause.
+                    continue_question = (
+                        current.status == "suspended"
+                        and getattr(result, "pause_reason", "") == "question"
+                        and not self.pause_event.is_set()
+                        and any(
+                            row["id"] not in self._offered_mail.get(name, set())
+                            for row in self.pending_guidance(name)
+                        )
+                    )
+                    if continue_question:
+                        current.status = "running"
+                    else:
+                        current.completed_at = time.time()
+                        current.elapsed_ms = int((current.completed_at - (current.started_at or current.completed_at)) * 1000)
+                        current.lease_until = 0.0
                     if not self._save_if_current(current, execution_token):
                         return
                     # Guidance accepted after the kernel sealed its final step
@@ -1469,13 +1490,16 @@ class SubAgentSupervisor:
                     if decision in {"done", "wait"}:
                         self.acknowledge_guidance(name, list(self._offered_mail.get(name, set())))
                     self._offered_mail.pop(name, None)
-                    if current.status == "idle":
+                    if current.status == "idle" or continue_question:
                         self._queue_initial_mail(name)
-                    await self._record_member_event(
-                        current,
-                        "member_finished" if current.status == "idle" else f"member_{current.status}",
-                    )
-                    terminal_member = current.status != "idle" or name not in self._pending_prompts
+                    if not continue_question:
+                        await self._record_member_event(
+                            current,
+                            "member_finished" if current.status == "idle" else f"member_{current.status}",
+                        )
+                    terminal_member = (
+                        not continue_question and current.status != "idle"
+                    ) or name not in self._pending_prompts
                     if terminal_member:
                         # Release ownership before any awaited closeout work.
                         # A new message must start a new drive, rather than enter
@@ -2499,6 +2523,14 @@ class SubAgentSupervisor:
         if not receipt:
             return False
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            res = rust_db.call_sync("sub_agent_mail_receipt_matches", {
+                "id": receipt, "parent_thread_id": self.parent_thread_id,
+                "name": name, "direction": direction, "message_key": message_key,
+                "digest": digest, "tags": tags, "wake": 1 if wake else 0,
+            })
+            return bool(res.get("matches"))
         with self._connection() as db:
             row = db.execute(
                 "SELECT digest,tags,wake FROM sub_agent_mailbox "
@@ -2507,6 +2539,20 @@ class SubAgentSupervisor:
             ).fetchone()
         return bool(row and row["digest"] == digest
                     and row["tags"] == tags and row["wake"] == (1 if wake else 0))
+
+    def delivered_guidance_bodies(self, name: str) -> list[str]:
+        rust_db = self._active_rust_db()
+        if rust_db is not None:
+            return list(rust_db.call_sync("sub_agent_delivered_guidance_bodies", {
+                "parent_thread_id": self.parent_thread_id, "name": name,
+            }).get("bodies") or [])
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT body FROM sub_agent_mailbox WHERE parent_thread_id=? AND name=? "
+                "AND direction='parent_to_child' AND delivered_at IS NOT NULL",
+                (self.parent_thread_id, name),
+            ).fetchall()
+        return [str(row["body"]) for row in rows]
 
 
 _SUPERVISORS: dict[tuple[str, str], SubAgentSupervisor] = {}
@@ -2545,7 +2591,7 @@ def _remember_supervisor(supervisor: "SubAgentSupervisor") -> None:
     """
     key = (str(supervisor.database_path.parent.resolve()), supervisor.parent_thread_id)
     # user:“修 问题严重的话 就重新设计”+(对账对象没有执行权，不能取代仍持有任务的所有者)。
-    if not any(callable(getattr(supervisor.runner, attr, None)) for attr in ("run", "resume_interrupted")):
+    if supervisor._closed or not any(callable(getattr(supervisor.runner, attr, None)) for attr in ("run", "resume_interrupted")):
         return
     incumbent = _SUPERVISORS.get(key)
     if incumbent is not None and incumbent is not supervisor:
@@ -2572,9 +2618,10 @@ def find_sub_agent_supervisor(parent_thread_id: object, *, data_dir: Path | str 
     if not thread_id:
         return None
     if data_dir is not None:
-        return _SUPERVISORS.get((str(Path(data_dir).resolve()), thread_id))
+        supervisor = _SUPERVISORS.get((str(Path(data_dir).resolve()), thread_id))
+        return supervisor if supervisor is not None and not supervisor._initializing else None
     for (_, supervisor_thread_id), supervisor in _SUPERVISORS.items():
-        if supervisor_thread_id == thread_id:
+        if supervisor_thread_id == thread_id and not supervisor._initializing:
             return supervisor
     return None
 
@@ -2582,16 +2629,20 @@ def find_sub_agent_supervisor(parent_thread_id: object, *, data_dir: Path | str 
 async def get_sub_agent_supervisor(
     *,
     parent_thread_id: str,
-    runner: Any,
+    runner: Any = None,
     data_dir: str | Path,
     update_existing_runner: bool = True,
+    runner_factory: Any = None,
 ) -> SubAgentSupervisor:
     # user:“修 问题严重的话 就重新设计”+(执行所有者的所有入口都拒绝纯投影对象)。
-    if not any(callable(getattr(runner, attr, None)) for attr in ("run", "resume_interrupted")):
+    if runner_factory is not None:
+        if runner is not None or update_existing_runner:
+            raise ValueError("Lazy runner creation is only for cold admission")
+    elif not any(callable(getattr(runner, attr, None)) for attr in ("run", "resume_interrupted")):
         raise ValueError("Sub-agent execution owner is not configured")
     key = (str(Path(data_dir).resolve()), str(parent_thread_id))
     supervisor = _SUPERVISORS.get(key)
-    if supervisor is None:
+    if supervisor is None or supervisor._initializing:
         # user:“并发竞争”+(冷会话的第一批轮询会并发地各建一个监督器：锁内建只付一次插件装配与恢复扫描)。
         async with _create_lock(key):
             supervisor = _SUPERVISORS.get(key)
@@ -2599,6 +2650,10 @@ async def get_sub_agent_supervisor(
                 if update_existing_runner:
                     supervisor.update_runner(runner)
                 return supervisor
+            if runner_factory is not None:
+                runner = await runner_factory()
+                if not any(callable(getattr(runner, attr, None)) for attr in ("run", "resume_interrupted")):
+                    raise ValueError("Sub-agent execution owner is not configured")
             if len(_SUPERVISORS) >= SUB_AGENT_MAX_SUPERVISORS:
                 # Bound the resident set: every supervisor owns a runner and an
                 # independent MCP registry, so a long-lived process that visits
@@ -2617,8 +2672,22 @@ async def get_sub_agent_supervisor(
                 runner=runner,
                 database_path=Path(data_dir) / "sub_agents.sqlite3",
             )
+            # Reserve the slot for close/eviction, but do not expose an owner
+            # until recovery completes. Concurrent callers wait on the same
+            # creation lock rather than skipping the orphan scan.
+            supervisor._initializing = True
             _SUPERVISORS[key] = supervisor
-            await supervisor.recover()
+            try:
+                await supervisor.recover()
+                if supervisor._closed:
+                    raise RuntimeError("Sub-agent execution owner closed during recovery")
+            except BaseException:
+                if _SUPERVISORS.get(key) is supervisor:
+                    _SUPERVISORS.pop(key, None)
+                supervisor.release_db()
+                raise
+            finally:
+                supervisor._initializing = False
     elif update_existing_runner:
         supervisor.update_runner(runner)
     return supervisor
@@ -2643,28 +2712,28 @@ def register_sub_agent_lifecycle_operations(
         # user:“QueuePool limit of size 4 overflow 4 reached, connection timed out, timeout 30.00”+
         # (界面每 220ms 轮询一次 sub_agent.list，每条都重建一次 runner、装配一次插件、
         #  再读一次核心库；已有监督器时这些成本全是白付，并且一直占着连接池)。
-        existing = find_sub_agent_supervisor(thread_id, data_dir=data_dir)
-        if existing is not None:
-            return existing
-        runner = runner_factory()
-        if inspect.isawaitable(runner):
-            runner = await runner
-        runner.session_prefix = thread_id
-        # user:“修 问题严重的话 就重新设计”+(冷启动运行器继承所属会话的工作目录与权限，不使用通用工厂默认值)。
-        state_store = getattr(runner, "state_store", None)
-        state = await state_store.get(thread_id) if state_store is not None else None
-        runtime_snapshot = dict(getattr(state, "metadata", {}).get("runtime_snapshot") or {})
-        runtime_snapshot.update(dict(request.payload.get("runtime_snapshot") or {}))
-        for attr in ("approval_policy", "permission_preset", "active_tier", "tier_tools", "allow_access_outside_workdir"):
-            if attr in runtime_snapshot:
-                setattr(runner, attr, runtime_snapshot[attr])
-        work_root = request.payload.get("work_root") or getattr(state, "metadata", {}).get("work_root")
-        if work_root:
-            runner.work_root = Path(work_root)
-        runner.runtime_snapshot = runtime_snapshot or getattr(runner, "runtime_snapshot", None)
+        async def build_runner():
+            runner = runner_factory()
+            if inspect.isawaitable(runner):
+                runner = await runner
+            runner.session_prefix = thread_id
+            # user:“修 问题严重的话 就重新设计”+(冷启动运行器继承所属会话的工作目录与权限，不使用通用工厂默认值)。
+            state_store = getattr(runner, "state_store", None)
+            state = await state_store.get(thread_id) if state_store is not None else None
+            runtime_snapshot = dict(getattr(state, "metadata", {}).get("runtime_snapshot") or {})
+            runtime_snapshot.update(dict(request.payload.get("runtime_snapshot") or {}))
+            for attr in ("approval_policy", "permission_preset", "active_tier", "tier_tools", "allow_access_outside_workdir"):
+                if attr in runtime_snapshot:
+                    setattr(runner, attr, runtime_snapshot[attr])
+            work_root = request.payload.get("work_root") or getattr(state, "metadata", {}).get("work_root")
+            if work_root:
+                runner.work_root = Path(work_root)
+            runner.runtime_snapshot = runtime_snapshot or getattr(runner, "runtime_snapshot", None)
+            return runner
+
         return await get_sub_agent_supervisor(
             parent_thread_id=thread_id,
-            runner=runner,
+            runner_factory=build_runner,
             data_dir=data_dir,
             # Lifecycle RPC runners are generic fallbacks.  An existing
             # supervisor may already hold the actual parent turn's approval,
@@ -2796,6 +2865,36 @@ async def shutdown_parent_sub_agents(parent_thread_id: str) -> None:
     await asyncio.gather(*(item.shutdown() for item in supervisors), return_exceptions=True)
 
 
+def _mailbox_native_call(path: Path, op: str, payload: dict[str, Any] | None = None) -> Any:
+    """Use the same SQLite implementation even when no supervisor is resident."""
+    rust_db, owned = acquire_rust_db_for_path(path, strict=True)
+    if rust_db is None:
+        return None
+    try:
+        result = rust_db.call_sync(op, payload)
+        if not isinstance(result, dict):
+            raise RustDbError("protocol", f"Invalid native mailbox response for {op}")
+        return result
+    finally:
+        if owned:
+            release_rust_db_for_path(path)
+
+
+def list_mailbox_parent_threads(path: Path) -> list[str]:
+    if not path.is_file():
+        return []
+    res = _mailbox_native_call(path, "sub_agent_list_parent_threads")
+    if res is not None:
+        return list(res.get("threads") or [])
+    try:
+        with closing(sqlite3.connect(path)) as db:
+            return [str(row[0]) for row in db.execute("SELECT DISTINCT parent_thread_id FROM sub_agents")]
+    except sqlite3.OperationalError as exc:
+        if "no such table:" not in str(exc):
+            raise
+        return []
+
+
 def drain_parent_mailbox(
     database_path: str | Path,
     parent_thread_id: str,
@@ -2805,25 +2904,27 @@ def drain_parent_mailbox(
     path = Path(database_path)
     if not path.is_file():
         return []
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        res = rust_db.call_sync(
-            "sub_agent_drain_parent_mailbox",
-            {
-                "parent_thread_id": str(parent_thread_id),
-                "mark_delivered": bool(mark_delivered),
-                "now": time.time(),
-            },
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_drain_parent_mailbox",
+        {
+            "parent_thread_id": str(parent_thread_id),
+            "mark_delivered": bool(mark_delivered),
+            "now": time.time(),
+        },
+    )
+    if res is not None:
         return list((res or {}).get("rows") or [])
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         db.row_factory = sqlite3.Row
         try:
             rows = db.execute(
                 "SELECT id,name,body,created_at FROM sub_agent_mailbox WHERE parent_thread_id=? AND direction='child_to_parent' AND delivered_at IS NULL ORDER BY created_at,id",
                 (str(parent_thread_id),),
             ).fetchall()
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            if "no such table:" not in str(exc):
+                raise
             return []
         if mark_delivered:
             now = time.time()
@@ -2844,12 +2945,12 @@ def acknowledge_parent_mailbox(
     path = Path(database_path)
     if not ids or not path.is_file():
         return
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        rust_db.call_sync(
-            "sub_agent_ack_parent_mailbox",
-            {"parent_thread_id": str(parent_thread_id), "ids": ids, "now": time.time()},
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_ack_parent_mailbox",
+        {"parent_thread_id": str(parent_thread_id), "ids": ids, "now": time.time()},
+    )
+    if res is not None:
         return
     placeholders = ",".join("?" for _ in ids)
     with closing(sqlite3.connect(path)) as db, db:
@@ -2867,16 +2968,16 @@ def acknowledge_parent_guidance(database_path: str | Path, parent_thread_id: str
     ids = set(guidance_ids)
     if not ids or not path.is_file():
         return
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        rust_db.call_sync(
-            "sub_agent_ack_parent_guidance",
-            {
-                "parent_thread_id": str(parent_thread_id),
-                "guidance_ids": list(ids),
-                "now": time.time(),
-            },
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_ack_parent_guidance",
+        {
+            "parent_thread_id": str(parent_thread_id),
+            "guidance_ids": list(ids),
+            "now": time.time(),
+        },
+    )
+    if res is not None:
         return
     with closing(sqlite3.connect(path)) as db:
         rows = db.execute(
@@ -2979,19 +3080,20 @@ def list_threads_with_pending_wakes(database_path: str | Path) -> list[str]:
     path = Path(database_path)
     if not path.is_file():
         return []
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        res = rust_db.call_sync("sub_agent_list_threads_with_pending_wakes")
+    res = _mailbox_native_call(path, "sub_agent_list_threads_with_pending_wakes")
+    if res is not None:
         return list((res or {}).get("threads") or [])
     try:
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             rows = db.execute(
                 "SELECT DISTINCT parent_thread_id FROM sub_agent_mailbox "
                 "WHERE direction='child_to_parent' AND delivered_at IS NULL AND wake=1 "
                 "AND NOT (substr(message_key,1,5)='wake:' AND substr(tags,1,7)='member_' "
                 "AND tags NOT IN ('member_finished','member_failed'))"
             ).fetchall()
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as exc:
+        if "no such table:" not in str(exc):
+            raise
         return []
     return [str(row[0]) for row in rows if str(row[0] or "").strip()]
 
@@ -3012,15 +3114,15 @@ def peek_wake_messages(
     path = Path(database_path)
     if not path.is_file():
         return []
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        res = rust_db.call_sync(
-            "sub_agent_peek_wake_messages",
-            {"parent_thread_id": str(parent_thread_id)},
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_peek_wake_messages",
+        {"parent_thread_id": str(parent_thread_id)},
+    )
+    if res is not None:
         return list((res or {}).get("messages") or [])
     try:
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.row_factory = sqlite3.Row
             rows = db.execute(
                 "SELECT id,name,body,tags,wake_count,created_at FROM sub_agent_mailbox "
@@ -3030,7 +3132,9 @@ def peek_wake_messages(
                 "AND tags NOT IN ('member_finished','member_failed')) ORDER BY created_at,id",
                 (str(parent_thread_id),),
             ).fetchall()
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as exc:
+        if "no such table:" not in str(exc):
+            raise
         return []
     return [
         {
@@ -3058,12 +3162,12 @@ def bump_wake_counts(database_path: str | Path, parent_thread_id: str, ids: list
     path = Path(database_path)
     if not clean or not path.is_file():
         return 0
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        res = rust_db.call_sync(
-            "sub_agent_bump_wake_counts",
-            {"parent_thread_id": str(parent_thread_id), "ids": clean},
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_bump_wake_counts",
+        {"parent_thread_id": str(parent_thread_id), "ids": clean},
+    )
+    if res is not None:
         return int((res or {}).get("max_wake_count") or 0)
     placeholders = ",".join("?" for _ in clean)
     with closing(sqlite3.connect(path)) as db, db:
@@ -3089,12 +3193,12 @@ def migrate_pending_member_events_to_wake(database_path: str | Path) -> int:
     path = Path(database_path)
     if not path.is_file():
         return 0
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        res = rust_db.call_sync(
-            "sub_agent_migrate_pending_member_events_to_wake",
-            {"now": time.time()},
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_migrate_pending_member_events_to_wake",
+        {"now": time.time()},
+    )
+    if res is not None:
         return int((res or {}).get("migrated") or 0)
     with closing(sqlite3.connect(path)) as db, db:
         db.row_factory = sqlite3.Row
@@ -3103,7 +3207,9 @@ def migrate_pending_member_events_to_wake(database_path: str | Path) -> int:
                 "SELECT id,parent_thread_id,name,payload,event_key FROM sub_agent_events "
                 "WHERE delivered_at IS NULL ORDER BY created_at,id"
             ).fetchall()
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            if "no such table:" not in str(exc):
+                raise
             return 0
         migrated = 0
         now = time.time()
@@ -3148,12 +3254,12 @@ def auto_release_unanswered(
     path = Path(database_path)
     if not path.is_file():
         return []
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        res = rust_db.call_sync(
-            "sub_agent_auto_release_unanswered",
-            {"parent_thread_id": str(parent_thread_id), "limit": int(limit), "now": time.time()},
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_auto_release_unanswered",
+        {"parent_thread_id": str(parent_thread_id), "limit": int(limit), "now": time.time()},
+    )
+    if res is not None:
         return list((res or {}).get("released") or [])
     released: list[str] = []
     with closing(sqlite3.connect(path)) as db, db:
@@ -3165,7 +3271,9 @@ def auto_release_unanswered(
                 "AND tags='question' AND wake=1 AND delivered_at IS NOT NULL AND wake_count>=?",
                 (str(parent_thread_id), int(limit)),
             ).fetchall()
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            if "no such table:" not in str(exc):
+                raise
             return []
         now = time.time()
         for row in rows:
@@ -3201,22 +3309,24 @@ def peek_member_events(
     path = Path(database_path)
     if not path.is_file():
         return []
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        res = rust_db.call_sync(
-            "sub_agent_peek_member_events",
-            {"parent_thread_id": str(parent_thread_id)},
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_peek_member_events",
+        {"parent_thread_id": str(parent_thread_id)},
+    )
+    if res is not None:
         return list((res or {}).get("events") or [])
     try:
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.row_factory = sqlite3.Row
             rows = db.execute(
                 "SELECT id,payload,event_key FROM sub_agent_events "
                 "WHERE parent_thread_id=? AND delivered_at IS NULL ORDER BY created_at,id",
                 (str(parent_thread_id),),
             ).fetchall()
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as exc:
+        if "no such table:" not in str(exc):
+            raise
         return []
     return [
         {
@@ -3240,22 +3350,24 @@ def mark_member_events_delivered(database_path: str | Path, ids: list[str]) -> N
     path = Path(database_path)
     if not clean or not path.is_file():
         return
-    rust_db = borrow_rust_db_for_path(path)
-    if rust_db is not None:
-        rust_db.call_sync(
-            "sub_agent_mark_member_events_delivered",
-            {"ids": clean, "now": time.time()},
-        )
+    res = _mailbox_native_call(
+        path,
+        "sub_agent_mark_member_events_delivered",
+        {"ids": clean, "now": time.time()},
+    )
+    if res is not None:
         return
     placeholders = ",".join("?" for _ in clean)
     try:
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute(
                 f"UPDATE sub_agent_events SET delivered_at=? "
                 f"WHERE delivered_at IS NULL AND id IN ({placeholders})",
                 (time.time(), *clean),
             )
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as exc:
+        if "no such table:" not in str(exc):
+            raise
         return
 
 

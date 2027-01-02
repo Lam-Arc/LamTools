@@ -174,7 +174,7 @@ const geometry = computed(() => {
         icon: sector.icon,
         label: truncateLabel(sector.label, maxTextWidth, tLabelSize),
         fullLabel: sector.label,
-        active: tier.hovered === sector.id,
+        active: tier.hovered === sector.id || (tier === tiers.l2 && tiers.l3.visible && sector.id === `project:${tiers.l3.projectId}`),
         path: describeSlice(center, center, inner, tOuter, start, end, tCorner),
         iconX: itemX,
         iconY: itemY,

@@ -521,8 +521,10 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     pauseTurn: (threadId, turnId) => runtimeController.pauseTurn(threadId, turnId),
     terminateTurn: (threadId, turnId) => runtimeController.terminateTurn(threadId, turnId),
     forceResetTurn: (threadId, turnId) => runtimeController.forceResetTurn(threadId, turnId),
-    steerTurn: async (threadId, turnId, input, clientMessageId) => {
-      const outcome = await runtimeController.steerTurn(threadId, turnId, input, clientMessageId)
+    steerTurn: async (threadId, turnId, input, clientMessageId, questionAnswers) => {
+      const outcome = questionAnswers
+        ? await runtimeController.steerTurn(threadId, turnId, input, clientMessageId, questionAnswers)
+        : await runtimeController.steerTurn(threadId, turnId, input, clientMessageId)
       if (outcome.applied) {
         pendingGuidance.track(threadId, turnId, input, { serverOwnsRecovery: outcome.serverOwnsRecovery })
         return { ok: true }
@@ -612,8 +614,8 @@ export function createWorkbench(options: WorkbenchRuntimeOptions) {
     // user:“在我输入框已有内容的时候，我提交一个回复，会把原有的输入框内容给吞掉，且没有恢复”+
     // (答案本身就是一条完整消息：直接带着正文发出去，不往输入栏里写、也不清空它——
     //  用户没发出去的草稿与待发附件都还在原地。)
-    submitText: async (text) => {
-      const result = await liveComposerController.submit({ text, attachments: [] })
+    submitText: async (text, questionAnswers) => {
+      const result = await liveComposerController.submit({ text, attachments: [], questionAnswers })
       if (!result || result.status === 'ignored' || ('ok' in result && !result.ok)) {
         throw new Error(liveComposerController.lastError.value || '消息尚未确认提交，请重试')
       }

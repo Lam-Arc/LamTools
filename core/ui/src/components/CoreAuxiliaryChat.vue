@@ -16,6 +16,7 @@ import type { CoreModelCatalogView } from '@/composer/execution'
 import { useAuxiliaryWorkspace } from '@/auxiliary/workspace'
 import { useAuxiliaryChat } from '@/auxiliary/useAuxiliaryChat'
 import { useSplitKeyboardScope } from '@/split/keyboardScope'
+import type { CoreQuestionSkipPayload, CoreQuestionSubmitPayload } from '@/helpers/questionGroupAnswered'
 import type { SplitTab } from '@/workspace/types'
 import '@/styles/auxiliary-chat.css'
 const props = defineProps<{ tab: SplitTab; visible: boolean }>()
@@ -47,6 +48,24 @@ async function decision(payload: Parameters<NonNullable<typeof runtime>['approva
   if (!runtime) return
   await runtime.approval.handleDecision(payload)
   if (runtime.approval.lastError.value) error.value = runtime.approval.lastError.value
+}
+async function submitQuestion(payload: CoreQuestionSubmitPayload) {
+  if (!runtime || !props.tab.resource || runtime.activeSessionId.value !== props.tab.resource || connecting.value) {
+    throw Error('辅助会话连接不可用，请重试')
+  }
+  await runtime.approval.submitAnswer(payload.text, payload.groupId ? { [payload.groupId]: payload.answers } : undefined)
+}
+async function skipQuestion(payload: CoreQuestionSkipPayload) {
+  if (!runtime || !props.tab.resource || runtime.activeSessionId.value !== props.tab.resource || connecting.value) {
+    error.value = '辅助会话连接不可用，请重试'
+    return
+  }
+  try {
+    error.value = ''
+    await runtime.composer.skipQuestions(payload)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause)
+  }
 }
 async function submit() {
   if (running.value) await stop()
@@ -88,7 +107,7 @@ onMounted(() => { if (props.visible && keyboardActive()) input.value?.focus({ pr
     <div class="auxiliary-scroll-area">
     <div ref="scroller" class="auxiliary-transcript" @scroll.passive="scrollState">
       <button v-if="runtime?.hasMoreHistory.value" type="button" class="split-text-button" @click="runtime.loadMoreHistory">查看更早消息</button>
-      <ChatThread v-if="runtime && messages.length" :messages="messages" :transport="environment.transport" :work-root="tab.root" :project-id="tab.projectId" :process-expanded-ids="runtime.processExpandedIds.value" :active-turn-id="runtime.activeTurnId.value" :turn-active="running" :turn-status="runtime.turnState.value" :sub-agent-rows-inert="true" @toggle-process="runtime.toggleProcess" @decision-select="decision" />
+      <ChatThread v-if="runtime && messages.length" :messages="messages" :transport="environment.transport" :work-root="tab.root" :project-id="tab.projectId" :process-expanded-ids="runtime.processExpandedIds.value" :active-turn-id="runtime.activeTurnId.value" :turn-active="running" :turn-status="runtime.turnState.value" :sub-agent-rows-inert="true" @toggle-process="runtime.toggleProcess" @decision-select="decision" :submit-question="submitQuestion" @question-skip="skipQuestion" />
       <div v-else-if="!connecting" class="auxiliary-empty"><MessageCircle :size="24" :stroke-width="1.3" /><span>{{ tab.sessionId ? '围绕主聊天，继续讨论' : '在这里，展开另一个想法' }}</span><small>{{ anchor ? '选文作为附加信息，结合聊天上下文回答' : '可阅读上下文与项目内容，主聊天可以继续' }}</small></div>
       <p v-if="sending || running" class="split-content-notice" role="status"><SundayStatus kind="loading">{{ sending ? '正在发送…' : '正在回答…' }}</SundayStatus></p>
     </div>

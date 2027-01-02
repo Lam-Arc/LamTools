@@ -159,11 +159,6 @@
       </section>
 
       <section v-if="activeSection === 'appearance'" class="settings-panel settings-panel--appearance">
-        <header class="settings-title">
-          <h1 data-section-heading>{{ t("界面") }}</h1>
-          <p>{{ t("主题和密度只影响当前 Sunday 界面。") }}</p>
-        </header>
-
         <ThemeEditor
           product-name="Sunday"
           :content-description="t('Sunday 工作区')"

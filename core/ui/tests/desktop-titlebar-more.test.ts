@@ -72,9 +72,10 @@ it('keeps the More menu separate from the project-sidebar button mounted in the 
   } finally { wrapper.unmount() }
 })
 
-it('opts in from the real desktop app shell only, putting the toggle inside the existing native control group', () => {
+it('moves More into the window controls and keeps the sidebar in the left anchor', () => {
   const app = readFileSync('src/app/LamToolsApp.vue', 'utf-8')
-  expect(app).toContain(":titlebar-left-sidebar=\"appRuntime.platform === 'desktop'\"")
-  expect(app).toMatch(/<WindowControls\b[\s\S]*?data-project-sidebar-placement="titlebar-right"[\s\S]*?<\/WindowControls>/)
-  expect(app).toMatch(/<CoreContentRoot\b[^>]*?:icon-only="appRuntime.platform === 'desktop'"/)
+  const shell = readFileSync('src/components/WorkspaceShell.vue', 'utf-8')
+  expect(app).not.toContain('data-project-sidebar-placement="titlebar-right"')
+  expect(app).toMatch(/<WindowControls\b[\s\S]*?<CoreContentRoot\b[^>]*icon-only[\s\S]*?<\/WindowControls>/)
+  expect(shell).toMatch(/class="core-root-bento-anchor"[\s\S]*?data-project-sidebar-toggle[\s\S]*?<PanelLeft/)
 })

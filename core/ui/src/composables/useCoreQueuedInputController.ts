@@ -1,4 +1,5 @@
 import { computed, nextTick, ref, watch, type Ref } from 'vue'
+import { t } from '@/i18n/index.ts'
 
 export interface CoreQueuedInputControllerItem {
   id: string
@@ -28,15 +29,20 @@ export function useCoreQueuedInputController(options: UseCoreQueuedInputControll
   const editingId = ref<string | null>(null)
   const draft = ref('')
   const lastError = ref('')
+  const closedGuidanceTurn = ref('')
   function setError(threadId: string, message: string) {
     if (!options.activeThreadId || options.activeThreadId.value === threadId) lastError.value = message
   }
   if (options.activeThreadId) watch(options.activeThreadId, () => {
     lastError.value = ''
+    closedGuidanceTurn.value = ''
     cancelEdit()
   }, { flush: 'sync' })
   const submittingItemIds = ref(new Set<string>())
-  const canGuide = computed(() => Boolean(options.activeTurnId.value))
+  const canGuide = computed(() => Boolean(options.activeTurnId.value) && options.activeTurnId.value !== closedGuidanceTurn.value)
+  watch(options.activeTurnId, (next, previous) => {
+    if (next !== previous) { closedGuidanceTurn.value = ''; lastError.value = '' }
+  }, { flush: 'sync' })
 
   async function beginEdit(item: CoreQueuedInputControllerItem): Promise<boolean> {
     if (item.status !== 'queued' || submittingItemIds.value.has(item.id)) return false
@@ -128,11 +134,25 @@ export function useCoreQueuedInputController(options: UseCoreQueuedInputControll
     return await mutateItem(item, async () => {
       const result = await options.guideQueueInput(item.thread_id, turnId, item.id, text)
       if (!result.applied) {
-        // 本机（手机原生宿主）不支持运行中引导：这条已被降级成"本轮结束后发送"，
-        // 内容留着，但这一轮看不到它——照实说，不要报成已生效。
-        setError(item.thread_id, result.reason === 'native_turn_cannot_steer_live'
-          ? '本机不支持运行中引导，已改为这一轮结束后发送'
-          : (result.reason || 'Queue guidance was not applied'))
+        const reason = result.reason
+        // A sealed/absent run can never consume a new guidance event. Leave
+        // the durable queue entry alone; do not duplicate it with turn/start.
+        if (['run_not_active', 'turn_ending', 'active_turn_mismatch'].includes(reason)) {
+          if ((!options.activeThreadId || options.activeThreadId.value === item.thread_id) && options.activeTurnId.value === turnId) {
+            closedGuidanceTurn.value = turnId
+          }
+          setError(item.thread_id, text
+            ? t('当前回合已不可引导，修改尚未保存。')
+            : t('当前回合已不可引导，请查看最新队列。'))
+        } else if (reason === 'queue_item_unavailable') {
+          setError(item.thread_id, t('这条消息已发送或移除，请查看最新会话。'))
+        } else if (reason === 'queue_input_unavailable') {
+          setError(item.thread_id, t('排队内容不可用，请检查后重试。'))
+        } else {
+          setError(item.thread_id, reason === 'native_turn_cannot_steer_live'
+            ? t('本机不支持运行中引导，已改为这一轮结束后发送')
+            : (reason || t('引导未生效，请重试。')))
+        }
         return false
       }
       if (editingId.value === item.id) cancelEdit()
