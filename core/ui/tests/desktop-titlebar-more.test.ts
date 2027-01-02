@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { h, ref } from 'vue'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import CoreContentRoot from '@/components/CoreContentRoot.vue'
 import TitleBar from '@/components/TitleBar.vue'
 import WorkspaceShell from '@/components/WorkspaceShell.vue'
@@ -72,10 +71,52 @@ it('keeps the More menu separate from the project-sidebar button mounted in the 
   } finally { wrapper.unmount() }
 })
 
-it('moves More into the window controls and keeps the sidebar in the left anchor', () => {
-  const app = readFileSync('src/app/LamToolsApp.vue', 'utf-8')
-  const shell = readFileSync('src/components/WorkspaceShell.vue', 'utf-8')
-  expect(app).not.toContain('data-project-sidebar-placement="titlebar-right"')
-  expect(app).toMatch(/<WindowControls\b[\s\S]*?<CoreContentRoot\b[^>]*icon-only[\s\S]*?<\/WindowControls>/)
-  expect(shell).toMatch(/class="core-root-bento-anchor"[\s\S]*?data-project-sidebar-toggle[\s\S]*?<PanelLeft/)
+
+import LamToolsApp from '@/app/LamToolsApp.vue'
+import { createLamToolsRuntime } from '@/app/runtime'
+import { FIRST_RUN_STORAGE_KEY } from '@/firstRun/firstRun'
+import type { LamToolsTransport, TransportRequest } from '@/transport'
+
+vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }))
+it('mounts the actual desktop app with More on the left and the sidebar on the right', async () => {
+  localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ setupCompleted: true }))
+  const transport: LamToolsTransport = {
+    connect: async () => {}, close: () => {},
+    request: (async (req: TransportRequest) => {
+      if (req.kind !== 'http') return {}
+      const payload = req.path === '/projects' ? { projects: [] } : req.path === '/sessions' ? [] : {}
+      return { status: 200, headers: {}, body: new TextEncoder().encode(JSON.stringify(payload)) }
+    }) as LamToolsTransport['request'],
+    send: () => {}, subscribe: () => () => {}, onState: () => () => {}, getState: () => 'connected',
+  }
+  const runtime = createLamToolsRuntime({
+    transport, platform: 'desktop', capabilities: { filePicker: false, notifications: false, desktopWindow: false },
+  })
+  vi.spyOn(runtime, 'requestRpc').mockImplementation(async method => {
+    if (method === 'config.providers.list') return { providers: [{ id: 'p', name: 'Fixture', has_api_key: true }] }
+    if (method === 'config.models.list') return { models: [{ id: 'm', model_id: 'fixture', provider_id: 'p', capability: 'text' }], scene_models: { chat: 'm' } }
+    return {}
+  })
+  vi.stubGlobal('CSS', {})
+  const wrapper = mount(LamToolsApp, { attachTo: document.body, props: { runtime, showPreviewTitleBar: true }, global: { stubs: { Teleport: true } } })
+  try {
+    await flushPromises()
+    const more = wrapper.get('[data-ws2-root-anchor] [data-workspace-more]')
+    const right = wrapper.get('[data-window-controls] [data-project-sidebar-placement="titlebar-right"]')
+    expect(wrapper.findAll('[data-workspace-more]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-project-sidebar-toggle]')).toHaveLength(1)
+    expect(wrapper.get('.drawer-left').attributes('id')).toBe(right.attributes('aria-controls'))
+    const before = right.attributes('aria-expanded')
+    await right.trigger('click')
+    expect(right.attributes('aria-expanded')).not.toBe(before)
+    const after = right.attributes('aria-expanded')
+    await more.trigger('click')
+    expect(more.attributes('aria-expanded')).toBe('true')
+    expect(contextMenuState.items.flatMap(row => 'label' in row ? [row.label] : [])).toContain('Browser')
+    expect(right.attributes('aria-expanded')).toBe(after)
+  } finally {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  }
 })

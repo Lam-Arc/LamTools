@@ -114,8 +114,9 @@
         <PanelLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
       </button>
       <!-- user:“这个键挪到这个位置，同时，更新提示也在这个位置”+(优先放左下角，侧栏不可见时才回到可触及的入口)。 -->
+      <slot v-if="props.titlebarLeftSidebar" name="root-entry" />
       <slot v-if="!leftDrawerShown && !desktopSingleColumn" name="root-utilities" />
-      <slot v-if="!desktopSingleColumn || props.titlebarLeftSidebar" name="root-entry" />
+      <slot v-if="!props.titlebarLeftSidebar && !desktopSingleColumn" name="root-entry" />
     </div>
     <div
       v-if="showRightPanel"

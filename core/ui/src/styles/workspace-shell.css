@@ -281,7 +281,7 @@
   --window-corner-width: calc(var(--window-cluster-width) - var(--window-capsule-size) - var(--window-control-gap) + var(--window-sidebar-control-width));
 }
 :root:has([data-window-controls]:not(.window-controls--preview) [data-project-sidebar-placement='titlebar-right']) {
-  --window-sidebar-control-width: calc(var(--interaction-height-sm) + var(--window-control-gap));
+  --window-sidebar-control-width: calc(var(--window-control-size) + var(--window-control-gap));
 }
 
 /* user:“与最大化、最小化以及关闭并列”+(抽屉和系统窗口按钮共用尺寸、图标和交互状态)。 */
