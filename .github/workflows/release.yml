@@ -1910,7 +1910,7 @@ jobs:
               if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() -ne $pins[$key]) { throw "Standalone asset mismatch: $key" }
             }
           }
-          foreach ($rel in @('crossdesk-runtime','crossdesk-official-deployment.json','wgc_plugin.dll','sunday-backend/everything','sunday-backend/tide-compact','sunday-backend/crossdesk-notices.zip','sunday-backend/MyProject')) {
+          foreach ($rel in @('crossdesk-runtime','crossdesk-official-deployment.json','wgc_plugin.dll','sunday-backend/everything','sunday-backend/tide-compact','sunday-backend/crossdesk-notices.zip')) {
             $from = Join-Path $root $rel; $to = Join-Path $assets $rel
             if (!(Test-Path -LiteralPath $from)) { throw "Missing previous asset: $rel" }
             New-Item -ItemType Directory -Path (Split-Path $to) -Force | Out-Null
@@ -2093,11 +2093,22 @@ jobs:
           $coreHash = (Get-FileHash -LiteralPath "core/dist/SundayCore/SundayCore.exe" -Algorithm SHA256).Hash
           Copy-Item -LiteralPath "core/dist/SundayCore" -Destination (Join-Path $stageDir "sunday-backend") -Recurse
           if ($env:SUNDAY_PRIOR_STANDALONE) {
-            foreach ($rel in @('crossdesk-runtime','crossdesk-official-deployment.json','wgc_plugin.dll','sunday-backend/everything','sunday-backend/tide-compact','sunday-backend/crossdesk-notices.zip','sunday-backend/MyProject')) {
+            foreach ($rel in @('crossdesk-runtime','crossdesk-official-deployment.json','wgc_plugin.dll','sunday-backend/everything','sunday-backend/tide-compact','sunday-backend/crossdesk-notices.zip')) {
               $from = Join-Path $env:SUNDAY_PRIOR_STANDALONE $rel
               $to = Join-Path $stageDir $rel
               if (Test-Path -LiteralPath $to) { throw "Ambiguous duplicate stage asset: $rel" }
               Copy-Item -LiteralPath $from -Destination $to -Recurse
+            }
+            # MyProject is a mutable runtime workspace, not a recovered binary asset.
+            # Backend smoke tests create it alongside the executable. Ship only an empty workspace.
+            $workspace = Join-Path $stageDir 'sunday-backend/MyProject'
+            if (Test-Path -LiteralPath $workspace) {
+              $item = Get-Item -LiteralPath $workspace -Force
+              if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or @(Get-ChildItem -LiteralPath $workspace -Force).Count -ne 0) {
+                throw "Refusing to package smoke-test workspace data: $workspace"
+              }
+            } else {
+              New-Item -ItemType Directory -Path $workspace | Out-Null
             }
             # Recheck pinned unchanged runtime, licenses, voice and network assets against 0.4.16.
             $pins = Get-Content scripts/desktop-payload-0416.json -Raw | ConvertFrom-Json -AsHashtable

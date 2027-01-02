@@ -1,4 +1,3 @@
-import UiSelect from '@/components/UiSelect.vue'
 // user:“最有情感，最快，性能最好”+(同一时间只有一条答复在响；消息切换、暂停、取消和首次下载都有明确边界)。
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -76,11 +75,40 @@ describe('desktop answer reading', () => {
     const start = send.mock.calls.find(([, args]) => args.request.kind === 'start')
     expect(start?.[1].request.text).toBe('结果是 x 的平方 加 1 等于 3。')
   })
-  it('shows sunday for the unchanged star voice in the reply control', () => {
+  it('keeps the reply control focused on playback, without duplicating settings', () => {
     const w = mount(ReplyReader, { props: { text: '朗读预览', preview: true } })
     wrappers.push(w)
-    expect(w.get('[data-reader-voice] .ui-select-trigger').text()).toBe('sunday')
+    expect(w.find('[data-reader-voice], [data-reader-style], [data-reader-rate], [data-reader-pack]').exists()).toBe(false)
+    expect(w.find('[data-reader-pause]').exists()).toBe(true)
+    expect(w.find('[data-reader-prev]').exists()).toBe(true)
+    expect(w.find('[data-reader-next]').exists()).toBe(true)
     expect(send).not.toHaveBeenCalled()
+  })
+  it('always starts with the saved Core voice, style and rate and never edits preferences inline', async () => {
+    localStorage.setItem('sunday.reply-reader.v1', JSON.stringify({ voice: 'iris', style: 'auto', rate: 1 }))
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {}, configurable: true })
+    let saved = { voice: 'star', style: 'soft', rate: 1.1 }
+    try {
+      send.mockImplementation(async (_name, { request }) => {
+        if (request.kind === 'preferences_get') return { configured: true, preferences: saved }
+        if (request.kind === 'start') return { busy: false, total: 1 }
+        if (request.kind === 'next') return frame
+        return ready
+      })
+      const w = render()
+      await w.get('[data-reader-play]').trigger('click')
+      await flushPromises()
+      expect(send.mock.calls.find(([, args]) => args.request.kind === 'start')?.[1].request).toMatchObject(saved)
+      expect(w.find('[data-reader-voice], [data-reader-style], [data-reader-rate], [data-reader-pack]').exists()).toBe(false)
+      await w.get('[data-reader-close]').trigger('click')
+      saved = { voice: 'star', style: 'bright', rate: .9 }
+      await w.get('[data-reader-play]').trigger('click')
+      await flushPromises()
+      expect(send.mock.calls.filter(([, args]) => args.request.kind === 'start').at(-1)?.[1].request).toMatchObject(saved)
+      expect(send.mock.calls.some(([, args]) => args.request.kind === 'preferences_set')).toBe(false)
+    } finally {
+      delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+    }
   })
   it('keeps prose, not executable blocks, hidden links or attachment targets', () => {
     const text = spokenAnswer(['## 你好', '看[这个页面](https://example.com/private?token=1234)。',
@@ -167,6 +195,7 @@ describe('desktop answer reading', () => {
     await w.get('[data-reader-play]').trigger('click')
     await flushPromises()
     expect(w.get('[data-reader-open]').text()).toContain('已下线')
+    expect(w.get('[data-reader-open]').findAll('button')).toHaveLength(0)
     expect(w.find('[data-reader-install]').exists()).toBe(false)
     expect(send).not.toHaveBeenCalled()
     expect(audible).toHaveLength(0)
@@ -663,8 +692,7 @@ it('keeps the selected imported voice in the ordinary reader and installs only s
   const w = render()
   await w.get('[data-reader-play]').trigger('click')
   await flushPromises()
-  expect(w.get('[data-reader-pack] .ui-select-trigger').text()).toBe('我的音色')
-  expect(w.getComponent<typeof UiSelect>('[data-reader-pack]').props('modelValue')).toBe(id)
+  expect(w.find('[data-reader-pack], [data-reader-voice], [data-reader-style], [data-reader-rate]').exists()).toBe(false)
   expect(w.text()).toContain('共享底模')
   expect(installed).toBe(false)
   expect(send.mock.calls.some(([, args]) => args.request.kind === 'start')).toBe(false)
