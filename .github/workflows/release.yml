@@ -1802,7 +1802,7 @@ jobs:
           if-no-files-found: warn
 
   build-windows:
-    if: ${{ github.ref != 'refs/tags/v0.4.3' && github.ref != 'refs/heads/sunday/windows-release-0.4.3' && github.ref != 'refs/tags/v0.4.4' && github.ref != 'refs/heads/sunday/windows-release-0.4.4' && github.ref != 'refs/tags/v0.4.5' && github.ref != 'refs/tags/v0.4.6' && github.ref != 'refs/tags/v0.4.7' && github.ref != 'refs/tags/v0.4.8' && github.ref != 'refs/tags/v0.4.9' && github.ref != 'refs/tags/v0.4.10' && github.ref != 'refs/tags/v0.4.11' && github.ref != 'refs/tags/v0.4.12' && github.ref != 'refs/tags/v0.4.13' && github.ref != 'refs/tags/v0.4.14' && github.ref != 'refs/tags/v0.4.15' && github.ref != 'refs/tags/v0.4.16' && github.ref != 'refs/heads/sunday/windows-release-0.4.5' && github.ref != 'refs/heads/sunday/windows-release-0.4.6' && github.ref != 'refs/heads/sunday/windows-release-0.4.7' && github.ref != 'refs/heads/sunday/windows-release-0.4.8' && github.ref != 'refs/heads/sunday/windows-release-0.4.9' && github.ref != 'refs/heads/sunday/windows-release-0.4.10' && github.ref != 'refs/heads/sunday/windows-release-0.4.11' && github.ref != 'refs/heads/sunday/windows-release-0.4.12' && github.ref != 'refs/heads/sunday/windows-release-0.4.13' && github.ref != 'refs/heads/sunday/windows-release-0.4.14' && github.ref != 'refs/heads/sunday/windows-release-0.4.15' && github.ref != 'refs/heads/sunday/windows-release-0.4.16' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
+    if: ${{ github.ref != 'refs/tags/v0.4.3' && github.ref != 'refs/heads/sunday/windows-release-0.4.3' && github.ref != 'refs/tags/v0.4.4' && github.ref != 'refs/heads/sunday/windows-release-0.4.4' && github.ref != 'refs/tags/v0.4.5' && github.ref != 'refs/tags/v0.4.6' && github.ref != 'refs/tags/v0.4.7' && github.ref != 'refs/tags/v0.4.8' && github.ref != 'refs/tags/v0.4.9' && github.ref != 'refs/tags/v0.4.10' && github.ref != 'refs/tags/v0.4.11' && github.ref != 'refs/tags/v0.4.12' && github.ref != 'refs/tags/v0.4.13' && github.ref != 'refs/tags/v0.4.14' && github.ref != 'refs/tags/v0.4.15' && github.ref != 'refs/tags/v0.4.16' && github.ref != 'refs/tags/v0.4.17' && github.ref != 'refs/heads/sunday/windows-release-0.4.5' && github.ref != 'refs/heads/sunday/windows-release-0.4.6' && github.ref != 'refs/heads/sunday/windows-release-0.4.7' && github.ref != 'refs/heads/sunday/windows-release-0.4.8' && github.ref != 'refs/heads/sunday/windows-release-0.4.9' && github.ref != 'refs/heads/sunday/windows-release-0.4.10' && github.ref != 'refs/heads/sunday/windows-release-0.4.11' && github.ref != 'refs/heads/sunday/windows-release-0.4.12' && github.ref != 'refs/heads/sunday/windows-release-0.4.13' && github.ref != 'refs/heads/sunday/windows-release-0.4.14' && github.ref != 'refs/heads/sunday/windows-release-0.4.15' && github.ref != 'refs/heads/sunday/windows-release-0.4.16' && (github.event_name != 'workflow_dispatch' || (inputs.verify_public_only != true && inputs.linux_only != true)) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -1993,6 +1993,42 @@ jobs:
       # netwatch 在 Windows 拉 wmi，与桌面端已有的 windows crate 版本冲突，所以它不链进
       # 主程序。以前没有任何构建步骤产出它，装完的用户点「生成配对二维码」只会看到
       # 「找不到 sunday-p2p 传输程序」——功能装了等于没有)。
+      - name: Verify and recover pinned standalone assets (0.4.17)
+        if: github.ref == 'refs/heads/sunday/windows-release-0.4.17'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $prior = Join-Path $env:RUNNER_TEMP 'Sunday_0.4.16_x64-setup.exe'
+          Invoke-WebRequest 'https://github.com/Lam-Arc/LamTools/releases/download/v0.4.16/Sunday_0.4.16_x64-setup.exe' -OutFile $prior
+          if ((Get-Item $prior).Length -ne 228234703 -or (Get-FileHash $prior).Hash -ne 'F466D5BF9F8BB4D49AB616C43F4030A7FD8438753551416AFF10EA61719F22EC') { throw 'Prior installer digest mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP 'sunday-0416-assets'
+          $p = Start-Process -FilePath $prior -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$root",'/TASKS=""' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Prior installer failed: $($p.ExitCode)" }
+          $assets = Join-Path $env:RUNNER_TEMP 'sunday-0416-standalone'
+          New-Item -ItemType Directory $assets | Out-Null
+          $pins = Get-Content scripts/desktop-payload-0416.json -Raw | ConvertFrom-Json -AsHashtable
+          foreach ($key in $pins.Keys) {
+            if ($key -match '^(crossdesk-|wgc_plugin|sunday-backend/(tide-compact/|everything/|crossdesk-notices.zip))') {
+              $file = Join-Path $root $key
+              if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() -ne $pins[$key]) { throw "Standalone asset mismatch: $key" }
+            }
+          }
+          foreach ($rel in @('crossdesk-runtime','crossdesk-official-deployment.json','wgc_plugin.dll','sunday-backend/everything','sunday-backend/tide-compact','sunday-backend/crossdesk-notices.zip','sunday-backend/MyProject')) {
+            $from = Join-Path $root $rel; $to = Join-Path $assets $rel
+            if (!(Test-Path -LiteralPath $from)) { throw "Missing previous asset: $rel" }
+            New-Item -ItemType Directory -Path (Split-Path $to) -Force | Out-Null
+            Copy-Item -LiteralPath $from -Destination $to -Recurse
+          }
+          $runtime = @(@('crossdesk-runtime/sunday_crossdesk_host.dll','sunday_crossdesk_host.dll'),@('crossdesk-runtime/slint_cpp.dll','slint_cpp.dll'),@('wgc_plugin.dll','@wgc_plugin.dll'))
+          $manifest = ($runtime | ForEach-Object { $f = Get-Item (Join-Path $assets $_[0]); "$($_[1]):$($f.Length):$((Get-FileHash $f.FullName).Hash.ToLowerInvariant())" }) -join ';'
+          "SUNDAY_CROSSDESK_RUNTIME_MANIFEST=$manifest" >> $env:GITHUB_ENV
+          "SUNDAY_PACKAGED_CROSSDESK_POLICY_SHA256=$($pins['crossdesk-official-deployment.json'])" >> $env:GITHUB_ENV
+          "SUNDAY_PRIOR_STANDALONE=$assets" >> $env:GITHUB_ENV
+          $uninstall = Get-ChildItem -LiteralPath $root -Filter 'unins*.exe' | Select-Object -First 1
+          if (!$uninstall) { throw 'Prior uninstaller missing' }
+          $u = Start-Process -FilePath $uninstall.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          if ($u.ExitCode -ne 0) { throw 'Prior uninstall failed' }
+
       - name: Build P2P transport binary
         run: cargo build --release --manifest-path core/p2p/Cargo.toml
 
@@ -2041,6 +2077,22 @@ jobs:
           Copy-Item -LiteralPath $transport -Destination (Join-Path $stageDir "sunday-p2p.exe")
           $coreHash = (Get-FileHash -LiteralPath "core/dist/SundayCore/SundayCore.exe" -Algorithm SHA256).Hash
           Copy-Item -LiteralPath "core/dist/SundayCore" -Destination (Join-Path $stageDir "sunday-backend") -Recurse
+          if ($env:SUNDAY_PRIOR_STANDALONE) {
+            foreach ($rel in @('crossdesk-runtime','crossdesk-official-deployment.json','wgc_plugin.dll','sunday-backend/everything','sunday-backend/tide-compact','sunday-backend/crossdesk-notices.zip','sunday-backend/MyProject')) {
+              $from = Join-Path $env:SUNDAY_PRIOR_STANDALONE $rel
+              $to = Join-Path $stageDir $rel
+              if (Test-Path -LiteralPath $to) { throw "Ambiguous duplicate stage asset: $rel" }
+              Copy-Item -LiteralPath $from -Destination $to -Recurse
+            }
+            # Recheck pinned unchanged runtime, licenses, voice and network assets against 0.4.16.
+            $pins = Get-Content scripts/desktop-payload-0416.json -Raw | ConvertFrom-Json -AsHashtable
+            foreach ($key in $pins.Keys) {
+              if ($key -match '^(crossdesk-|wgc_plugin|sunday-backend/(tide-compact/|everything/|crossdesk-notices.zip))' -or $key -match '/(_internal/lamtools_voice|resources/geo|resources/engines)/' -or $key -match 'sunday-welcome.wav$') {
+                $file = Join-Path $stageDir $key
+                if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() -ne $pins[$key]) { throw "Required payload mismatch: $key" }
+              }
+            }
+          }
           $outputDir = Join-Path $releaseDir "bundle/inno"
           & "core/desktop/installer/build-installer.ps1" -Version $version -SourceRoot $stageDir -OutputDir $outputDir -ExpectedBackendSha256 $coreHash
           $installer = Join-Path $outputDir "Sunday_${version}_x64-setup.exe"
@@ -2076,7 +2128,11 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem "core/desktop/src-tauri/target/release/bundle/inno/Sunday_*_x64-setup.exe" -ErrorAction Stop | Select-Object -First 1
-          ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer.FullName
+          if ($env:SUNDAY_PRIOR_STANDALONE) {
+            ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer.FullName -PriorInstaller (Join-Path $env:RUNNER_TEMP 'Sunday_0.4.16_x64-setup.exe')
+          } else {
+            ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer.FullName
+          }
 
       # ---------- 5. 上传 ----------
       # tag 触发 → 发布到 GitHub Releases；手动触发 → 仅作为构建产物保留
