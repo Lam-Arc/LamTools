@@ -3,6 +3,7 @@ from __future__ import annotations
 
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
+from copy import deepcopy
 import hashlib
 import json
 import uuid
@@ -13,6 +14,8 @@ from ..live_protocol import INVALID_REQUEST, rpc_error, rpc_result
 from ..queue_state import (
     build_queue_guidance_plan,
     build_queue_update_plan,
+    effective_thread_status,
+    next_dispatchable_queue_item,
     input_items_text,
     queue_delete_payload,
     queue_item_payload,
@@ -94,6 +97,8 @@ async def handle_queue_create_operation(
         runtime_snapshot=queue_runtime_snapshot,
     )
     payload["work_root"] = prepared.work_root
+    if isinstance(params.get("question_answers"), dict):
+        payload["question_answers"] = deepcopy(params["question_answers"])
     # user:“去找消息发送/引导/排队/分叉/编辑中最应优化/重构的地方”+(引导转入队列时，队列接收和转发凭据同一次提交)。
     if guidance_handoff_ids:
         payload[GUIDANCE_HANDOFF_IDS] = list(guidance_handoff_ids)
@@ -412,12 +417,13 @@ async def handle_queue_guidance_operation(
     )
     replacement_text = params.get("text") if isinstance(params.get("text"), str) else None
     guidance_accepted = False
+    recover_dispatch_root: str | None = None
 
     async def write(
         db: AsyncSession,
     ) -> tuple[str, Any, Any]:
         """Return (kind, payload, plan): kind is existing/mismatch/applied/not_applied."""
-        nonlocal guidance_accepted
+        nonlocal guidance_accepted, recover_dispatch_root
         existing = await context.persistence.find_client_event(
             db,
             thread_id=thread_id,
@@ -425,7 +431,25 @@ async def handle_queue_guidance_operation(
             methods={"turn/steered"},
         )
         if existing is not None:
-            return "existing", existing, None
+            # A retry must identify the same atomic steer/consume pair, not
+            # a direct steer or a different queue item sharing a client ID.
+            consumed = await context.persistence.find_client_event(
+                db, thread_id=thread_id, client_message_id=client_message_id,
+                methods={"queue/itemDeleted"},
+            )
+            edited = bool(replacement_text and replacement_text.strip())
+            was_edited = existing.payload.get("queue_guidance_edited")
+            if (existing.turn_id != turn_id or consumed is None
+                or existing.event_id != f"{client_message_id}:steer"
+                or consumed.event_id != f"{client_message_id}:consume"
+                or consumed.turn_id != turn_id or consumed.item_id != queue_item_id
+                or consumed.payload.get("queue_item_id") != queue_item_id
+                or consumed.payload.get("status") != "sent"
+                or (was_edited is not None and was_edited != edited)
+                or (edited and input_items_text(existing.payload.get("input") or [])
+                    != replacement_text.strip())):
+                return "receipt_mismatch", None, None
+            return "existing", [existing, consumed], None
         # 引导计划只需要队列与轮次状态（元数据行），不需要装配全部会话条目。
         snapshot = await context.persistence.load_metadata(db, thread_id)
         plan = build_queue_guidance_plan(
@@ -451,7 +475,7 @@ async def handle_queue_guidance_operation(
                 guidance_text,
                 run_id=turn_id,
                 guidance_id=client_message_id,
-                metadata=_guidance_metadata(runtime_items),
+                metadata=_guidance_metadata(runtime_items, plan.events[0].payload.get("question_answers")),
                 ready=False,
             )
             if guidance_status not in {"accepted", "duplicate"}:
@@ -463,6 +487,7 @@ async def handle_queue_guidance_operation(
                 for event_input in app_event_inputs:
                     if event_input.method == "turn/steered":
                         event_input.payload["guidance_id"] = client_message_id
+                        event_input.payload["queue_guidance_edited"] = bool(replacement_text and replacement_text.strip())
                         event_input.payload["runtime_input"] = runtime_items
                         event_input.payload["runtime_text"] = guidance_text
                 events: list[AppEventEnvelope] = []
@@ -475,6 +500,17 @@ async def handle_queue_guidance_operation(
                 guidance_accepted = False
                 raise
             return "applied", events, plan
+        # A promotion racing the completed turn may discover an undelivered
+        # queue entry. Wake the ordinary FIFO dispatcher (it rechecks state
+        # atomically); never create a second entry or start a paused turn.
+        # An edited promotion must keep its draft rather than send old text.
+        if (plan.reason == "active_turn_mismatch"
+            and not (replacement_text and replacement_text.strip())
+            and effective_thread_status(snapshot) == "completed"
+            and not context.host.runtime_task_registry.active_run_id(thread_id)):
+            queued = next_dispatchable_queue_item(snapshot)
+            if queued is not None:
+                recover_dispatch_root = str(queued.get("work_root") or "")
         return "not_applied", None, plan
 
     try:
@@ -486,14 +522,27 @@ async def handle_queue_guidance_operation(
             )
         raise
     outcome_kind, payload, plan = write_result
+    if recover_dispatch_root is not None:
+        from .background import _spawn_live_background
+        from .queue_dispatch import _dispatch_next_queue_item
+        _spawn_live_background(_dispatch_next_queue_item(
+            context=context, thread_id=thread_id, work_root=recover_dispatch_root,
+            completed_turn_id="", only_after_completion=True,
+        ), label="queue-dispatch-after-stale-guidance", thread_id=thread_id)
+
     if outcome_kind == "invalid_attachment":
         return CoreLiveOperationOutcome(response=rpc_error(request_id, code=INVALID_REQUEST, message=payload))
+    if outcome_kind == "receipt_mismatch":
+        return CoreLiveOperationOutcome(response=rpc_error(
+            request_id, code=INVALID_REQUEST,
+            message="Client message ID already used for different guidance",
+        ))
     if outcome_kind == "existing":
-        _activate_stored_guidance(context, payload)
+        await _activate_stored_guidance(context, payload[0])
     elif outcome_kind == "applied":
         for stored_event in payload:
             if stored_event.method == "turn/steered":
-                _activate_stored_guidance(context, stored_event)
+                await _activate_stored_guidance(context, stored_event)
     snapshot: dict[str, Any] | None = None
     if _include_snapshot_param(params):
         snapshot = await _load_snapshot_outside_write_lock(context, thread_id)
@@ -509,8 +558,7 @@ async def handle_queue_guidance_operation(
         return CoreLiveOperationOutcome(response=rpc_result(request_id, response_payload))
 
     if outcome_kind == "existing":
-        assert isinstance(payload, AppEventEnvelope)
-        return _guidance_response(applied=True, reason="already_applied", events=[payload.to_dict()])
+        return _guidance_response(applied=True, reason="already_applied", events=[event.to_dict() for event in payload])
     if outcome_kind == "run_not_active":
         return _guidance_response(applied=False, reason="run_not_active", events=[])
     events = payload if outcome_kind == "applied" else []

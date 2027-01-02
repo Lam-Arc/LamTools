@@ -306,6 +306,9 @@ fn dispatch(engine: &DbEngine, op: &str, req: &Value) -> Result<Value, DbError> 
             sub_agents::sub_agent_recover_mark_interrupted(engine, req)
         }
         "sub_agent_mail_insert" => sub_agents::sub_agent_mail_insert(engine, req),
+        "sub_agent_mail_receipt_matches" => sub_agents::sub_agent_mail_receipt_matches(engine, req),
+        "sub_agent_list_parent_threads" => sub_agents::sub_agent_list_parent_threads(engine),
+        "sub_agent_delivered_guidance_bodies" => sub_agents::sub_agent_delivered_guidance_bodies(engine, req),
         "sub_agent_mail_mark_delivered_by_key" => {
             sub_agents::sub_agent_mail_mark_delivered_by_key(engine, req)
         }
@@ -347,7 +350,7 @@ fn dispatch(engine: &DbEngine, op: &str, req: &Value) -> Result<Value, DbError> 
 /// Bump when the native call contract or a required RPC behavior changes.
 #[no_mangle]
 pub extern "C" fn sunday_core_db_ffi_version() -> u32 {
-    1
+    2
 }
 
 #[no_mangle]

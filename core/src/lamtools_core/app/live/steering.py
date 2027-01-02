@@ -30,22 +30,39 @@ async def _reference_input(db: Any, items: list[dict[str, Any]], thread_id: str)
     return result
 
 
-def _guidance_metadata(items: list[dict[str, Any]]) -> dict[str, Any]:
+def _guidance_metadata(items: list[dict[str, Any]], answers: Any = None) -> dict[str, Any]:
     ids = input_item_attachment_ids(items)
-    return {"attachment_ids": ids} if ids else {}
+    metadata = {"attachment_ids": ids} if ids else {}
+    if isinstance(answers, dict):
+        metadata["question_answers"] = answers
+    return metadata
 
 
-def _activate_stored_guidance(context: "CoreLiveContext", event: AppEventEnvelope) -> None:
-    """Idempotently activate only durably accepted steering (also on RPC retry)."""
+async def _activate_stored_guidance(context: "CoreLiveContext", event: AppEventEnvelope) -> None:
+    """Publish a committed offer; recover only still-pending offers on retry."""
     registry = context.host.runtime_task_registry
+    thread_id = event.thread_id
+    run_id = str(event.turn_id or "")
     guidance_id = str(event.client_message_id or "")
-    if not registry.has_guidance(event.thread_id, run_id=str(event.turn_id or ""), guidance_id=guidance_id):
-        registry.accept_guidance(
-            event.thread_id, str(event.payload.get("runtime_text") or input_items_text(event.payload.get("runtime_input") or event.payload.get("input") or [])),
-            run_id=str(event.turn_id or ""), guidance_id=guidance_id,
-            metadata=_guidance_metadata(event.payload.get("runtime_input") or event.payload.get("input") or []),
-        )
-    registry.publish_guidance(event.thread_id, run_id=str(event.turn_id or ""), guidance_id=guidance_id)
+    if not registry.has_guidance(thread_id, run_id=run_id, guidance_id=guidance_id):
+        task = registry.task(thread_id, run_id=run_id)
+        if task is None:
+            return
+        # A resumed task has a fresh registry. Acceptance is not proof that
+        # the instruction is still pending: the previous task may have
+        # checkpointed it, and its history may already have been compacted.
+        pending = await pending_steering(context.session_factory, thread_id, turn_id=run_id)
+        if not any(item["id"] == guidance_id for item in pending):
+            return
+        if registry.task(thread_id, run_id=run_id) is not task:
+            return
+        if not registry.has_guidance(thread_id, run_id=run_id, guidance_id=guidance_id):
+            registry.accept_guidance(
+                thread_id, str(event.payload.get("runtime_text") or input_items_text(event.payload.get("runtime_input") or event.payload.get("input") or [])),
+                run_id=run_id, guidance_id=guidance_id,
+                metadata=_guidance_metadata(event.payload.get("runtime_input") or event.payload.get("input") or [], event.payload.get("question_answers")),
+            )
+    registry.publish_guidance(thread_id, run_id=run_id, guidance_id=guidance_id)
 
 
 async def _turn_has_ended(
@@ -109,6 +126,7 @@ _FORWARDED_TURN_KEYS = (
     "allow_access_outside_workdir",
     "active_mode",
     "origin",
+    "question_answers",
 )
 
 
@@ -356,7 +374,7 @@ async def handle_turn_steer_operation(
                 receipt_db, thread_id=thread_id, client_message_id=client_message_id, methods={"turn/steered"},
             )
         if original is not None:
-            _activate_stored_guidance(context, original)
+            await _activate_stored_guidance(context, original)
             result = {"applied": True, "reason": "already_applied", "events": [original.to_dict()]}
         else:
             delivered = await _submitted_receipt(context=context, thread_id=thread_id, client_message_id=client_message_id)
@@ -425,7 +443,7 @@ async def handle_turn_steer_operation(
             text,
             run_id=turn_id,
             guidance_id=client_message_id,
-            metadata=_guidance_metadata(runtime_items),
+            metadata=_guidance_metadata(runtime_items, params.get("question_answers")),
             ready=False,
         )
         if guidance_status not in {"accepted", "duplicate"}:
@@ -444,7 +462,8 @@ async def handle_turn_steer_operation(
                     method="turn/steered",
                     turn_id=turn_id,
                     client_message_id=client_message_id,
-                    payload={"type": "turn", "input": input_items, "runtime_input": runtime_items, "runtime_text": text, "guidance_id": client_message_id},
+                    payload={"type": "turn", "input": input_items, "runtime_input": runtime_items, "runtime_text": text, "guidance_id": client_message_id,
+                             **({"question_answers": params["question_answers"]} if isinstance(params.get("question_answers"), dict) else {})},
                 ),
             )
         except BaseException:
@@ -465,7 +484,7 @@ async def handle_turn_steer_operation(
         raise
     outcome_kind, payload = write_result
     if outcome_kind in {"existing", "applied"}:
-        _activate_stored_guidance(context, payload)
+        await _activate_stored_guidance(context, payload)
     elif outcome_kind in {"guidance_closed", "run_not_active", "turn_ended", "mismatch"}:
         # The live run cannot take this text as guidance any more: the turn is
         # past its end boundary (guidance already sealed), it has already ended,
@@ -568,10 +587,12 @@ async def hand_off_pending_guidance(
     if not guidance_ids or not input_items:
         return {**empty, "guidance_ids": guidance_ids}
     # user:“去找消息发送/引导/排队/分叉/编辑中最应优化/重构的地方”+(只转交结束回合的引导，并由接收操作随消息一起写入凭据)。
+    from ..steering import merge_guidance_question_answers
+    answers = merge_guidance_question_answers(items)
     delivered = await _deliver_as_next_user_turn(
         context=context,
         thread_id=thread_id,
-        params={},
+        params={"question_answers": answers} if answers else {},
         input_items=input_items,
         client_message_id=guidance_ids[0],
         guidance_handoff_ids=tuple(guidance_ids),

@@ -1,4 +1,5 @@
 {
+  "继续追问": "Ask a follow-up",
   "反馈": "Feedback",
   "反馈问题": "Report a problem",
   "复制并打开反馈页": "Copy and open feedback",
@@ -3721,5 +3722,11 @@
   "sundayCenterActive": "active",
   "sundayCenterInstructions": "Custom instructions",
   "sundayCenterInstructionsHint": "Applies only to the personal assistant, not project conversations. Changes take effect next turn.",
-  "sundayCenterInstructionsPlaceholder": "For example: Keep replies brief and remind me of important matters."
+  "sundayCenterInstructionsPlaceholder": "For example: Keep replies brief and remind me of important matters.",
+  "请解释截图中的内容。": "Explain the selected screenshot.",
+  "当前回合已不可引导，修改尚未保存。": "This turn can no longer be guided; your edit is not saved.",
+  "当前回合已不可引导，请查看最新队列。": "This turn can no longer be guided; check the updated queue.",
+  "这条消息已发送或移除，请查看最新会话。": "This message was sent or removed. Check the updated conversation.",
+  "排队内容不可用，请检查后重试。": "Queued content is unavailable. Check it and retry.",
+  "引导未生效，请重试。": "Guidance was not applied. Please retry."
 }

@@ -325,18 +325,16 @@ pub fn sync_run(engine: &DbEngine, req: &Value) -> Result<Value, DbError> {
         let oldest = query_oldest_cursor(&tx, ws)?;
         let snapshot_revision = query_snapshot_revision(&tx)?;
 
-        if let (Some(c), Some(o)) = (cursor_opt, oldest) {
-            if c < o - 1 {
-                return Ok(json!({
-                    "ok": false,
-                    "error": "SYNC_CURSOR_EXPIRED",
-                    "workspace_id": ws,
-                    "workspace_revision": current,
-                    "snapshot_revision": snapshot_revision,
-                    "cursor": current,
-                    "oldest_cursor": o,
-                }));
-            }
+        if cursor_opt.is_some_and(|c| c > current || oldest.is_some_and(|o| c < o - 1)) {
+            return Ok(json!({
+                "ok": false,
+                "error": "SYNC_CURSOR_EXPIRED",
+                "workspace_id": ws,
+                "workspace_revision": current,
+                "snapshot_revision": snapshot_revision,
+                "cursor": current,
+                "oldest_cursor": oldest,
+            }));
         }
 
         if cursor_opt.is_none() {

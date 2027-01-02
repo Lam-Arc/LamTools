@@ -15,6 +15,16 @@ const STORAGE_KEY = 'lamtools.question-groups.answered'
 const MAX_ENTRIES = 200
 
 type AnswerMap = Record<string, string>
+export type CoreQuestionSubmitPayload = { partId: string; groupId: string; text: string; answers: AnswerMap }
+export type CoreQuestionSubmit = (payload: CoreQuestionSubmitPayload) => Promise<void>
+export type CoreQuestionSkipPayload = Pick<CoreQuestionSubmitPayload, 'partId' | 'groupId'>
+
+/** Retrying the same skip must not resume the next question in the same turn. */
+export function questionSkipClientId(payload: CoreQuestionSkipPayload): string {
+  const identity = payload.groupId || payload.partId
+  if (!identity) throw new Error('缺少提问卡标识，请刷新后重试')
+  return 'question-skip:' + identity
+}
 const answeredGroups = new Map<string, AnswerMap>()
 let hydrated = false
 

@@ -457,12 +457,89 @@ def removable(records, ref, row):
     return independent
 
 
-def remove(manager, ref, delete_files=False):
+async def remove_library_entry(manager, ref, delete_files=False):
+    """Discard interrupted online files only after proving queue ownership and inactivity."""
+    records, row = _entry(manager, ref)
+    _stopped(manager, ref, row)
+    if not delete_files or row.get("acquisition") != "interrupted":
+        return remove(manager, ref, delete_files)
+    if manager.download_call is None:
+        raise ValueError("下载状态无法确认，请恢复下载中心后重试。")
+    tasks = _queue_rows(await manager.download_call("transfer.list", {}))
+    # Re-read under the same library/runtime locks after the asynchronous snapshot.
+    latest, current = _entry(manager, ref)
+    if latest != records or current != row:
+        raise ValueError("模型记录已变化，请刷新后重试。")
+    terminal = {"error", "removed", "complete"}
+    allowed = set(removable(records, ref, row))
+    files, unowned, retire = [], [], []
+    for asset in row.get("assetFiles", []):
+        path = Path(asset["path"])
+        if asset.get("reused") or path not in allowed:
+            continue
+        sidecar = path.with_name(path.name + ".aria2")
+        matching = [task for task in tasks if task.get("filename") == path.name
+                    and normalized(task.get("directory")) == normalized(path.parent)]
+        if any(task.get("status") not in terminal for task in matching):
+            raise ValueError("此文件仍有下载任务，请先取消下载后重试。")
+        gid = asset.get("gid")
+        if not gid:
+            # A failed admission may have encountered someone else's pre-existing file.
+            # Do not infer ownership from the target path or attempt to delete it.
+            unowned.extend(str(p) for p in (path, sidecar) if p.exists() or p.is_symlink())
+            continue
+        owned = [task for task in matching if task.get("gid") == gid
+                 and task.get("source") == "model" and (task.get("sha256") or "") == (asset.get("sha256") or "")]
+        if len(owned) != 1 or owned[0].get("backend") == "pinned_http":
+            raise ValueError("无法确认此文件的下载归属，未删除文件。")
+        if any(task.get("gid") != gid and task.get("status") != "complete" and not task.get("discarded")
+               for task in matching):
+            raise ValueError("此文件还有其他可恢复的下载任务，未删除文件。")
+        retire.append({key: owned[0].get(key) for key in ("gid", "directory", "filename", "sha256")})
+        # Sidecar belongs to ordinary aria2 model acquisition, not a shared pinned cache.
+        # Apply exactly the same canonical-location and identity guard as normal deletion.
+        if not _unchanged_location(path) or not _unchanged_location(sidecar):
+            raise ValueError("模型文件路径已被链接或重定向，未删除文件。")
+        shared = {normalized(p) for key, other in records.items() if key != ref for p in paths_for(other)}
+        shared.update(normalized(Path(other[field]).resolve()) for key, other in records.items()
+                      if key != ref for field in ("path", "mmproj") if other.get(field))
+        files.append(path)
+        if normalized(sidecar.resolve()) not in shared and not any(
+            task.get("filename") == sidecar.name and normalized(task.get("directory")) == normalized(sidecar.parent)
+            for task in tasks
+        ):
+            files.append(sidecar)
+    # Capture identities before crossing into the separate download controller.
+    # No stale/restarted task may write into the paths after it acknowledges discard.
+    identities = {}
+    for path in files:
+        try:
+            identities[path] = stamp_path(path)
+        except FileNotFoundError:
+            continue
+    for task in retire:
+        reply = await manager.download_call("transfer.action", {**task, "action": "discard_model"})
+        if not isinstance(reply, dict) or reply.get("discarded") != task["gid"]:
+            raise ValueError("下载任务未确认停止恢复，未删除文件。")
+    latest, current = _entry(manager, ref)
+    if latest != records or current != row:
+        raise ValueError("模型记录已变化，请刷新后重试。")
+    for path, stamp in identities.items():
+        if not _unchanged_location(path) or stamp_path(path) != stamp:
+            raise ValueError("模型文件已变化，未删除文件。")
+    # Paths not present initially must never be deleted if another owner creates them.
+    result = remove(manager, ref, True, files_override=list(identities))
+    if unowned:
+        result["retainedCopies"] = list(dict.fromkeys(result.get("retainedCopies", []) + unowned))
+    return result
+
+
+def remove(manager, ref, delete_files=False, *, files_override=None):
     records, row = _entry(manager, ref)
     _stopped(manager, ref, row)
     # Legacy runtime records without an explicit path are only removed from the
     # library. Never infer which shared global weight files should be deleted.
-    files = removable(records, ref, row) if delete_files else []
+    files = (files_override if files_override is not None else removable(records, ref, row)) if delete_files else []
     if any(p.exists() and not p.is_file() for p in files):
         raise ValueError("模型路径已改变，未删除文件。")
     # Persist the removal before deleting any weights. A failed atomic

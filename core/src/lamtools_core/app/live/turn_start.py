@@ -89,6 +89,14 @@ async def handle_turn_resume_operation(
     # pressing Continue: one action, and the model sees both.
     raw_input = params.get("input")
     extra_input = [dict(item) for item in raw_input if isinstance(item, dict)] if isinstance(raw_input, list) else []
+    skip_group = params.get("skip_question_group_id")
+    if "skip_question_group_id" in params and (
+        not isinstance(skip_group, str) or not skip_group.strip()
+        or params.get("skip_questions") is not True or extra_input
+    ):
+        return CoreLiveOperationOutcome(response=rpc_error(
+            request_id, code=INVALID_REQUEST, message="skip_question_group_id requires an explicit question skip",
+        ))
     claimed = ""
 
     async def write(db):
@@ -97,6 +105,11 @@ async def handle_turn_resume_operation(
             db, thread_id=thread_id, client_message_id=client_id, methods={"turn/started"},
         )
         if existing is not None:
+            if skip_group and (
+                (requested and existing.turn_id != requested)
+                or existing.payload.get("skip_question_group_id", skip_group) != skip_group
+            ):
+                raise ValueError("question skip receipt does not match the request")
             return existing, None
         snapshot = await context.persistence.load_metadata(db, thread_id)
         latest, turn_id = _resume_target_turn(snapshot, requested)
@@ -112,6 +125,22 @@ async def handle_turn_resume_operation(
         from lamtools_core.runtime_owner import LIVE_RUN_STATES, owner_is_live, read_owner
         if state is not None and state.status in LIVE_RUN_STATES and owner_is_live(read_owner(state.metadata)):
             raise ValueError("previous execution is still settling")
+        # A first click from a stale second client is not a replay of the
+        # earlier answer/skip. Check the durable card before claiming the run,
+        # so it cannot accidentally skip the next question in the same turn.
+        # Existing clients without a group ID keep the original resume contract.
+        if skip_group:
+            groups = state.metadata.get("question_groups") if state is not None else None
+            if not isinstance(groups, list) or not any(
+                isinstance(group, dict)
+                and group.get("group_id") == skip_group
+                and group.get("status") == "pending"
+                and (group.get("turn_id") == turn_id or (
+                    not group.get("turn_id") and group.get("run_id") == state.run_id
+                ))
+                for group in groups
+            ):
+                raise ValueError("question group is no longer pending; refresh the conversation")
         # The compact snapshot can contain only a turn's status/IDs. Recover
         # its accepted input and settings from the durable acceptance event,
         # rather than assuming the metadata projection retained the payload.
@@ -166,7 +195,8 @@ async def handle_turn_resume_operation(
             carry_text = prepared_carry.runtime_text
         event = await context.persistence.append(db, AppEventInput(
             thread_id=thread_id, turn_id=turn_id, method="turn/started", client_message_id=client_id,
-            payload={"status": "running", "resumed": True, "run_id": execution_id},
+            payload={"status": "running", "resumed": True, "run_id": execution_id,
+                     **({"skip_question_group_id": skip_group} if skip_group else {})},
         ))
         if extra_input:
             prepared_guidance = await context.host.member_hooks.prepare_turn_input(
@@ -180,7 +210,9 @@ async def handle_turn_resume_operation(
                 client_message_id=guidance_id,
                 payload={"type": "turn", "input": prepared_guidance.visible_input,
                          "runtime_input": prepared_guidance.runtime_input,
-                         "guidance_id": guidance_id},
+                         "guidance_id": guidance_id,
+                         **({"question_answers": params["question_answers"]}
+                            if isinstance(params.get("question_answers"), dict) else {})},
             ))
         runtime_start = {
             **runtime_snapshot, "runtime_snapshot": runtime_snapshot,
@@ -217,17 +249,25 @@ async def handle_turn_resume_operation(
         await _close_open_interactions(
             context=context, thread_id=thread_id, reason="turn_resumed"
         )
-    if runtime_start is not None and params.get("skip_questions") is True:
-        # user:“跳过等于 done 没问题吧？”+(跳过不落用户消息，但必须真的结束等待：
-        # 关组与恢复在同一次动作里完成，否则界面说「已跳过」而回合仍停在暂停。)
-        from .question_groups import close_pending_question_groups
-        skip_store = context.runtime_state_store
-        if skip_store is not None:
-            skip_state = await skip_store.get(thread_id)
-            if skip_state is not None and close_pending_question_groups(
-                skip_state, reason="skipped",
-            ):
-                await skip_store.save(skip_state)
+    if runtime_start is not None and (extra_input or params.get("skip_questions") is True):
+        from .question_groups import commit_question_groups
+        # Resume supplements are accepted user messages; a bare Continue
+        # carries no answer, and an explicit Skip never invents one.
+        skipping = params.get("skip_questions") is True and not extra_input
+        message = "\n".join(str(item.get("text") or "") for item in extra_input
+                            if item.get("type") == "text")
+        raw_answers = params.get("question_answers")
+        await commit_question_groups(
+            store=context.runtime_state_store, thread_id=thread_id,
+            reason="skipped" if skipping else "user_message",
+            message=message, answers=None if skipping else (
+                raw_answers if isinstance(raw_answers, dict) else None),
+            db_session_factory=context.session_factory,
+            app_event_store=context.host.event_store,
+            thread_snapshot_store=context.host.snapshot_store,
+            app_event_hub=context.hub,
+            write_coordinator=context.persistence.write_coordinator,
+        )
     # The parked turn is about to run again: clear the pause request so the
     # resumed kernel does not immediately park on the same signal.
     reset_pause = getattr(context.host.runtime_task_registry, "reset_pause_event", None)
@@ -635,6 +675,8 @@ async def handle_turn_start_operation(
         "user_message_id": user_item_id,
         "text": prepared.runtime_text,
         "input": prepared.runtime_input,
+        "question_answers": params.get("question_answers")
+            if isinstance(params.get("question_answers"), dict) else None,
         "work_root": prepared.work_root,
         "approval_policy": turn_runtime_snapshot["approval_policy"],
         "active_tier": turn_runtime_snapshot["active_tier"],

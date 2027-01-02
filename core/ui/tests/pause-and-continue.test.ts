@@ -1,6 +1,7 @@
 import { effectScope, nextTick } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { createWorkbench } from '../src/workbench/createWorkbench'
+import { coreSendBehaviorModeRef, setCoreSendBehaviorMode } from '../src/composables/useCoreSendBehavior'
 import { applyCoreAppEvent } from '../src/appServer/store'
 import { selectLatestTurnStatus } from '../src/appServer/selectors'
 import type { CoreAppServerRuntimeClient } from '../src/appServer/store'
@@ -240,9 +241,124 @@ describe('the composer treats Stop as a pause', () => {
     expect(client.methods).not.toContain('turn/start')
     const resume = client.params.find((entry) => entry.method === 'turn/resume')
     expect(resume?.params?.input).toEqual([{ type: 'text', text: '先按方案 A 做' }])
+    expect(resume?.params?.question_answers).toBeUndefined()
     // The message went into the turn, so the composer is empty again.
     expect(runtime.composerText.value).toBe('')
     scope.stop()
+  })
+
+  it('acknowledges a successfully delivered question answer after same-turn resume', async () => {
+    const { runtime, client, scope } = await mountRuntime('paused')
+    try {
+      runtime.composerText.value = '未发送的草稿'
+      runtime.attachments.value = [{ type: 'attachment', attachment_id: 'draft-file' }]
+      client.methods.length = 0
+      client.params.length = 0
+      await expect(runtime.approval.submitAnswer('Q1 继续吗？：继续')).resolves.toBeUndefined()
+      expect(client.methods.filter(method => method === 'turn/resume')).toHaveLength(1)
+      expect(client.params.find(entry => entry.method === 'turn/resume')?.params?.input).toEqual([{ type: 'text', text: 'Q1 继续吗？：继续' }])
+      expect(runtime.composerText.value).toBe('未发送的草稿')
+      expect(runtime.attachments.value).toEqual([{ type: 'attachment', attachment_id: 'draft-file' }])
+    } finally { scope.stop() }
+  })
+
+  it.each(['paused', 'cancelled'] as const)('keeps explicit card identity and multiline answer in %s submission', async (status) => {
+    const { runtime, client, scope } = await mountRuntime(status)
+    try {
+      runtime.composerText.value = '未发送的草稿'
+      const text = 'Q1 同名问题：第一行\n第二行'
+      const answers = { 'old-group': { 'question-1': '第一行\n第二行' } }
+      await runtime.approval.submitAnswer(text, answers)
+      const method = status === 'paused' ? 'turn/resume' : 'turn/start'
+      const sent = client.params.filter(entry => entry.method === method)
+      expect(sent).toHaveLength(1)
+      expect(sent[0].params?.question_answers).toEqual(answers)
+      expect(sent[0].params?.input).toEqual([{ type: 'text', text }])
+      expect(runtime.composerText.value).toBe('未发送的草稿')
+    } finally { scope.stop() }
+  })
+
+  it('does not retry the failed answer of another card with identical visible text', async () => {
+    const { runtime, client, scope } = await mountRuntime('paused')
+    try {
+      const original = client.request.bind(client)
+      let fail = true
+      client.request = async (method, params) => {
+        if (method === 'turn/resume' && fail) {
+          client.params.push({ method, params })
+          throw new Error('resume unavailable')
+        }
+        return original(method, params)
+      }
+      const text = 'Q1 同名问题：继续'
+      await expect(runtime.approval.submitAnswer(text, { a: { q: '继续' } })).rejects.toThrow('resume unavailable')
+      fail = false
+      await runtime.approval.submitAnswer(text, { b: { q: '继续' } })
+      const sent = client.params.filter(entry => entry.method === 'turn/resume')
+      expect(sent).toHaveLength(2)
+      expect(sent[1].params?.client_message_id).not.toBe(sent[0].params?.client_message_id)
+      expect(sent[1].params?.question_answers).toEqual({ b: { q: '继续' } })
+    } finally { scope.stop() }
+  })
+
+  it('retries the same logical card with its original id despite answer-key ordering', async () => {
+    const { runtime, client, scope } = await mountRuntime('paused')
+    try {
+      const original = client.request.bind(client)
+      let fail = true
+      client.request = async (method, params) => {
+        if (method === 'turn/resume' && fail) {
+          client.params.push({ method, params })
+          throw new Error('resume unavailable')
+        }
+        return original(method, params)
+      }
+      const text = 'Q1 同名问题：继续\nQ2 下一步：完成'
+      const answers = { a: { q1: '继续', q2: '完成' } }
+      await expect(runtime.approval.submitAnswer(text, answers)).rejects.toThrow('resume unavailable')
+      fail = false
+      await runtime.approval.submitAnswer(text, { a: { q2: '完成', q1: '继续' } })
+      const sent = client.params.filter(entry => entry.method === 'turn/resume')
+      expect(sent).toHaveLength(2)
+      expect(sent[1].params?.client_message_id).toBe(sent[0].params?.client_message_id)
+      expect(sent[1].params?.question_answers).toEqual(answers)
+    } finally { scope.stop() }
+  })
+
+  it('retains explicit card identity on a stale idle-to-paused fallback', async () => {
+    const { runtime, client, scope } = await mountRuntime('cancelled')
+    try {
+      const original = client.request.bind(client)
+      client.request = async (method, params) => {
+        if (method === 'turn/start') {
+          client.params.push({ method, params })
+          throw Object.assign(new Error('session has a paused turn'), { code: 'SESSION_PAUSED' })
+        }
+        return original(method, params)
+      }
+      const answers = { a: { q: '第一行\n第二行' } }
+      await runtime.approval.submitAnswer('Q1 同名问题：第一行\n第二行', answers)
+      const start = client.params.find(entry => entry.method === 'turn/start')
+      const resume = client.params.find(entry => entry.method === 'turn/resume')
+      expect(start?.params?.question_answers).toEqual(answers)
+      expect(resume?.params?.question_answers).toEqual(answers)
+      expect(resume?.params?.client_message_id).toBe(start?.params?.client_message_id)
+    } finally { scope.stop() }
+  })
+
+  it('rejects a genuinely failed question answer and leaves the draft intact', async () => {
+    const { runtime, client, scope } = await mountRuntime('paused')
+    try {
+      const original = client.request.bind(client)
+      client.request = async (method, params) => {
+        if (method === 'turn/resume') throw new Error('resume unavailable')
+        return original(method, params)
+      }
+      runtime.composerText.value = '未发送的草稿'
+      await expect(runtime.approval.submitAnswer('Q1 继续吗？：继续')).rejects.toThrow('resume unavailable')
+      expect(runtime.composerText.value).toBe('未发送的草稿')
+      expect(runtime.composer.submissions.value[0]?.state).toBe('failed')
+    } finally { scope.stop() }
   })
 
   it('never offers Continue for a terminated turn', async () => {
@@ -276,5 +392,46 @@ describe('the composer treats Stop as a pause', () => {
     expect(runtime.composer.actionMode.value).toBe('resume')
     expect(runtime.sessionActivity.value.resumableSubAgentNames).toEqual([])
     scope.stop()
+  })
+})
+
+describe('running question answers preserve identity through selected send route', () => {
+  it.each(['applied', 'server-queued', 'server-submitted', 'client-fallback', 'queue-mode', 'plain'] as const)('sends the correct card via %s', async (route) => {
+    const previousMode = coreSendBehaviorModeRef.value
+    setCoreSendBehaviorMode(route === 'queue-mode' ? 'queue' : 'guide')
+    const { runtime, client, scope } = await mountRuntime('running')
+    try {
+      runtime.composerText.value = '未发送的草稿'
+      const original = client.request.bind(client)
+      client.request = async (method, params) => {
+        if (method === 'turn/steer') {
+          client.methods.push(method)
+          client.params.push({ method, params })
+          if (route === 'server-queued') return { applied: false, queued: true }
+          if (route === 'server-submitted') return { applied: false, submitted: true, turn_id: 'new-turn' }
+          if (route === 'client-fallback') return { applied: false, reason: 'run_not_active' }
+          return { applied: true }
+        }
+        return original(method, params)
+      }
+      const text = 'Q1 同名问题：第一行\n第二行'
+      const answers = { 'second-group': { 'q1': '第一行\n第二行' } }
+      await runtime.approval.submitAnswer(text, route === 'plain' ? undefined : answers)
+      const steers = client.params.filter(x => x.method === 'turn/steer')
+      const queues = client.params.filter(x => x.method === 'queue/create')
+      expect(steers).toHaveLength(route === 'queue-mode' ? 0 : 1)
+      expect(queues).toHaveLength(['queue-mode', 'client-fallback'].includes(route) ? 1 : 0)
+      for (const sent of [...steers, ...queues]) {
+        expect(sent.params?.input).toEqual([{ type: 'text', text }])
+        expect(sent.params?.question_answers).toEqual(route === 'plain' ? undefined : answers)
+      }
+      if (route === 'client-fallback') {
+        expect(queues[0].params?.client_message_id).toBe(steers[0].params?.client_message_id)
+      }
+      expect(runtime.composerText.value).toBe('未发送的草稿')
+    } finally {
+      scope.stop()
+      setCoreSendBehaviorMode(previousMode)
+    }
   })
 })

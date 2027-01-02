@@ -945,6 +945,7 @@
               :part="part"
               :personal="personalAssistant"
               :disabled="decisionsDisabled"
+              :submit-question="submitQuestion"
               @submit="onQuestionSubmit"
               @skip="onQuestionSkip(part)"
             />
@@ -990,6 +991,7 @@
               :part="part"
               :personal="personalAssistant"
               :disabled="decisionsDisabled"
+              :submit-question="submitQuestion"
               @submit="onQuestionSubmit"
               @skip="onQuestionSkip(part)"
             />
@@ -1109,6 +1111,7 @@ import {
   X,
   type LucideIcon
 } from 'lucide-vue-next'
+import type { CoreQuestionSubmit } from '@/helpers/questionGroupAnswered'
 import CoreQuestionGroup from '@/components/CoreQuestionGroup.vue'
 import {
   assistantSegmentTurnId,
@@ -1207,6 +1210,7 @@ const props = withDefaults(
   subAgentRowsInert?: boolean
   /** user:“多界面分屏”+(来源聊天之外不允许向当前聊天误发审批决定)。 */
   decisionsDisabled?: boolean
+  submitQuestion?: CoreQuestionSubmit
     /** Automatically plot supported display-math formulas in final answers. */
     autoPlotMath?: boolean
   }>(),

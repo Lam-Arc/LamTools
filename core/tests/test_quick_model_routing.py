@@ -194,3 +194,32 @@ def test_ping_responses_wire_terminal_status(monkeypatch, status, reason, expect
         assert frames[-1] == {"done": True}
     assert calls == [True]
     assert len(recorded) == 1 and recorded[0].total_tokens == 16
+
+
+def test_ping_followup_has_original_image_and_alternating_roles_without_saved_session(tmp_path, monkeypatch, isolated_config_root):
+    write_config(isolated_config_root, "multimodal")
+    calls = []
+    async def stream(self, request):
+        calls.append(request)
+        yield LLMStreamEvent(kind="content_delta", content="follow-up")
+        yield LLMStreamEvent(kind="done")
+    monkeypatch.setattr(CoreHttpLLMClient, "stream", stream)
+    app = create_core_agent_http_app(model_id="chosen", core_db=tmp_path/"core.db",
+        data_dir=tmp_path/"data", work_root=tmp_path/"workspace")
+    with TestClient(app) as http:
+        remember_scene_model(SCENE_CHAT, "chosen")
+        before = http.get("/api/core/sessions").json()
+        body = {"text":"Why?", "image_url":"data:image/png;base64,AA==",
+                "history":[{"question":"What is this?", "answer":"A table"}]}
+        response = http.post("/api/core/quick/ask", json=body)
+        assert response.status_code == 200, response.text
+        assert len(calls) == 1
+        messages = calls[0].messages
+        assert [m.role for m in messages] == ["system", "user", "assistant", "user"]
+        assert messages[1].content[0]["text"] == "What is this?"
+        assert messages[1].content[1]["image_url"]["url"] == body["image_url"]
+        assert messages[2].content == "A table" and messages[3].content == "Why?"
+        assert http.get("/api/core/sessions").json() == before
+        response = http.post("/api/core/quick/ask", json={**body, "history": [{"question":"a"*25000,"answer":"b"*25000}]})
+        assert response.status_code == 422
+        assert len(calls) == 1

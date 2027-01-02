@@ -425,6 +425,7 @@ pub(crate) fn hydrate_body_refs_conn(
     items: &mut Map<String, Value>,
 ) -> Result<(), DbError> {
     let mut ref_targets: Vec<(String, String)> = Vec::new();
+    let mut ref_bounds: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     let mut max_seq: i64 = 0;
     let mut unbounded = false;
     for (map_id, val) in items.iter() {
@@ -446,6 +447,8 @@ pub(crate) fn hydrate_body_refs_conn(
         } else {
             unbounded = true;
         }
+        let bound = if ref_seq > 0 { ref_seq } else { i64::MAX };
+        ref_bounds.entry(target_iid.clone()).and_modify(|old| *old = (*old).max(bound)).or_insert(bound);
         ref_targets.push((map_id.clone(), target_iid));
     }
     if ref_targets.is_empty() {
@@ -469,7 +472,7 @@ pub(crate) fn hydrate_body_refs_conn(
     for chunk in unique_iids.chunks(200) {
         let placeholders = vec!["?"; chunk.len()].join(",");
         let sql = format!(
-            "SELECT seq, event_id, payload_json FROM core_app_events \
+            "SELECT seq, event_id, payload_json, item_id FROM core_app_events \
              WHERE thread_id = ? AND item_id IN ({placeholders}) AND method = ? AND seq <= ? \
              ORDER BY seq ASC"
         );
@@ -487,6 +490,12 @@ pub(crate) fn hydrate_body_refs_conn(
             let row_seq: i64 = row.get(0)?;
             let row_eid: String = row.get(1)?;
             let raw_payload: Option<String> = row.get(2)?;
+            let row_iid: String = row.get(3)?;
+            // The query uses a shared upper bound for efficiency, but each
+            // reference must reconstruct only through its own accepted event.
+            if row_seq > *ref_bounds.get(&row_iid).unwrap_or(&i64::MAX) {
+                continue;
+            }
             let mut payload: Value = match raw_payload {
                 Some(ref s) if !s.is_empty() => {
                     serde_json::from_str(s).unwrap_or_else(|_| json!({}))

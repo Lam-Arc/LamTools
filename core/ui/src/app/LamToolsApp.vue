@@ -27,7 +27,6 @@
     :platform="appRuntime.platform"
     :compact-chrome="appRuntime.platform !== 'mobile'"
     :require-left-sidebar="Boolean(sidebarNavView)"
-    :titlebar-left-sidebar="appRuntime.platform === 'desktop'"
     :class="{
       'workspace-shell--desktop-chat': appRuntime.platform === 'desktop' && !activePluginMode,
       'workspace-shell--mobile-chat-detail': mobileChatHeaderOpen,
@@ -49,7 +48,7 @@
     :show-sidebar-settings-action="appRuntime.platform === 'desktop'"
     :collapse-left-sidebar="appRuntime.platform === 'mobile' || Boolean(fullAreaView && !sidebarNavView)"
     :hide-main-header="Boolean(sidebarNavView)"
-    :show-drawer-toggle="!fullAreaView && !splitEnabled && appRuntime.platform !== 'mobile'"
+    :show-drawer-toggle="!fullAreaView && !splitEnabled && appRuntime.platform === 'web'"
     :show-right-panel="false"
     hide-app-rail
     :main-content-full-bleed="activePluginMode?.pluginId === 'workflow'"
@@ -84,23 +83,9 @@
         :open-model-settings="() => openSettings('models')"
         :open-speech-settings="commandShellPlatform === 'windows' ? () => openSettings('speech') : undefined" />
     </template>
-    <template v-if="appRuntime.platform !== 'mobile'" #window-controls="{ singleColumn, leftSidebar }">
+    <template v-if="appRuntime.platform !== 'mobile'" #window-controls="{ singleColumn }">
       <WindowControls :show-in-preview="props.showPreviewTitleBar">
-        <button
-          v-if="leftSidebar"
-          :ref="leftSidebar.setElement"
-          type="button"
-          class="btn btn--ghost project-sidebar-toggle window-left-sidebar-toggle"
-          data-project-sidebar-toggle
-          data-project-sidebar-placement="titlebar-right"
-          :aria-controls="leftSidebar.controls"
-          :aria-expanded="leftSidebar.expanded"
-          :aria-label="leftSidebar.label"
-          :title="leftSidebar.label"
-          @click="leftSidebar.toggle"
-        >
-          <PanelLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
-        </button>
+        <CoreContentRoot v-if="appRuntime.platform === 'desktop' && !sidebarNavView && !fullAreaView" :controller="workspace" :browser-entries="browserWorkspaceMenu" :select-layout="selectDesktopLayout" icon-only variant="axis" />
         <!-- user:“窄屏下这个东西去除”+(不在窄窗另设远程桌面文字键，复用设备连接入口)。 -->
         <CoreWorkspaceTabDrawer v-if="!singleColumn" :controller="workspace" />
       </WindowControls>
@@ -137,7 +122,7 @@
     <template v-if="appRuntime.platform === 'desktop'" #sidebar-footer>
       <div ref="realtimeFooterTarget" class="core-realtime-footer-target" data-realtime-footer-target></div>
     </template>
-    <template v-if="appRuntime.platform !== 'mobile' && !sidebarNavView && !fullAreaView" #root-entry>
+    <template v-if="appRuntime.platform !== 'mobile' && appRuntime.platform !== 'desktop' && !sidebarNavView && !fullAreaView" #root-entry>
       <CoreContentRoot :controller="workspace" :browser-entries="browserWorkspaceMenu" :select-layout="selectDesktopLayout" :icon-only="appRuntime.platform === 'desktop'" variant="axis" />
     </template>
 
@@ -478,7 +463,7 @@
           :auto-plot-math="activeAppModeKey === 'study:study'"
           @toggle-process="toggleProcess"
           @decision-select="approvalController.handleDecision"
-          @question-submit="handleQuestionSubmit"
+          :submit-question="handleQuestionSubmit"
           @question-skip="handleQuestionSkip"
           @fork-message="handleForkMessage"
           @rollback-message="handleRollbackMessage"
@@ -1229,10 +1214,6 @@ provide('lamtools-reference-notice', (message: string) => setRuntimeStatus(messa
 // Remote deliverables use the established transfer receipt + native save picker.
 // A cancelled picker retains the exact receipt so retry never retransfers bytes.
 const referenceSaveReceipts = new Map<string, { id: string; received: boolean }>()
-provide('sunday-question-submit', async (payload: Parameters<typeof handleQuestionSubmit>[0]) => {
-  if (!isProtagonistSession(activeSessionId.value || '')) throw new Error('会话已切换，请返回 Sunday 后重试')
-  await handleQuestionSubmit(payload)
-})
 provide('sunday-reference-save', async (path: string) => {
   const peer = appRuntime.capabilities.remote?.peer
   if (appRuntime.platform !== 'mobile' || !peer) return 'unavailable' as const
@@ -4710,12 +4691,16 @@ async function handleQuestionSubmit(payload: {
   // user:“Question UI 回答…恢复会话执行”+(组内一次性提交：拼成一条普通用户
   // 消息发出，已确认的答案随消息正文一起交给模型。)
   if (!payload.text.trim()) return
-  await approvalController.submitAnswer(payload.text)
+  await approvalController.submitAnswer(payload.text, payload.groupId ? { [payload.groupId]: payload.answers } : undefined)
 }
 
-async function handleQuestionSkip() {
+async function handleQuestionSkip(payload: { partId: string; groupId: string }) {
   // user:“跳过等于 done”+(跳过不是本地收起：交给恢复请求，后端关组并继续这一回合。)
-  await liveComposerController.skipQuestions()
+  try {
+    await liveComposerController.skipQuestions(payload)
+  } catch (cause) {
+    composerErrorText.value = cause instanceof Error ? cause.message : String(cause)
+  }
 }
 
 async function handlePendingDecisionSelect(payload: {
@@ -6737,7 +6722,7 @@ onUnmounted(() => {
 
 .core-personal-status-band { display: flex; justify-content: center; flex: 0 0 auto; min-width: 0; margin: 0 auto 8px; width: 100%; }
 .core-project-heading { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-.thread-header .core-project-context { margin: 0; flex: 0 1 auto; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--theme-main-text, currentColor) 68%, transparent); font-size: 12px; }
+.thread-header .core-project-context { margin: 0; flex: 0 1 auto; max-width: min(24ch, 38%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--theme-main-text, currentColor) 68%, transparent); font-size: 12px; }
 .thread-header .core-project-separator { margin: 0; flex: none; opacity: .4; }
 .core-project-heading .core-session-title-editor { min-width: 0; flex: 1; }
 </style>

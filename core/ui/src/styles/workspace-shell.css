@@ -352,37 +352,41 @@
     animation: app-rail-update-breathe calc(var(--dur-theme) * 3) var(--ease-out) infinite;
   }
 }
-/* user:“左侧的「标签页抽屉」使用圆形底包裹，设计与刚才的胶囊一致”+
-   “大小一致化，胶囊多大圆就多大”+
-   (同一套 1px 描边 + 墨黑/石英白填充；圆的直径直接取胶囊外高，
-    两枚控件并排时体积相同)。 */
+/* Match the independent native window controls. No circular plate. */
 [data-ws2-tab-drawer-trigger] {
-  --window-capsule-surface: var(--theme-window-capsule-fill);
-  /* user:“边再淡一点，（统一）”+(描边只用簇上那一条 --window-capsule-border，
-     和胶囊同一档；这里不再自己算 currentColor 的比例)。 */
-  /* 两份背景（填充面 + 描边环）收在一个变量里：悬停/按下时整体重申，
-     免得 .window-control-button:hover 的单层底色把描边环冲掉。 */
-  --window-capsule-paint:
-    linear-gradient(var(--window-capsule-surface), var(--window-capsule-surface)) padding-box,
-    linear-gradient(135deg, var(--window-capsule-border) 0%, var(--window-capsule-border) 48%, color-mix(in srgb, var(--window-capsule-border) 72%, #000) 100%) border-box;
-  width: var(--window-capsule-size);
-  height: var(--window-capsule-size);
-  border: 1px solid transparent;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--window-capsule-paint);
+  width: var(--window-control-size);
+  height: var(--window-control-size);
+  border: 0;
+  border-radius: var(--radius-sm);
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: transparent;
 }
-/* user:“标签页抽屉那个按钮，用和胶囊那边一样的悬停显示方式就行”+
-   (和胶囊里的窗口键同一档 hover：底色只抬 alpha-hover、图标拉满，描边环不变)。 */
 [data-ws2-tab-drawer-trigger]:is(:hover, :focus-visible, [aria-expanded='true']) {
-  --window-capsule-surface: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), var(--theme-window-capsule-fill));
-  background: var(--window-capsule-paint);
+  background: color-mix(in srgb, var(--theme-main-text) var(--alpha-hover), transparent);
   color: var(--theme-main-text);
 }
 [data-ws2-tab-drawer-trigger]:active {
-  --window-capsule-surface: color-mix(in srgb, var(--theme-main-text) var(--alpha-active), var(--theme-window-capsule-fill));
-  background: var(--window-capsule-paint);
-  color: var(--theme-main-text);
+  background: color-mix(in srgb, var(--theme-main-text) var(--alpha-active), transparent);
+}
+.window-controls [data-workspace-more] {
+  width: var(--window-control-size);
+  height: var(--window-control-size);
+  min-height: 0;
+  color: color-mix(in srgb, var(--theme-main-text) 72%, transparent);
+}
+.workspace-shell--desktop-chat .core-root-bento-anchor {
+  height: var(--window-cluster-height, 34px);
+}
+/* Account for the actual independent controls, including a narrow
+   window where the tab drawer is absent. */
+:root:has([data-native-window-controls]:not(.window-controls--preview)) {
+  --window-corner-width: calc(var(--window-control-size) * 4 + var(--window-control-gap) * 3 + var(--space-2) * 2 + var(--window-sidebar-control-width));
+}
+:root:has(.workspace-shell--single-column [data-native-window-controls]:not(.window-controls--preview)) {
+  --window-corner-width: calc(var(--window-control-size) * 3 + var(--window-control-gap) * 2 + var(--space-2) * 2 + var(--window-sidebar-control-width));
+}
+:root:has([data-window-controls]:not(.window-controls--preview) [data-workspace-more]) {
+  --window-sidebar-control-width: calc(var(--window-control-size) + var(--window-control-gap));
 }
 @media (prefers-reduced-motion: reduce) {
   .window-control-button { transition: none; }

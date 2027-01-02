@@ -139,14 +139,14 @@
 
 <script setup lang="ts">
 import SundayStatus from '@/components/SundayStatus.vue'
-import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Check, Copy  } from 'lucide-vue-next'
 // user:“询问卡右上角加一个复制图标按钮”+(复制正文整段拍成文本，走统一的剪贴板通道)。
 import { copyText } from '@/helpers/clipboard.ts'
 import { questionGroupCopyText } from '@/helpers/questionGroupCopy.ts'
 import { t } from '@/i18n/index.ts'
 import type { MessagePart } from '@/types.ts'
-import { answeredGroupAnswers, rememberAnsweredGroup } from '@/helpers/questionGroupAnswered.ts'
+import { answeredGroupAnswers, rememberAnsweredGroup, type CoreQuestionSubmit } from '@/helpers/questionGroupAnswered.ts'
 
 interface QuestionOption {
   label: string
@@ -164,7 +164,7 @@ interface QuestionItem {
 }
 
 // user:“确保视觉、功能和交互不退化”+(只读消息禁用问题选项及提交，同时保留原有运行态禁用)。
-const props = defineProps<{ part: MessagePart; disabled?: boolean; personal?: boolean }>()
+const props = defineProps<{ part: MessagePart; disabled?: boolean; personal?: boolean; submitQuestion?: CoreQuestionSubmit }>()
 const emit = defineEmits<{
   submit: [payload: { partId: string; groupId: string; text: string; answers: Record<string, string> }]
   skip: []
@@ -175,7 +175,6 @@ const custom = reactive<Record<string, string>>({})
 const multiline = reactive<Record<string, boolean>>({})
 const bursting = reactive<Record<string, boolean>>({})
 
-const submitPersonal = inject<((payload: { partId: string; groupId: string; text: string; answers: Record<string,string> }) => Promise<void>) | undefined>('sunday-question-submit',undefined)
 const submittingAnswer = ref(false)
 const submitError = ref('')
 const submitted = ref(false)
@@ -482,9 +481,10 @@ async function submit() {
   const payload = { partId: props.part.id, groupId: groupId.value, text: lines.join('\n'), answers }
   const generation = groupGeneration
   submitError.value = ''
-  if (props.personal && submitPersonal) {
+  const submitQuestion = props.submitQuestion
+  if (submitQuestion) {
     submittingAnswer.value = true
-    try { await submitPersonal(payload) }
+    try { await submitQuestion(payload) }
     catch (error) {
       if (generation === groupGeneration) submitError.value = error instanceof Error ? error.message : String(error)
       return
@@ -515,7 +515,7 @@ async function submit() {
     }, 500)
   }, 300)
 
-  if (!props.personal || !submitPersonal) emit('submit', payload)
+  if (!submitQuestion) emit('submit', payload)
 }
 
 function expand() {

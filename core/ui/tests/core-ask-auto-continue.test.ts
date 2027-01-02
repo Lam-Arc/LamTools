@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { selectPendingCoreDecisions } from '../src/appServer/pendingDecisions'
 import MessageView from '../src/components/MessageView.vue'
+import ChatThread from '../src/components/ChatThread.vue'
+import { flushPromises } from '@vue/test-utils'
 import { resetAnsweredGroups } from '../src/helpers/questionGroupAnswered'
 import type { CoreMessage, MessagePart } from '../src/types'
 import { createFakeTransport } from './fake-transport'
@@ -42,10 +44,9 @@ function render(parts: MessagePart[], personalSubmit?: (payload: unknown) => Pro
   const transport = createFakeTransport()
   const send = vi.spyOn(transport, 'send')
   const wrapper = mount(MessageView, {
-    props: { msg: message(parts), transport, turnStatus: 'paused', personalAssistant: !!personalSubmit },
+    props: { msg: message(parts), transport, turnStatus: 'paused', personalAssistant: !!personalSubmit, submitQuestion: personalSubmit },
     global: {
       stubs: { teleport: true },
-      provide: personalSubmit ? { 'sunday-question-submit': personalSubmit } : {},
     },
   })
   onTestFinished(() => wrapper.unmount())
@@ -145,5 +146,36 @@ describe('questions stay pending until the user acts', () => {
     expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0])
     expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('answered')
     expectNoAction()
+  })
+})
+
+describe('question receipts are acknowledged by the owning conversation', () => {
+  it.each([false, true])('waits for a successful backend answer (personal=%s)', async personal => {
+    let reject!: (reason: Error) => void
+    const deferred = new Promise<void>((_, fail) => { reject = fail })
+    const submit = vi.fn().mockReturnValueOnce(deferred).mockResolvedValue(undefined)
+    const props = { messages: [message([group()])], transport: createFakeTransport(), personalAssistant: personal, submitQuestion: submit }
+    const wrapper = mount(ChatThread, { props, global: { stubs: { teleport: true } } })
+    onTestFinished(() => wrapper.unmount())
+    await wrapper.get('.question-group__choice').trigger('click')
+    await wrapper.get('[data-question-submit]').trigger('click')
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('pending')
+    expect(wrapper.get('[data-question-submit]').attributes('disabled')).toBeDefined()
+    reject(new Error('连接中断'))
+    await flushPromises()
+    expect(wrapper.get('.question-group__submit-error').text()).toBe('连接中断')
+    await vi.advanceTimersByTimeAsync(OLD_WINDOW * 2)
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.question-group__choice').attributes('aria-pressed')).toBe('true')
+    const reopened = mount(ChatThread, { props, global: { stubs: { teleport: true } } })
+    onTestFinished(() => reopened.unmount())
+    expect(reopened.get('[data-question-group]').attributes('data-state')).toBe('pending')
+    await wrapper.get('[data-question-submit]').trigger('click')
+    await flushPromises()
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0])
+    expect(submit.mock.calls[0][0]).toEqual({ partId: 'part', groupId: 'g1', answers: { q1: '继续' }, text: 'Q1 继续吗？：继续' })
+    expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('answered')
+    expect(wrapper.emitted('question-submit')).toBeUndefined()
   })
 })

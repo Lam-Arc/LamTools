@@ -632,7 +632,7 @@ fn apply_pointer_mode(
         "passthrough" => false,
         _ => {
             let was_ignoring = applied.load(Ordering::SeqCst);
-            let pad = if was_ignoring { 0.0 } else { 28.0 };
+            let pad = if was_ignoring || mode == "card" { 0.0 } else { 28.0 };
             rects_slot
                 .lock()
                 .map(|rects| rects.iter().any(|rect| point_in_rect_padded(cx, cy, rect, pad)))
@@ -1153,6 +1153,11 @@ pub fn pet_ping_set_interactive_rects(app: AppHandle, rects: Vec<[f64; 4]>) -> R
 #[tauri::command]
 pub async fn pet_ping_set_input_mode(app: AppHandle, mode: String) -> Result<(), String> {
     let capture = mode == "capture";
+    let card_focus = mode == "card-focus";
+    let card = mode == "card" || card_focus;
+    // Card typing needs activation but MUST NOT use capture mode: the rest
+    // of the desktop remains click-through using ordinary hit rectangles.
+    let mode = if card { "card".to_string() } else { mode };
     {
         let state = app.state::<PetState>();
         *state
@@ -1165,10 +1170,13 @@ pub async fn pet_ping_set_input_mode(app: AppHandle, mode: String) -> Result<(),
     }
     #[cfg(windows)]
     if let Some(window) = app.get_webview_window(PING_OVERLAY_LABEL) {
-        let _ = platform::set_overlay_activatable(&window, capture);
-        if capture {
+        let _ = platform::set_overlay_activatable(&window, capture || card);
+        if capture || card_focus {
             let _ = window.show();
             let _ = window.set_focus();
+            if card_focus {
+                let _ = platform::focus_webview_child(&window);
+            }
         }
     }
     Ok(())

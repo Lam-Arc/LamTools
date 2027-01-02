@@ -574,6 +574,23 @@ class MemoryResumeSupervisor:
             detail = failure.get("message") if isinstance(failure, dict) else failure
             return str(detail or "start refused")
         result = response.get("result") if isinstance(response, dict) else None
+        if kind == "member-wake":
+            events = result.get("events") if isinstance(result, dict) else None
+            if not isinstance(events, list) or not any(
+                isinstance(event, dict) and event.get("method") == "turn/accepted"
+                for event in events
+            ):
+                return "missing durable turn receipt"
+            # Admission can return a successful RPC containing an acceptance
+            # and the immediate runtime-start failure. No model received the
+            # mailbox report in that case; leave it pending for a fresh wake.
+            for event in events:
+                if not isinstance(event, dict) or event.get("method") != "core/runItem":
+                    continue
+                item = event.get("payload")
+                detail = item.get("payload") if isinstance(item, dict) else None
+                if isinstance(detail, dict) and detail.get("raw_end_reason") == "runtime_start_failed":
+                    return str(detail.get("message") or "runtime start failed")
         if client_message_id and not (isinstance(result, dict) and result.get("events")):
             return "missing durable turn receipt"
         return ""

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 # user:“拆分后依旧很大”+(按业务职责分组，保留兼容入口，避免大文件再次集中。)
 
+from copy import deepcopy
 import uuid
 from typing import Any
 from lamtools_core.runtime.goal_continuation import goal_continuation_text
@@ -261,6 +262,8 @@ async def _dispatch_next_queue_item(
             ):
                 if key in runtime_snapshot:
                     runtime_start[key] = runtime_snapshot[key]
+            if isinstance(queued.get("question_answers"), dict):
+                runtime_start["question_answers"] = deepcopy(queued["question_answers"])
             return [*cleanup_events, *envelopes], runtime_start
         except BaseException:
             context.host.runtime_task_registry.release_run(thread_id, run_id=turn_id)

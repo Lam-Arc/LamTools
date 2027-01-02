@@ -96,4 +96,61 @@ describe('生产 Ping 环', () => {
     expect(input.save).not.toHaveBeenCalled()
     expect(input.openSessionPicker).not.toHaveBeenCalled()
   })
+  it('会话子环对齐同侧水平轴，而不是随最上方或最下方项目倾斜', async () => {
+    const setPingTarget = vi.fn()
+    const input = deps({
+      getHost: () => ({ setPingTarget }) as unknown as ReturnType<PingRuntimeDeps['getHost']>,
+      listProjects: async () => Array.from({ length: 7 }, (_, i) => ({ id: 'p' + i, name: '项目' + i })),
+      listSessions: async projectId => Array.from({ length: 6 }, (_, i) => ({ id: projectId + 's' + i, title: '会话' + i })),
+    })
+    input.config.ping.sectors = [sector({ id: 'switch', kind: 'switch' })]
+    for (let i = 0; i < 7; i++) {
+      const ping = createPingRuntime(input)
+      ping.openRing(500, 500)
+      const parent = pointAt(ping.ring, input.config.ping.radius, Math.PI / 2)
+      ping.onCursorMoved(parent.x, parent.y)
+      await vi.waitFor(() => expect(ping.tiers.l2.visible).toBe(true))
+      const { l2, l3 } = ping.tiers
+      const a = l2.start + l2.slots.slice(0, i).reduce((sum, v) => sum + v, 0) + l2.slots[i] / 2
+      const project = pointAt(ping.ring, l2.radius, a)
+      ping.onCursorMoved(project.x, project.y)
+      await vi.waitFor(() => expect(l3.projectId).toBe('p' + i))
+      expect(Math.sin(l3.start + l3.span / 2)).toBeCloseTo(0, 8)
+      expect(l3.radius - l3.width / 2).toBeCloseTo(l2.radius + l2.width / 2 + 8, 8)
+      // Actual ray hit-testing and selected target, including edge projects.
+      const session = pointAt(ping.ring, l3.radius, l3.start + l3.slots[0] / 2)
+      ping.onCursorMoved(session.x, session.y)
+      expect(l3.hovered).toBe('session:p' + i + 's0')
+      await ping.commitRing(session.x, session.y)
+      expect(setPingTarget).toHaveBeenLastCalledWith('p' + i, 'p' + i + 's0')
+    }
+    expect(setPingTarget).toHaveBeenCalledTimes(7)
+  })
+
+  it('快速切换项目时，较旧请求不得覆盖水平会话环或已关闭的轮盘', async () => {
+    const waiting = new Map<string, (s: {id: string, title: string}[]) => void>()
+    const input = deps({
+      listProjects: async () => [{id: 'a', name: 'A'}, {id: 'b', name: 'B'}],
+      listSessions: id => new Promise(resolve => waiting.set(id, resolve)),
+    })
+    input.config.ping.sectors = [sector({ id: 'switch', kind: 'switch' })]
+    const ping = createPingRuntime(input)
+    ping.openRing(500,500)
+    const parent = pointAt(ping.ring, input.config.ping.radius, Math.PI/2)
+    ping.onCursorMoved(parent.x,parent.y)
+    await vi.waitFor(() => expect(ping.tiers.l2.visible).toBe(true))
+    const {l2,l3} = ping.tiers
+    for (let i=0;i<2;i++) {
+      const p = pointAt(ping.ring,l2.radius,l2.start+l2.slots[0]*i+l2.slots[i]/2)
+      ping.onCursorMoved(p.x,p.y)
+    }
+    waiting.get('b')!([{id:'bs',title:'B session'}])
+    await vi.waitFor(() => expect(l3.projectId).toBe('b'))
+    waiting.get('a')!([{id:'as',title:'A session'}])
+    await Promise.resolve()
+    expect(l3.projectId).toBe('b')
+    ping.cancelRing()
+    expect(l3.visible).toBe(false)
+  })
+
 })

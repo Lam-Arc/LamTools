@@ -83,3 +83,37 @@ async def test_queue_edit_cannot_recreate_an_item_dispatched_between_read_and_wr
     finally:
         context.runtime_task_registry.clear()
         await db.close()
+
+
+async def test_stale_guide_after_completion_wakes_existing_queue_once(tmp_path, monkeypatch):
+    from lamtools_core.app.live.queue import handle_queue_guidance_operation
+    db = await open_core_app_db(tmp_path / "queue.db")
+    context = context_for(db)
+    start = AsyncMock()
+    try:
+        await seed_transcript(db, tmp_path)
+        item = await enqueue(context)
+        monkeypatch.setattr(runtime_tasks, "_start_runtime_task", start)
+        params = {"thread_id": "source", "turn_id": "old-turn", "queue_item_id": item,
+                  "include_snapshot": False}
+        edited = await handle_queue_guidance_operation(
+            request_id=2, context=context, params={**params, "text": "draft"})
+        assert edited.response["result"]["applied"] is False
+        await asyncio.wait_for(wait_live_background_tasks(), 5)
+        start.assert_not_awaited()
+        assert [q["queue_item_id"] for q in (await metadata(db))["queue"]] == [item]
+        result = await handle_queue_guidance_operation(request_id=3, context=context, params=params)
+        assert result.response["result"]["applied"] is False
+        await asyncio.wait_for(wait_live_background_tasks(), 5)
+        start.assert_awaited_once()
+        assert start.await_args.kwargs["runtime_start"]["text"] == "original"
+        await handle_queue_guidance_operation(request_id=4, context=context, params=params)
+        await asyncio.wait_for(wait_live_background_tasks(), 5)
+        start.assert_awaited_once()
+        async with db.session_factory() as session:
+            events = await db.event_store.list_thread(session, thread_id="source")
+        assert sum(e.method == "queue/itemDispatched" and e.item_id == item for e in events) == 1
+        assert not any(e.method == "turn/steered" for e in events)
+    finally:
+        context.runtime_task_registry.clear()
+        await db.close()

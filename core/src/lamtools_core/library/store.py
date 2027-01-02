@@ -400,7 +400,7 @@ class FileAssetStore:
             identity = await asyncio.to_thread(identity_for, normalize_path(new_path))
         except OSError:
             return None
-        async with self.session_factory() as db:
+        async def write(db: Any) -> dict[str, Any] | None:
             row = await db.get(CoreFileAsset, asset_id)
             if row is None:
                 return None
@@ -418,7 +418,25 @@ class FileAssetStore:
                     row.note = other.note
                 if not row.display_name:
                     row.display_name = other.display_name
+                # Keep existing manual collections when the duplicate is merged.
+                # Transfer only memberships not already attached to the survivor.
+                memberships = (await db.execute(
+                    select(CoreFileCollectionItem).where(
+                        CoreFileCollectionItem.asset_id.in_([row.asset_id, other.asset_id])
+                    )
+                )).scalars().all()
+                existing = {item.collection_id for item in memberships if item.asset_id == row.asset_id}
+                for item in memberships:
+                    if item.asset_id != other.asset_id:
+                        continue
+                    if item.collection_id in existing:
+                        await db.delete(item)
+                    else:
+                        item.asset_id = row.asset_id
                 await db.delete(other)
+                # Release the unique identity before updating the surviving row.
+                # Both flushes are part of the same rollback-safe transaction.
+                await db.flush()
             row.identity_key = identity.identity_key
             row.identity_kind = identity.identity_kind
             row.volume_serial = identity.volume_serial
@@ -434,9 +452,10 @@ class FileAssetStore:
             row.missing_since = None
             row.last_seen_at = datetime.now()
             row.updated_at = datetime.now()
-            payload = asset_to_dict(row)
-            await db.commit()
-            return payload
+            await db.flush()
+            return asset_to_dict(row)
+
+        return await self.write_coordinator.run(write)
 
     # -- collections ---------------------------------------------------
     async def list_collections(self) -> list[dict[str, Any]]:

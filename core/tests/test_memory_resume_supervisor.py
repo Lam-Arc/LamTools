@@ -683,7 +683,7 @@ async def test_member_wake_does_not_block_other_threads_behind_a_slow_wake(
             second_started.set()
 
         class _Outcome:
-            response: dict[str, Any] = {"result": {}}
+            response: dict[str, Any] = {"result": {"events": [{"method": "turn/accepted"}]}}
 
         return _Outcome()
 

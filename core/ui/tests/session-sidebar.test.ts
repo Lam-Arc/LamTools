@@ -575,12 +575,9 @@ describe('SessionSidebar sections', () => {
   it('keeps project and session actions quiet until their row is active', () => {
     const css = readFileSync(resolve(import.meta.dirname, '../src/styles/session-sidebar.css'), 'utf8')
 
-    expect(css).toMatch(/\.project-btns \{[\s\S]*?position: absolute;[\s\S]*?opacity: 0;[\s\S]*?pointer-events: none;/)
-    // 「···」是行内浮层：不占项目名的布局空间（不得回到 flex 占位）。
-    expect(css).not.toMatch(/\.project-btns \{[^}]*flex: 0 0 28px/)
-    expect(css).toMatch(/\.project-block:hover \.project-btns,[\s\S]*?\.project-btns:has\(\.project-menu-button\[aria-expanded="true"\]\)/)
-    // 有新建入口时「···」让出最右一格，不压住新建图标。
-    expect(css).toMatch(/\.project-row\.has-project-new-session \.project-btns \{[\s\S]*?right: calc\(var\(--sidebar-icon-size\) \+ var\(--sidebar-item-gap\)\);/)
+    expect(css).toMatch(/\.project-btns \{[^}]*position: relative;[^}]*flex: 0 0 var\(--sidebar-icon-size\);[^}]*opacity: 0;[^}]*pointer-events: none;/)
+    expect(css).not.toContain('.project-btns::before')
+    expect(css).toMatch(/\.project-row:hover \.project-btns,[\s\S]*?\.project-btns:has\(\.project-menu-button\[aria-expanded="true"\]\)/)
     expect(css).not.toContain('.conversation-hover-actions')
     expect(css).not.toContain('.session-context-menu')
     expect(css).not.toContain('.session-export-menu')

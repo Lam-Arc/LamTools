@@ -267,37 +267,20 @@
 .project-name.clickable { cursor: pointer; }
 .project-name.clickable:hover strong { color: var(--sidebar-text-primary); }
 
-/* 「···」是行内浮层：绝对定位悬于项目名尾部，不占布局空间、不挤压项目名；
-   底衬向右渐隐到面板底色，保证被压住的文字尾部可读。 */
+/* Reserve a stable inline action slot. Hover only changes opacity, not
+   row geometry or text/background paint. No solid gradient overlay. */
 .project-btns {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
+  position: relative;
+  flex: 0 0 var(--sidebar-icon-size);
   display: flex;
   align-items: center;
-  gap: var(--sidebar-item-gap);
+  justify-content: center;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
-.project-btns::before {
-  content: "";
-  position: absolute;
-  top: -4px;
-  bottom: -4px;
-  left: -18px;
-  right: -4px;
-  z-index: -1;
-  background: linear-gradient(90deg, transparent, var(--theme-main-background) 42%);
-}
 .project-menu-button {
   flex: 0 0 auto;
-}
-/* user:“把“新建会话”按钮放在项目最右侧，它的左侧是“三个点更多”按钮”+
-   (行内最右常驻该项目的“新建会话”图标；「···」浮层整体让出这一格，悬停时贴在它左侧)。 */
-.project-row.has-project-new-session .project-btns {
-  right: calc(var(--sidebar-icon-size) + var(--sidebar-item-gap));
 }
 /* user:“新建会话的那个图标，可以把它稍微调小一点吗？再换一个更圆润一点的图标”+
    (新建入口换成圆形气泡加号，图标比同排的「···」小一档，按钮的点击范围保持不变)。 */
@@ -305,8 +288,8 @@
   width: 15px;
   height: 15px;
 }
-.project-block:hover .project-btns,
-.project-block:focus-within .project-btns,
+.project-row:hover .project-btns,
+.project-row:focus-within .project-btns,
 .project-btns:has(.project-menu-button[aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
@@ -668,10 +651,6 @@
   .project-action.project-new-session svg {
     width: var(--sidebar-icon-size);
     height: var(--sidebar-icon-size);
-  }
-  /* 手机上新建入口是 44px 触摸靶，浮层让位也要按 44px 算，不能再压住它。 */
-  .project-row.has-project-new-session .project-btns {
-    right: calc(44px + var(--sidebar-item-gap));
   }
   .conversation,
   .conversation-select {

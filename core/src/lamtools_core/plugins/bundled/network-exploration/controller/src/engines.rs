@@ -1209,7 +1209,7 @@ impl Controller {
         let saved = self.saved.downloads.clone();
         let mut recovered = 0;
         for row in saved {
-            if row["backend"] == "pinned_http" { continue; }
+            if row["backend"] == "pinned_http" || row["discarded"] == true { continue; }
             // user:“优化现有的，但是不加新功能”+(源站已明确拒绝续传时，重启保留失败原因和原文件，不重新排为暂停任务。)
             if matches!(row["status"].as_str(), Some("complete" | "removed"))
                 || (row["status"] == "error" && row["errorCode"] == ARIA_NO_RESUME)
@@ -1261,7 +1261,9 @@ impl Controller {
     }
     pub async fn download_snapshot(&mut self) -> Reply {
         let result = self.engines.downloads().await?;
-        let active = result["tasks"].as_array().cloned().unwrap_or_default();
+        let mut active = result["tasks"].as_array().cloned().unwrap_or_default();
+        active.retain(|task| !self.saved.downloads.iter()
+            .any(|row| row["gid"] == task["gid"] && row["discarded"] == true));
         let mut changed = false;
         for task in &active {
             if let Some(row) = self
@@ -1341,7 +1343,7 @@ impl Controller {
     async fn retry_download(&mut self, gid: &str) -> Reply {
         let row = self.saved.downloads.iter().find(|row| row["gid"] == gid).cloned()
             .ok_or("任务不存在")?;
-        if row["status"] != "error" && !(row["source"] == "model" && row["status"] == "removed") {
+        if row["discarded"] == true || (row["status"] != "error" && !(row["source"] == "model" && row["status"] == "removed")) {
             return Err("只有失败的下载可以重试".into());
         }
         if row["errorCode"] == ARIA_NO_RESUME {
@@ -1377,7 +1379,60 @@ impl Controller {
         let _ = self.download_snapshot().await;
         Ok(json!({"result":result}))
     }
+    // Retire the exact model transfer before the library unlinks its files.
+    // Do not use aria2 cancellation on a failed/removed transfer: it is already terminal.
+    async fn discard_model_download(&mut self, p: &Value) -> Reply {
+        let gid = p["gid"].as_str().ok_or("缺少任务 ID")?;
+        let index = self.saved.downloads.iter().position(|row| row["gid"] == gid)
+            .ok_or("任务不存在")?;
+        let row = self.saved.downloads[index].clone();
+        let terminal = |state: &Value| matches!(state.as_str(), Some("complete" | "removed" | "error"));
+        if row["source"] != "model" || row["backend"] == "pinned_http"
+            || row["directory"] != p["directory"] || row["filename"] != p["filename"]
+            || row["sha256"].as_str().unwrap_or("") != p["sha256"].as_str().unwrap_or("")
+            || !terminal(&row["status"]) {
+            return Err("模型下载归属或状态已变化".into());
+        }
+        if self.saved.downloads.iter().any(|other| other["gid"] != gid
+            && other["discarded"] != true && other["status"] != "complete"
+            && other["filename"].as_str().zip(row["filename"].as_str())
+                .is_some_and(|(a,b)| a.eq_ignore_ascii_case(b))
+            && other["directory"].as_str().zip(row["directory"].as_str())
+                .is_some_and(|(a,b)| same_target(a, std::path::Path::new(b)))) {
+            return Err("另有可恢复的下载任务".into());
+        }
+        if row["discarded"] == true {
+            return Ok(json!({"discarded":gid}));
+        }
+        // The controller serializes every transfer action. Re-read engine state
+        // inside that transaction, rather than depending on the UI's snapshot.
+        let state = self.engines.downloads().await?;
+        if state["running"] == true {
+            match self.engines.aria_rpc_outcome("tellStatus", vec![json!(gid), json!(["status"])]).await {
+                Ok(result) if terminal(&result["status"]) => {
+                    self.engines.aria_rpc("removeDownloadResult", vec![json!(gid)]).await?;
+                }
+                Ok(_) => return Err("此下载仍在运行，请先取消下载".into()),
+                Err(AriaRpcError::Rejected) if state["tasks"].as_array()
+                    .is_some_and(|tasks| !tasks.iter().any(|task| task["gid"] == gid)) => {}
+                Err(error) => return Err(error.message().into()),
+            }
+        }
+        self.saved.downloads[index]["status"] = json!("removed");
+        self.saved.downloads[index]["discarded"] = json!(true);
+        if let Err(error) = self.persist() {
+            self.saved.downloads[index] = row;
+            return Err(error);
+        }
+        Ok(json!({"discarded":gid}))
+    }
     pub async fn transfer_action(&mut self, p: Value) -> Reply {
+        if p["action"] == "discard_model" {
+            return self.discard_model_download(&p).await;
+        }
+        if self.saved.downloads.iter().any(|row| row["gid"] == p["gid"] && row["discarded"] == true) {
+            return Err("此下载已删除，不可恢复".into());
+        }
         if let Some(index) = self.saved.downloads.iter().position(|row| {
             row["gid"] == p["gid"] && row["backend"] == "pinned_http"
         }) {
@@ -1487,6 +1542,35 @@ mod tests {
         assert!(aria_error_text("24").contains("认证"));
         assert!(aria_error_text("999").contains("重试"));
     }
+    #[tokio::test]
+    async fn discarded_model_never_retries_or_recovers_after_restart() {
+        let dir = std::env::temp_dir().join(format!("discard-model-{}", uuid::Uuid::new_v4()));
+        let mut controller = Controller::new(dir.clone()).unwrap();
+        let gid = "0123456789abcdef";
+        let model = dir.join("model.gguf");
+        std::fs::write(&model, b"partial").unwrap();
+        controller.saved.downloads.push(json!({"gid": gid, "source": "model",
+            "directory":dir,"filename":"model.gguf","sha256":"","status":"error"}));
+        let mut request = json!({"gid":gid,"action":"discard_model","directory":dir,"filename":"wrong.gguf"});
+        assert!(controller.transfer_action(request.clone()).await.is_err());
+        request["filename"] = json!("model.gguf");
+        controller.saved.downloads[0]["status"] = json!("active");
+        assert!(controller.transfer_action(request.clone()).await.is_err());
+        controller.saved.downloads[0]["status"] = json!("error");
+        assert_eq!(controller.transfer_action(request.clone()).await.unwrap()["discarded"],gid);
+        assert_eq!(controller.transfer_action(request).await.unwrap()["discarded"],gid);
+        assert_eq!(std::fs::read(&model).unwrap(), b"partial");
+        drop(controller);
+        let mut reopened = Controller::new(dir.clone()).unwrap();
+        assert_eq!(reopened.recover_downloads().await.unwrap()["recovered"],0);
+        assert!(reopened.transfer_action(json!({"gid":gid,"action":"retry"})).await.is_err());
+        assert!(reopened.transfer_action(json!({"gid":gid,"action":"resume"})).await.is_err());
+        let list = reopened.download_snapshot().await.unwrap();
+        assert_eq!(list["tasks"][0]["status"],"removed");
+        assert_eq!(list["tasks"][0]["discarded"],true);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[tokio::test]
     async fn transfer_recovery_keeps_non_resumable_errors_and_original_files() {
         let dir = std::env::temp_dir().join(format!("download-recovery-{}", uuid::Uuid::new_v4()));

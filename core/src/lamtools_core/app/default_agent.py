@@ -455,68 +455,16 @@ def create_core_agent_operations(
         优先级的提问终止方式：先把仍打开的提问组收束，再照常开启这一轮。组记录
         保留在原位置，卡片仍可追加回答。)
         """
-        if runtime_state_store is None or not thread_id:
-            return
         if is_continuation or origin in {"member_wake", "turn_resume"}:
             return
-        state = await runtime_state_store.get(thread_id)
-        if state is None or not isinstance(state.metadata, dict):
-            return
-        groups = state.metadata.get("question_groups")
-        if not isinstance(groups, list) or not groups:
-            return
-        from .live.question_groups import close_pending_question_groups
-
-        # user:“已确认但尚未提交的回答应与该消息一并携带”+(输入栏回答没有结构化
-        # 参数，按界面拼出的 `Q<n> <题目>：<回答>` 行回填题级状态；组在同一次
-        # 落库里关闭。关闭动作与「跳过」共用一处实现，只靠 closed_reason 区分。)
-        resolved: dict[str, Any] = dict(answers) if isinstance(answers, dict) else {}
-        if not resolved and message:
-            for group in groups:
-                if not isinstance(group, dict):
-                    continue
-                parsed = _question_answers_from_message(message, group)
-                if isinstance(parsed, dict):
-                    resolved[str(group.get("group_id") or "")] = parsed
-        closed_groups: list[dict[str, Any]] = []
-        closed = close_pending_question_groups(
-            state,
-            reason="user_message",
-            answers=resolved or None,
-            closed_out=closed_groups,
+        from .live.question_groups import commit_question_groups
+        await commit_question_groups(
+            store=runtime_state_store, thread_id=thread_id, reason="user_message",
+            message=message, answers=answers,
+            db_session_factory=db_session_factory, app_event_store=app_event_store,
+            thread_snapshot_store=thread_snapshot_store, app_event_hub=app_event_hub,
+            write_coordinator=write_coordinator,
         )
-        if closed:
-            await runtime_state_store.save(state)
-            # user:“根据模型的回复它确实收到了我的回答”+(关闭必须成为可投影的事实：
-            # 同一 run_id + call_id 再发一次 question 事件，投影就会更新原来那张卡，
-            # 而不是让它在刷新后退回"待回答"。)
-            for group in closed_groups:
-                # 关闭事实走这一处既有的"落库 + 广播"通道：投影从事件存储读到它，
-                # 才能把原卡从 waiting 改成已完成并带上答案。
-                await _persist_core_event_live(
-                    CoreEvent(
-                        name="runtime.question_group",
-                        category="decision",
-                        payload={
-                            "group_id": str(group.get("group_id") or ""),
-                            "call_id": str(group.get("call_id") or ""),
-                            "run_id": str(group.get("run_id") or ""),
-                            "questions": list(group.get("questions") or []),
-                            "status": "done",
-                            "closed_reason": str(group.get("closed_reason") or ""),
-                            "asked_at_ms": int(group.get("asked_at_ms") or 0),
-                        },
-                        session_id=thread_id,
-                        run_id=str(group.get("run_id") or state.run_id or ""),
-                        tags=["question"],
-                    ),
-                    thread_id=thread_id,
-                    db_session_factory=db_session_factory,
-                    app_event_store=app_event_store,
-                    thread_snapshot_store=thread_snapshot_store,
-                    app_event_hub=app_event_hub,
-                    write_coordinator=write_coordinator,
-                )
 
     async def finish_turn_events(events, *, thread_id: str, work_root: Path, publish_resumed: bool = False):
         """One terminal event-to-storage boundary for both runtime entry points."""
@@ -570,18 +518,7 @@ def create_core_agent_operations(
         ).strip() == "turn_resume"
         if not message and not is_continuation and not request.payload.get("attachment_ids"):
             return OperationResult(name=request.name, status="error", payload={"error": "message is required"})
-        raw_answers = request.payload.get("question_answers")
-        await _close_question_groups_for_user_message(
-            thread_id=thread_id,
-            message=message,
-            origin=str(
-                request.payload.get("origin")
-                or request.payload.get("turn_origin")
-                or ""
-            ),
-            is_continuation=is_continuation,
-            answers=raw_answers if isinstance(raw_answers, dict) else None,
-        )
+        original_user_message = message
         from lamtools_core.sub_agent_supervisor import (
             acknowledge_parent_mailbox,
             drain_parent_mailbox,
@@ -664,6 +601,26 @@ def create_core_agent_operations(
             if recovered_steering and not is_continuation:
                 prior = "\n\n".join(item["content"] for item in recovered_steering)
                 message = f"[Previously accepted steering not yet checkpointed]\n{prior}\n\n[Current user input]\n{message}"
+        if recovered_steering and not is_continuation:
+            from .steering import merge_guidance_question_answers
+            prior_answers = merge_guidance_question_answers(recovered_steering)
+            if prior_answers:
+                await _close_question_groups_for_user_message(
+                    thread_id=thread_id, origin="", is_continuation=False,
+                    answers=prior_answers,
+                )
+        raw_answers = request.payload.get("question_answers")
+        await _close_question_groups_for_user_message(
+            thread_id=thread_id,
+            message=original_user_message,
+            origin=str(
+                request.payload.get("origin")
+                or request.payload.get("turn_origin")
+                or ""
+            ),
+            is_continuation=is_continuation,
+            answers=raw_answers if isinstance(raw_answers, dict) else None,
+        )
         goal_for_execution = None
         if goal_id:
             if goal_manager is None:
@@ -938,7 +895,11 @@ def create_core_agent_operations(
                         runtime_task_registry.inject_guidance(
                             thread_id, guidance_text, run_id=guidance_run_id,
                             guidance_id=item["id"],
-                            metadata={"attachment_ids": attachment_ids} if attachment_ids else {},
+                            metadata={
+                                **({"attachment_ids": attachment_ids} if attachment_ids else {}),
+                                **({"question_answers": item["question_answers"]}
+                                   if isinstance(item.get("question_answers"), dict) else {}),
+                            },
                         )
                 await admit_goal_execution()
                 kernel_result = await kernel.run(

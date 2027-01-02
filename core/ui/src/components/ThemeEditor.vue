@@ -4,12 +4,13 @@
           <header class="theme-editor-head">
             <div>
               <h2 id="theme-editor-title">{{ t("主题") }}</h2>
+              <p>{{ t("主题和密度只影响当前 Sunday 界面。") }}</p>
             </div>
             <button class="btn btn--quiet" type="button" @click="$emit('reset-theme')">{{ t("恢复默认") }}</button>
           </header>
 
           <div class="theme-editor-scroll">
-            <section class="theme-editor-section">
+            <section class="theme-editor-section theme-editor-appearance">
               <div class="theme-section-copy">
                 <strong>{{ t("外观") }}</strong>
                 <span>{{ t("选择主题随系统变化、固定在一个模式，或按时段自动切换。") }}</span>
@@ -57,7 +58,7 @@
               </div>
             </section>
 
-            <section class="theme-editor-section">
+            <section class="theme-editor-section theme-editor-presets">
               <div class="theme-section-copy">
                 <strong>{{ t("预设颜色") }}</strong>
                 <span>{{ t("当前显示") }}{{ effectiveThemeMode === 'dark' ? t("深色") : t("浅色") }}{{ t("版本；切换后立即生效。") }}</span>

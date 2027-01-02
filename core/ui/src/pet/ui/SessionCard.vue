@@ -23,6 +23,8 @@ import AttachmentSourceMenu from '@/components/AttachmentSourceMenu.vue'
 import type { CoreExecutionControlsState } from '@/composables/useCoreExecutionControlsState.ts'
 import type { CoreExecutionModelSource, CoreExecutionProviderSource } from '@/composer/execution.ts'
 import { t } from '@/i18n/index.ts'
+import { coreComposerActionMode } from '@/appServer/workbenchActions.ts'
+import type { CoreQuestionSkipPayload, CoreQuestionSubmitPayload } from '@/helpers/questionGroupAnswered'
 import type { CoreInputItem, CoreMessage, CoreMessageEditRequest } from '@/types.ts'
 import type { CardState, PingRuntime } from '../ping/usePingRuntime.ts'
 
@@ -83,9 +85,10 @@ async function onScroll(): Promise<void> {
 }
 
 // 发送/停止/继续与主界面 submitComposer 相同的模式判定与处理顺序。
+const hasInput = computed(() => Boolean(draft.value.trim() || props.card.pendingAttachments.length))
 const composerMode = computed<'send' | 'stop' | 'resume'>(() => {
-  if (turnActive.value) return 'stop'
-  return turnStatus.value === 'paused' ? 'resume' : 'send'
+  if (turnStatus.value === 'paused' && !hasInput.value) return 'resume'
+  return coreComposerActionMode({ status: turnStatus.value, text: draft.value, pendingAttachmentCount: props.card.pendingAttachments.length })
 })
 
 const busy = computed(() => sending.value || !channel.value)
@@ -93,7 +96,7 @@ const busy = computed(() => sending.value || !channel.value)
 function onEditorKeydown(event: KeyboardEvent): void {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault()
-    if (!busy.value) void submit()
+    if (!busy.value && hasInput.value) void submit()
   }
 }
 
@@ -113,10 +116,7 @@ async function submit(): Promise<void> {
   if (composerMode.value === 'resume') {
     sending.value = true
     try {
-      const text = draft.value.trim()
-      const items: CoreInputItem[] = text ? [{ type: 'text', text }] : []
-      await node.resumeTurn(items)
-      draft.value = ''
+      await node.resumeTurn()
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause)
     } finally {
@@ -141,10 +141,38 @@ async function send(): Promise<void> {
     const items = attachments.map(upload => client.attachmentInput(upload))
     // user:“输入框缺东西”+(与主界面同一套输入参数组：模型/思考/模式/权限随发送提交)
     const result = await node.send(text, items, props.execution?.turnOptions() || {})
+    if (result.status === 'ignored') {
+      error.value = result.message
+      return
+    }
     draft.value = ''
     props.card.pendingAttachments = []
     props.ping.pending.attach = null
-    if (result.status === 'ignored') error.value = result.message
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    sending.value = false
+  }
+}
+
+async function submitQuestion(payload: CoreQuestionSubmitPayload): Promise<void> {
+  const node = channel.value
+  if (!node || node.sessionId !== props.card.sessionId) throw new Error('会话通道未建立')
+  const answers = payload.groupId ? { [payload.groupId]: payload.answers } : undefined
+  await node.submitQuestionAnswer(payload.text, answers, props.execution?.turnOptions() || {})
+}
+
+async function skipQuestion(payload: CoreQuestionSkipPayload): Promise<void> {
+  const node = channel.value
+  if (sending.value) return
+  if (!node || node.sessionId !== props.card.sessionId) {
+    error.value = '会话通道未建立'
+    return
+  }
+  sending.value = true
+  error.value = ''
+  try {
+    await node.skipQuestions(payload)
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -356,6 +384,8 @@ function endDrag(): void {
         message-actions
         :process-expanded-ids="processExpandedIds"
         :sub-agent-rows-inert="true"
+        :submit-question="submitQuestion"
+        @question-skip="skipQuestion"
         @toggle-process="(messageId: string) => channel?.toggleProcess(messageId)"
         @decision-select="onDecisionSelect"
         @fork-message="onFork"

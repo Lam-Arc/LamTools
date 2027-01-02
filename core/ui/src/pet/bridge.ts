@@ -135,7 +135,7 @@ export async function setPingInteractiveRects(rects: number[][]): Promise<void> 
   await invoke('pet_ping_set_interactive_rects', { rects })
 }
 
-export async function setPingInputMode(mode: 'auto' | 'capture' | 'passthrough'): Promise<void> {
+export async function setPingInputMode(mode: 'auto' | 'capture' | 'passthrough' | 'card' | 'card-focus'): Promise<void> {
   await invoke('pet_ping_set_input_mode', { mode })
 }
 

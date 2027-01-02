@@ -2,13 +2,15 @@ import { ref, watch, type Ref } from 'vue'
 import { coreAppServerDecision, coreDecisionSelectionPlan, type CoreDecisionSelectionPayload } from '@/appServer/workbenchActions.ts'
 import type { CoreMessage, MessagePart } from '@/types.ts'
 
+export type CoreQuestionAnswers = Record<string, Record<string, string>>
+
 export interface UseCoreApprovalControllerOptions {
   messages: Readonly<Ref<CoreMessage[]>>
   hasActiveThread: Readonly<Ref<boolean>>
   canRespondApproval: Readonly<Ref<boolean>>
   ensureApprovalChannel?(): Promise<boolean>
   respondApproval(requestId: string, decision: string, guidance: string): Promise<void>
-  submitText(text: string): Promise<void>
+  submitText(text: string, questionAnswers?: CoreQuestionAnswers): Promise<void>
   deferText(text: string): void
 }
 
@@ -138,8 +140,8 @@ export function useCoreApprovalController(options: UseCoreApprovalControllerOpti
    * user:“答案就是标准 user message”+(提问的回答不进审批通道：直接作为一条普通
    * 消息发送，由会话状态决定它是继续当前回合还是开新回合。)
    */
-  async function submitAnswer(text: string): Promise<void> {
-    await options.submitText(text)
+  async function submitAnswer(text: string, questionAnswers?: CoreQuestionAnswers): Promise<void> {
+    await options.submitText(text, questionAnswers)
   }
 
   return {

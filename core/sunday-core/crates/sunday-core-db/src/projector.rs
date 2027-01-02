@@ -1242,9 +1242,6 @@ pub(crate) fn apply_run_item_event_in_place_core(
         .unwrap_or("running");
     let turn_id = ev.get("turn_id").and_then(|v| v.as_str()).unwrap_or("");
     let run_id = ev.get("run_id").and_then(|v| v.as_str()).unwrap_or("");
-    if is_retired_run_event(state, turn_id, run_id) {
-        return;
-    }
     let item_id = ev.get("item_id").and_then(|v| v.as_str()).unwrap_or("");
     let parent_item_id = ev
         .get("parent_item_id")
@@ -1270,6 +1267,29 @@ pub(crate) fn apply_run_item_event_in_place_core(
         .and_then(|v| v.as_object())
         .cloned()
         .unwrap_or_default();
+
+    if is_retired_run_event(state, turn_id, run_id) {
+        // A new user answer may update an existing retired-run card, but
+        // cannot resurrect the model execution or create a new item.
+        let group_id = inner_payload.get("question_group_id").and_then(Value::as_str);
+        let same_card = state.get("items").and_then(|items| items.get(item_id))
+            .filter(|item| item.get("turn_id").and_then(Value::as_str) == Some(turn_id))
+            .and_then(|item| item.get("payload"))
+            .is_some_and(|old| {
+                old.get("type").and_then(Value::as_str) == Some("questionGroup")
+                    && old.get("question_group_id").and_then(Value::as_str) == group_id
+            });
+        if kind == "message" && status == "completed"
+            && metadata.get("runtime_phase").and_then(Value::as_str) == Some("runtime.question_group")
+            && inner_payload.get("type").and_then(Value::as_str) == Some("questionGroup")
+            && matches!(inner_payload.get("closed_reason").and_then(Value::as_str), Some("user_message" | "skipped"))
+            && group_id.is_some_and(|id| !id.is_empty()) && same_card
+        {
+            upsert_core_item(state, event_id, thread_id, turn_id, parent_item_id,
+                item_id, kind, status, seq, &inner_payload, &artifacts, &usage);
+        }
+        return;
+    }
 
     if kind == "status" {
         let st = inner_payload

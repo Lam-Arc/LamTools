@@ -121,36 +121,63 @@ async def execute_conversation(context: Any, name: str, body: dict, mailbox_path
                 "thread_id": required(body, "source_thread_id"), "payload": {"target_thread_id": thread_id}})
     else:
         turn_id = required(body, "turn_id")
-        active = await current_status()
-        if (active.get("active_turn_id") or active.get("paused_turn_id")) != turn_id:
-            # A lost response can arrive after the accepted turn has settled.
-            # Recover only an exact durable receipt; never reactivate stale
-            # guidance or resume a different turn just to acknowledge a retry.
-            if name in {"conversation.guide", "conversation.resume"}:
-                if name == "conversation.guide":
-                    required(body, "text")
-                client_id = required(body, "client_message_id")
+        if name in {"conversation.guide", "conversation.resume"}:
+            from lamtools_core.async_tasks import finish_on_cancel
+            text = required(body, "text") if name == "conversation.guide" else str(body.get("text") or "")
+            client_id = required(body, "client_message_id")
+            input_items = [{"type": "text", "text": text}]
+
+            async def control_once():
                 method = "turn/steered" if name == "conversation.guide" else "turn/started"
                 async with context.session_factory() as db:
                     receipt = await context.persistence.find_client_event(
                         db, thread_id=thread_id, client_message_id=client_id, methods={method},
                     )
-                if receipt is not None and receipt.turn_id == turn_id:
-                    if name == "conversation.guide":
-                        return {"ok": True, "result": {"applied": True, "reason": "already_applied",
-                                                       "events": [receipt.to_dict()]}}
-                    if receipt.payload.get("resumed") is True:
+                    if receipt is not None:
+                        original_input = receipt.payload.get("input")
+                        if name == "conversation.resume" and receipt.payload.get("resumed") is True:
+                            supplement = await context.persistence.find_client_event(
+                                db, thread_id=thread_id, client_message_id=f"resume-guide:{client_id}",
+                                methods={"turn/steered"},
+                            )
+                            if supplement is not None and supplement.turn_id != receipt.turn_id:
+                                raise HTTPException(status_code=409, detail="Resume supplement belongs to a different turn")
+                            original_input = supplement.payload.get("input") if supplement is not None else []
+                            if not text and original_input == []:
+                                original_input = input_items
+                        if (receipt.turn_id != turn_id or original_input != input_items
+                                or (name == "conversation.resume" and receipt.payload.get("resumed") is not True)):
+                            raise HTTPException(status_code=409,
+                                detail="Message ID already used for a different turn or input; use a new client_message_id")
+                        # A durable accepted receipt is not another operation.
+                        # Never re-offer an old instruction on a response retry.
+                        if name == "conversation.guide":
+                            return {"ok": True, "result": {"applied": True, "reason": "already_applied",
+                                                           "events": [receipt.to_dict()]}}
                         return {"ok": True, "turn_id": turn_id,
                                 "run_id": str(receipt.payload.get("run_id") or ""),
                                 "result": {"turn_id": turn_id, "events": [receipt.to_dict()]}}
-            raise HTTPException(status_code=409, detail="Turn no longer current; refresh conversation.status")
-        if name == "conversation.guide":
-            result = await service.steer_turn(thread_id=thread_id, turn_id=turn_id,
-                text=required(body, "text"), client_message_id=required(body, "client_message_id"))
-        elif name == "conversation.resume":
-            result = await service.resume_turn(thread_id=thread_id, turn_id=turn_id,
-                text=str(body.get("text") or ""), client_message_id=required(body, "client_message_id"))
+                active = await current_status()
+                if (active.get("active_turn_id") or active.get("paused_turn_id")) != turn_id:
+                    raise HTTPException(status_code=409, detail="Turn no longer current; refresh conversation.status")
+                if name == "conversation.guide":
+                    return await service.steer_turn(thread_id=thread_id, turn_id=turn_id,
+                        text=text, client_message_id=client_id)
+                return await service.resume_turn(thread_id=thread_id, turn_id=turn_id,
+                    text=text, client_message_id=client_id)
+
+            async def serialized_control():
+                actors = getattr(context.host, "session_actors", None)
+                if actors is None:
+                    return await control_once()
+                # Same ordering point as conversation.submit/plugin delivery.
+                return await actors.run(f"plugin-delivery:{thread_id}", control_once)
+
+            result = await finish_on_cancel(serialized_control(), name=f"plugin-delivery:{thread_id}")
         else:
+            active = await current_status()
+            if (active.get("active_turn_id") or active.get("paused_turn_id")) != turn_id:
+                raise HTTPException(status_code=409, detail="Turn no longer current; refresh conversation.status")
             _, outcome = await service._execute("turn.pause" if name == "conversation.pause" else "turn.cancel",
                 {"thread_id": thread_id, "turn_id": turn_id})
             for event in outcome.publish_events:

@@ -4,19 +4,14 @@
 
 use crate::pool::{next_hex_id, now_unix_secs, DbEngine, DbError};
 use crate::repair::sha256_hex;
-use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 fn is_no_such_table(err: &DbError) -> bool {
-    if let DbError::Sqlite(rusqlite::Error::SqliteFailure(inner, Some(msg))) = err {
-        return inner.code == ErrorCode::Unknown || msg.contains("no such table");
-    }
-    if let DbError::Sqlite(rusqlite::Error::SqliteFailure(_, None)) = err {
-        return true;
-    }
-    err.to_string().contains("no such table")
+    matches!(err, DbError::Sqlite(rusqlite::Error::SqliteFailure(_, Some(msg)))
+        if msg.contains("no such table:"))
 }
 
 fn ensure_tables_on_conn(conn: &Connection) -> Result<(), DbError> {
@@ -1171,4 +1166,50 @@ pub fn sub_agent_mark_member_events_delivered(
         Err(ref e) if is_no_such_table(e) => Ok(json!({ "ok": true })),
         Err(e) => Err(e),
     }
+}
+
+/// Match the immutable evidence for a previously committed mailbox receipt.
+pub fn sub_agent_mail_receipt_matches(engine: &DbEngine, req: &Value) -> Result<Value, DbError> {
+    let get = |key: &str| req.get(key).and_then(Value::as_str).unwrap_or("");
+    let wake = req.get("wake").and_then(Value::as_i64).unwrap_or(0);
+    let matched: bool = engine.read(|conn| {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sub_agent_mailbox WHERE id=?1
+             AND parent_thread_id=?2 AND name=?3 AND direction=?4 AND message_key=?5
+             AND digest=?6 AND tags=?7 AND wake=?8)",
+            params![get("id"), get("parent_thread_id"), get("name"), get("direction"),
+                    get("message_key"), get("digest"), get("tags"), wake],
+            |row| row.get(0),
+        ).map_err(DbError::from)
+    })?;
+    Ok(json!({"matches": matched}))
+}
+
+pub fn sub_agent_list_parent_threads(engine: &DbEngine) -> Result<Value, DbError> {
+    let res = engine.read(|conn| {
+        let mut stmt = conn.prepare_cached("SELECT DISTINCT parent_thread_id FROM sub_agents")?;
+        let threads = stmt.query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(threads)
+    });
+    match res {
+        Ok(threads) => Ok(json!({"threads": threads})),
+        Err(ref e) if is_no_such_table(e) => Ok(json!({"threads": []})),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn sub_agent_delivered_guidance_bodies(engine: &DbEngine, req: &Value) -> Result<Value, DbError> {
+    let parent = req.get("parent_thread_id").and_then(Value::as_str).unwrap_or("");
+    let name = req.get("name").and_then(Value::as_str).unwrap_or("");
+    let bodies = engine.read(|conn| {
+        let mut stmt = conn.prepare_cached(
+            "SELECT body FROM sub_agent_mailbox WHERE parent_thread_id=?1 AND name=?2
+             AND direction='parent_to_child' AND delivered_at IS NOT NULL"
+        )?;
+        let bodies = stmt.query_map(params![parent, name], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(bodies)
+    })?;
+    Ok(json!({"bodies": bodies}))
 }

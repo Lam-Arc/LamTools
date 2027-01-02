@@ -1118,7 +1118,7 @@ class DesktopModels(TideDeployment):
                     return await library.transfer(self,args["ref"],args["gid"],args["operation"])
                 if action == "library_remove":
                     async with self.lock:
-                        return library.remove(self,args["ref"],args.get("deleteFiles",False))
+                        return await library.remove_library_entry(self,args["ref"],args.get("deleteFiles",False))
                 if action == "library_move":
                     # Serialize admission with model switch/start/stop, not the background copy.
                     async with self.lock:

@@ -1423,11 +1423,18 @@ class CoreLoopKernel:
                             # 到唤醒后用 sub_agent_message 回答，用户界面不出现提问卡。)
                             supervisor, _child_type, _child_name = identity
                             try:
-                                supervisor.ask_parent(questions)
-                            except BaseException:
-                                # A mailbox failure must not lose the question: the
-                                # member still pauses, and the tool result says so.
-                                pass
+                                receipt = supervisor.ask_parent(questions)
+                                delivered = isinstance(receipt, dict) and receipt.get("accepted") is True
+                            except Exception:
+                                _logger.exception("child question delivery failed")
+                                delivered = False
+                            if not delivered:
+                                blocked_results[prepared.id] = ToolResult(
+                                    call_id=prepared.id,
+                                    name=prepared.name,
+                                    status="failed",
+                                    error="Parent question delivery failed. Retry the question or report the blockage.",
+                                )
                             tool_results.append(
                                 await self._execute_call_and_writeback(
                                     state,
@@ -1438,7 +1445,7 @@ class CoreLoopKernel:
                                     history=history,
                                 )
                             )
-                            pause_for_question = True
+                            pause_for_question = pause_for_question or delivered
                             continue
                         group = {
                             "group_id": group_id,
@@ -1446,6 +1453,7 @@ class CoreLoopKernel:
                             # 关掉的组要发出"已关闭"的事实，投影靠 run_id + call_id 才能
                             # 落回同一张卡，否则会凭空多出一张。
                             "run_id": str(state.run_id or ""),
+                            "turn_id": str(state.metadata.get("turn_id") or ""),
                             "questions": questions,
                             "status": "pending",
                             "asked_at_ms": int(time_module.time() * 1000),
@@ -3223,6 +3231,36 @@ class CoreLoopKernel:
             history.append(guidance_message)
             if guidance_id:
                 known_ids.add(guidance_id)
+            answers = metadata.get("question_answers")
+            if isinstance(answers, dict) and answers:
+                from lamtools_core.tool.question_spec import close_pending_question_groups
+                changed: list[dict[str, Any]] = []
+                close_pending_question_groups(state, reason="user_message", answers=answers, closed_out=changed)
+                for group in changed:
+                    latest = state.metadata.get("question_group")
+                    if isinstance(latest, dict) and latest.get("group_id") == group.get("group_id"):
+                        state.metadata["question_group"] = group
+                    run_id = str(group.get("run_id") or state.run_id or "")
+                    group_turn_id = str(group.get("turn_id") or "")
+                    if not group_turn_id:
+                        group_turn_id = (str(state.metadata.get("turn_id") or "")
+                                         if run_id == state.run_id else
+                                         run_id if run_id.startswith(f"{state.session_id}:turn:")
+                                         else f"{state.session_id}:turn:{run_id}")
+                    received_events.append(CoreEvent(
+                        name="runtime.question_group", category="decision",
+                        payload={
+                            "group_id": str(group.get("group_id") or ""),
+                            "call_id": str(group.get("call_id") or ""),
+                            "run_id": run_id,
+                            "questions": copy.deepcopy(group.get("questions") or []),
+                            "status": "done",
+                            "closed_reason": str(group.get("closed_reason") or ""),
+                            "asked_at_ms": int(group.get("asked_at_ms") or 0),
+                        },
+                        session_id=state.session_id, run_id=run_id,
+                        turn_id=group_turn_id, tags=["question"],
+                    ))
             received_events.append(CoreEvent(
                 name="runtime.guidance_received",
                 category="message",

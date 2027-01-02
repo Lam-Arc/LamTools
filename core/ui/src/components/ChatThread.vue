@@ -7,7 +7,7 @@
     </div>
 
     <template v-for="{ message: msg, receipts } in timelineRows" :key="msg.id"
-      v-memo="[msg, receipts, personalAssistant, assistantLabelForMessage(msg), processExpandedIds.has(msg.id), messageActions, voiceScope, messageTurnActive(msg), messageTurnStatus(msg), messageActiveTurnId(msg), lockedMessageIds.has(msg.id), autoPlotMath, decisionsDisabled, readEditBasis]">
+      v-memo="[msg, receipts, personalAssistant, assistantLabelForMessage(msg), processExpandedIds.has(msg.id), messageActions, voiceScope, messageTurnActive(msg), messageTurnStatus(msg), messageActiveTurnId(msg), lockedMessageIds.has(msg.id), autoPlotMath, decisionsDisabled, readEditBasis, submitQuestion]">
     <div v-if="receipts" class="message-view sunday-receipt-run">
       <div class="sunday-receipt-stack" :class="{ 'is-grouped': receipts.length > 1 }" :data-receipt-count="receipts.length">
         <template v-for="(entry, index) in receipts" :key="entry.id">
@@ -36,6 +36,7 @@
       :auto-plot-math="autoPlotMath"
       :sub-agent-rows-inert="subAgentRowsInert"
       :decisions-disabled="decisionsDisabled"
+      :submit-question="submitQuestion"
       @toggle-process="onToggleProcess"
         @decision-select="onDecisionSelect"
         @question-submit="onQuestionSubmit"
@@ -75,6 +76,7 @@ import SundayStatus from '@/components/SundayStatus.vue'
 import { t } from '@/i18n/index.ts'
 
 import type { CoreMessage, CoreMessageEditBasis, CoreMessageEditRequest } from '@/types.ts'
+import type { CoreQuestionSubmit } from '@/helpers/questionGroupAnswered'
 import type { LamToolsTransport } from '@/transport/index.ts'
 import type { CoreSubAgentRef } from '@/agents/subAgentProjection.ts'
 import { assistantSegmentTurnId } from '@/appServer/selectors.ts'
@@ -131,6 +133,7 @@ const props = withDefaults(
     subAgentRowsInert?: boolean
     /** user:“多界面分屏”+(跨聊天过程可读，审批须在来源聊天处理)。 */
     decisionsDisabled?: boolean
+    submitQuestion?: CoreQuestionSubmit
   }>(),
   {
     showEmptyState: true,

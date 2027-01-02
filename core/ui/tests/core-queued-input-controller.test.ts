@@ -203,3 +203,29 @@ describe('useCoreQueuedInputController', () => {
     expect(failing.lastError.value).toBe('reorder unavailable')
   })
 })
+
+
+it('does not repeatedly guide a sealed run or drop the edited draft', async () => {
+  const activeTurnId = ref('old')
+  let calls = 0
+  const controller = useCoreQueuedInputController({
+    activeThreadId: ref('thread'), activeTurnId, ensureConnected: async () => {},
+    updateQueueInput: async () => { throw Error('must not rewrite queue') },
+    deleteQueueInput: async () => { throw Error('must not delete queue') },
+    reorderQueueInputs: async () => {},
+    guideQueueInput: async () => (++calls === 1 ? { applied: false, reason: 'run_not_active' } : { applied: true, reason: '' }),
+  })
+  const item = { id:'q', thread_id:'thread', text:'original', status:'queued' }
+  await controller.beginEdit(item)
+  controller.draft.value = 'edited'
+  expect(await controller.guide(item)).toBe(false)
+  expect(controller.lastError.value).not.toContain('run_not_active')
+  expect(controller.draft.value).toBe('edited')
+  expect(controller.canGuide.value).toBe(false)
+  expect(await controller.guide(item)).toBe(false)
+  expect(calls).toBe(1)
+  activeTurnId.value = 'new'
+  expect(controller.canGuide.value).toBe(true)
+  expect(await controller.guide(item)).toBe(true)
+  expect(calls).toBe(2)
+})

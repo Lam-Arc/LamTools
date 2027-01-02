@@ -11,6 +11,7 @@ import { DirectTransport } from '../src/transport/directTransport'
 import CoreAuxiliaryChat from '../src/components/CoreAuxiliaryChat.vue'
 import { AuxiliaryWorkspaceKey } from '../src/auxiliary/workspace'
 import { createWorkbench } from '../src/workbench/createWorkbench'
+import type { CoreMessage } from '../src/types'
 import type { SplitTab } from '../src/workspace/types'
 import type { LamToolsTransport } from '../src/transport'
 
@@ -33,11 +34,12 @@ function environment() {
 }
 function mockWorkbench() {
   const runtime = {
-    messages: ref([]), attachments: ref([]), composerText: ref(''), activeSessionId: ref<string | null>(null), turnActive: ref(false),
+    messages: ref<CoreMessage[]>([]), attachments: ref([]), composerText: ref(''), activeSessionId: ref<string | null>(null), turnActive: ref(false),
     createSession: vi.fn(async () => { runtime.activeSessionId.value = 'aux-session'; return { id: 'aux-session' } }),
     selectSession: vi.fn().mockResolvedValue(undefined), close: vi.fn(), stop: vi.fn(),
     actionMode: ref<'send' | 'stop' | 'resume'>('send'), hasMoreHistory: ref(false), processExpandedIds: ref(new Set<string>()), activeTurnId: ref(''), turnState: ref('idle'), toggleProcess: vi.fn(),
-    composer: { submit: vi.fn().mockResolvedValue({ status: 'started', ok: true }) },
+    approval: { submitAnswer: vi.fn().mockResolvedValue(undefined) },
+    composer: { submit: vi.fn().mockResolvedValue({ status: 'started', ok: true }), skipQuestions: vi.fn().mockResolvedValue(undefined) },
   }
   vi.mocked(createWorkbench).mockReturnValue(runtime as unknown as ReturnType<typeof createWorkbench>)
   return runtime
@@ -167,4 +169,53 @@ describe('auxiliary conversation acceptance', () => {
     expect(options.getTurnOptions?.()).toMatchObject({ model_id: 'aux-model-c', active_mode: 'consider' })
     expect(env.modelId.value).toBe('main-model-b')
   })
+})
+
+it('submits the actual auxiliary question card only to its own workbench', async () => {
+  const runtime = mockWorkbench(), env = environment()
+  runtime.activeSessionId.value = 'aux-owned'
+  runtime.messages.value = [{ id: 'm1', role: 'assistant', content: '', timestamp: '2026-01-01T00:00:00Z', parts: [{
+    id: 'p1', partType: 'questionGroup', status: 'pending', metadata: { question_group_id: 'aux-g', questions: [{ id: 'q1', title: '继续吗？', type: 'single', required: true, options: [{ label: '继续' }] }] },
+  }] }]
+  runtime.approval.submitAnswer.mockRejectedValueOnce(new Error('辅助会话未提交'))
+  const wrapper = mount(CoreAuxiliaryChat, { props: { tab: { id: 'question', kind: 'conversation', resource: 'aux-owned', title: '辅助对话' }, visible: true }, global: {
+    provide: { [AuxiliaryWorkspaceKey as symbol]: { environment: env } },
+    stubs: { UiSelect: true, CoreSendStopButton: true, teleport: true },
+  } }); wrappers.push(wrapper); await flushPromises()
+  await wrapper.get('.question-group__choice').trigger('click')
+  await wrapper.get('[data-question-submit]').trigger('click')
+  await flushPromises()
+  expect(runtime.approval.submitAnswer).toHaveBeenCalledWith('Q1 继续吗？：继续', { 'aux-g': { q1: '继续' } })
+  expect(wrapper.get('.question-group__submit-error').text()).toBe('辅助会话未提交')
+  expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('pending')
+  await wrapper.get('[data-question-submit]').trigger('click')
+  await flushPromises()
+  expect(runtime.approval.submitAnswer).toHaveBeenCalledTimes(2)
+  expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('answered')
+  expect(env.openMain).not.toHaveBeenCalled()
+})
+
+it('routes auxiliary skip to its own paused workbench and preserves the draft', async () => {
+  const runtime = mockWorkbench(), env = environment()
+  runtime.activeSessionId.value = 'aux-owned'
+  runtime.actionMode.value = 'resume'
+  runtime.turnState.value = 'paused'
+  runtime.messages.value = [{ id: 'm1', role: 'assistant', content: '', timestamp: '', parts: [{
+    id:'p1', partType:'questionGroup', status:'pending', metadata: { question_group_id:'aux-skip-g', questions:[{id:'q1', title:'继续吗？', type:'single', required:true, options:[{label:'继续'}]}] },
+  }] }]
+  const wrapper = mount(CoreAuxiliaryChat, { props: { tab:{id:'skip',kind:'conversation',resource:'aux-owned',title:'辅助对话'},visible:true}, global:{
+    provide:{[AuxiliaryWorkspaceKey as symbol]:{environment:env}}, stubs:{UiSelect:true, CoreSendStopButton:true, teleport:true},
+  } }); wrappers.push(wrapper); await flushPromises()
+  const editor = EditorView.findFromDOM(wrapper.get<HTMLElement>('[role="textbox"]').element)!
+  editor.dispatch({changes:{from:0,insert:'保留草稿'}})
+  runtime.composer.skipQuestions.mockRejectedValueOnce(new Error('暂未确认'))
+  await wrapper.get('[data-question-skip]').trigger('click'); await flushPromises()
+  expect(runtime.composer.skipQuestions).toHaveBeenCalledWith({partId:'p1',groupId:'aux-skip-g'})
+  expect(wrapper.get('[role="alert"]').text()).toContain('暂未确认')
+  expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('pending')
+  expect(editor.state.doc.toString()).toBe('保留草稿')
+  runtime.activeSessionId.value = 'unrelated'
+  await wrapper.get('[data-question-skip]').trigger('click'); await flushPromises()
+  expect(runtime.composer.skipQuestions).toHaveBeenCalledTimes(1)
+  expect(env.openMain).not.toHaveBeenCalled()
 })

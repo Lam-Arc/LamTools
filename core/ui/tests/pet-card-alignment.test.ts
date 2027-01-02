@@ -16,12 +16,16 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { ref } from 'vue'
+import { hydrateSnapshot } from '@/appServer/snapshot.ts'
+import type { CoreAppSnapshot } from '@/appServer/protocol.ts'
+import { resetAnsweredGroups } from '@/helpers/questionGroupAnswered.ts'
 import { flushPromises, mount } from '@vue/test-utils'
 import { resolve } from 'node:path'
 import ChatThread from '../src/components/ChatThread.vue'
 import SessionCard from '../src/pet/ui/SessionCard.vue'
 import { SessionChannel } from '../src/pet/agent/host.ts'
 import type { CoreDecisionSelectionPayload } from '../src/appServer/workbenchActions.ts'
+import { TransportDisconnectedError } from '../src/transport/types'
 import type { LamToolsTransport, TransportConnectionState, TransportMessage, TransportRequest } from '../src/transport/types'
 import type { PetAgentClient } from '../src/pet/agent/client.ts'
 import type { CardState, PingRuntime } from '../src/pet/ping/usePingRuntime.ts'
@@ -420,6 +424,276 @@ describe('SessionCard 挂载验收', () => {
     } as unknown as PingRuntime
     return { ping, card }
   }
+
+  async function questionCard(status: 'completed' | 'paused' | 'running', draft = '保留未发送草稿', attached = false) {
+    resetAnsweredGroups()
+    const transport = makeTransport()
+    const itemId = 's1:turn-1:call-1:tool:question'
+    const snapshot = hydrateSnapshot({
+      thread_id: 's1', snapshot_seq: 1, revision: 1, status,
+      turns: {}, items: {}, item_order: [],
+      core: { thread_id: 's1', snapshot_seq: 1, revision: 1, status,
+        turns: { 'turn-1': { turn_id: 'turn-1', status, items: [itemId], seq: 1 } },
+        items: { [itemId]: { item_id: itemId, turn_id: 'turn-1', kind: 'message', status: 'completed',
+          content: '需要你回答：1. 继续吗？', payload: { type: 'questionGroup', content: '需要你回答：1. 继续吗？',
+            question_group_id: 'ping-g', questions: [{ id: 'q1', title: '继续吗？', type: 'single', required: true, options: [{ label: '继续' }] }] } } },
+        item_order: [itemId], requests: {}, artifacts: {}, seen_event_ids: [],
+      },
+    } as unknown as CoreAppSnapshot)
+    const client = makeClient(transport)
+    const channel = new SessionChannel(client, { sessionId: 's1', projectId: 'p1' })
+    await channel.open()
+    // Inject the canonical server snapshot, not a fabricated ChatThread message.
+    ;(channel as unknown as { runtime: { state: CoreAppSnapshot } }).runtime.state = snapshot
+    const { ping, card } = makePing(channel, client)
+    card.draft = draft
+    if (attached) card.pendingAttachments = [{ id: 'a1', filename: 'test.png', path: '/test.png', mimeType: 'image/png', size: 1 }]
+    const wrapper = mount(SessionCard, { props: { ping, card }, global: { stubs: { teleport: true } } })
+    await flushPromises()
+    return { transport, wrapper, channel, card }
+  }
+
+  it.each([['completed', 'turn/start'], ['paused', 'turn/resume'], ['running', 'turn/steer']] as const)(
+    'Ping question submits explicit answers when %s', async (status, method) => {
+      const { wrapper, transport, channel, card } = await questionCard(status)
+      try {
+        transport.handlers.set(method, () => ({ ok: true, applied: true }))
+        await wrapper.get('.question-group__choice').trigger('click')
+        await wrapper.get('[data-question-submit]').trigger('click')
+        await flushPromises()
+        expect(transport.paramsOf(method)).toMatchObject({
+          thread_id: 's1', input: [{ type: 'text', text: 'Q1 继续吗？：继续' }],
+          question_answers: { 'ping-g': { q1: '继续' } },
+          ...(status === 'completed' ? {} : { turn_id: 'turn-1' }),
+        })
+        expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('answered')
+        expect(card.draft).toBe('保留未发送草稿')
+        expect(transport.methods()).not.toContain('queue/create')
+      } finally { wrapper.unmount(); channel.close() }
+    })
+
+  it('Ping rejected question stays open and retries only when pressed again', async () => {
+    const { wrapper, transport, channel, card } = await questionCard('running')
+    try {
+      transport.handlers.set('turn/steer', () => ({ applied: false, reason: 'run_not_active' }))
+      await wrapper.get('.question-group__choice').trigger('click')
+      await wrapper.get('[data-question-submit]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('pending')
+      expect(wrapper.get('.question-group__submit-error').text()).toContain('引导')
+      expect(wrapper.get('.question-group__choice').attributes('aria-pressed')).toBe('true')
+      expect(transport.methods().filter(m => m === 'turn/steer')).toHaveLength(1)
+      transport.handlers.set('turn/steer', () => ({ applied: true }))
+      await wrapper.get('[data-question-submit]').trigger('click')
+      await flushPromises()
+      expect(transport.methods().filter(m => m === 'turn/steer')).toHaveLength(2)
+      expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('answered')
+      expect(card.draft).toBe('保留未发送草稿')
+      expect(transport.methods()).not.toContain('queue/create')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping checks an uncertain question receipt using the original route and identity', async () => {
+    const { wrapper, transport, channel } = await questionCard('paused')
+    try {
+      transport.handlers.set('turn/resume', () => { throw new TransportDisconnectedError() })
+      await wrapper.get('.question-group__choice').trigger('click')
+      await wrapper.get('[data-question-submit]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('pending')
+      const original = transport.paramsOf('turn/resume')
+      expect(original.client_message_id).toBeTruthy()
+      // The status may have changed after a lost acknowledgement. Retry the
+      // original write rather than re-routing this answer into a new turn.
+      const snapshot = channel.snapshot!
+      snapshot.status = 'completed'
+      snapshot.core!.status = 'completed'
+      snapshot.core!.turns!['turn-1'].status = 'completed'
+      transport.handlers.set('thread/writeReceipts', () => ({ events: [] }))
+      transport.handlers.set('turn/resume', () => ({ ok: true }))
+      await wrapper.get('[data-question-submit]').trigger('click')
+      await flushPromises()
+      expect(transport.paramsOf('thread/writeReceipts')).toMatchObject({ client_message_ids: [original.client_message_id] })
+      expect(transport.paramsOf('turn/resume')).toMatchObject({ client_message_id: original.client_message_id, question_answers: { 'ping-g': { q1: '继续' } } })
+      expect(transport.methods().filter(m => m === 'turn/resume')).toHaveLength(2)
+      expect(transport.methods()).not.toContain('turn/start')
+      expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('answered')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it.each([{ submitted: true }, { queued: true }])('Ping acknowledges a question accepted at a server boundary: %j', async disposition => {
+    const { wrapper, transport, channel } = await questionCard('running')
+    try {
+      transport.handlers.set('turn/steer', () => ({ applied: false, ...disposition }))
+      await wrapper.get('.question-group__choice').trigger('click')
+      await wrapper.get('[data-question-submit]').trigger('click')
+      await flushPromises()
+      expect(transport.paramsOf('turn/steer')).toMatchObject({ question_answers: { 'ping-g': { q1: '继续' } } })
+      expect(wrapper.get('[data-question-group]').attributes('data-state')).toBe('answered')
+      expect(transport.methods()).not.toContain('queue/create')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+
+  it.each(['Enter', 'button'])('Ping running composer sends guidance instead of stopping: %s', async trigger => {
+    const { wrapper, transport, channel, card } = await questionCard('running', '追加任务')
+    try {
+      transport.handlers.set('turn/steer', () => ({ applied: true }))
+      if (trigger === 'Enter') await wrapper.get('.cm-content').trigger('keydown', { key: 'Enter' })
+      else await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.paramsOf('turn/steer')).toMatchObject({ turn_id: 'turn-1', input: [{ type: 'text', text: '追加任务' }] })
+      expect(transport.methods()).not.toContain('turn/interrupt')
+      expect(transport.methods()).not.toContain('queue/create')
+      expect(card.draft).toBe('')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping empty editor Enter does nothing but explicit stop still interrupts', async () => {
+    const { wrapper, transport, channel } = await questionCard('running', '')
+    try {
+      await wrapper.get('.cm-content').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(transport.methods()).not.toContain('turn/interrupt')
+      expect(transport.methods()).not.toContain('turn/steer')
+      expect(wrapper.get('.core-send-stop-button').attributes('aria-label')).toBe('停止运行')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.paramsOf('turn/interrupt')).toMatchObject({ turn_id: 'turn-1' })
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping rejected guidance retains text and attachment, and retries explicitly', async () => {
+    const { wrapper, transport, channel, card } = await questionCard('running', '查看截图', true)
+    try {
+      transport.handlers.set('turn/steer', () => ({ applied: false, reason: 'run_not_active' }))
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.paramsOf('turn/steer')).toMatchObject({ input: [{ type: 'text', text: '查看截图' }, { type: 'attachment', attachment_id: 'a1' }] })
+      expect(wrapper.get('.pet-card__error').text()).toContain('引导')
+      expect(card.draft).toBe('查看截图')
+      expect(card.pendingAttachments).toHaveLength(1)
+      transport.handlers.set('turn/steer', () => ({ applied: true }))
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.methods().filter(m => m === 'turn/steer')).toHaveLength(2)
+      expect(card.draft).toBe('')
+      expect(card.pendingAttachments).toHaveLength(0)
+      expect(transport.methods()).not.toContain('queue/create')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it.each([{ submitted: true }, { queued: true }])('Ping acknowledges accepted ordinary guidance at a server boundary: %j', async disposition => {
+    const { transport, wrapper, channel, card } = await questionCard('running', '继续任务', true)
+    try {
+      transport.handlers.set('turn/steer', () => ({ applied: false, ...disposition }))
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.methods().filter(m => m === 'turn/steer')).toHaveLength(1)
+      expect(wrapper.find('.pet-card__error').exists()).toBe(false)
+      expect(card.draft).toBe('')
+      expect(card.pendingAttachments).toHaveLength(0)
+      expect(transport.methods()).not.toContain('queue/create')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping attachment-only message while running goes to guidance', async () => {
+    const { wrapper, transport, channel, card } = await questionCard('running', '', true)
+    try {
+      transport.handlers.set('turn/steer', () => ({ applied: true }))
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.paramsOf('turn/steer')).toMatchObject({ input: [{ type: 'text', text: '' }, { type: 'attachment', attachment_id: 'a1' }] })
+      expect(card.pendingAttachments).toHaveLength(0)
+      expect(transport.methods()).not.toContain('turn/interrupt')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping paused composer resumes same turn with text and attachment', async () => {
+    const { wrapper, transport, channel, card } = await questionCard('paused', '查看截图', true)
+    try {
+      transport.handlers.set('turn/resume', () => ({ ok: true }))
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.paramsOf('turn/resume')).toMatchObject({ turn_id: 'turn-1', input: [{ type: 'text', text: '查看截图' }, { type: 'attachment', attachment_id: 'a1' }] })
+      expect(card.draft).toBe('')
+      expect(card.pendingAttachments).toHaveLength(0)
+      expect(transport.methods()).not.toContain('turn/start')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping capture channel resumes paused target rather than starting a new turn', async () => {
+    const { wrapper, transport, channel } = await questionCard('paused')
+    try {
+      transport.handlers.set('turn/resume', () => ({ ok: true }))
+      await channel.send('查看截图', [{ type: 'attachment', attachment_id: 'a1' }])
+      expect(transport.paramsOf('turn/resume')).toMatchObject({ turn_id: 'turn-1', input: [{ type: 'text', text: '查看截图' }, { type: 'attachment', attachment_id: 'a1' }] })
+      expect(transport.methods()).not.toContain('turn/start')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+
+  it('Ping ordinary guidance retries uncertain acceptance with original identity and route', async () => {
+    const { wrapper, transport, channel, card } = await questionCard('running', '不要丢掉')
+    try {
+      transport.handlers.set('turn/steer', () => { throw new TransportDisconnectedError() })
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(card.draft).toBe('不要丢掉')
+      const original = transport.paramsOf('turn/steer')
+      expect(original.client_message_id).toBeTruthy()
+      const snapshot = channel.snapshot!
+      snapshot.status = 'completed'
+      snapshot.core!.status = 'completed'
+      snapshot.core!.turns!['turn-1'].status = 'completed'
+      transport.handlers.set('thread/writeReceipts', () => ({ events: [] }))
+      transport.handlers.set('turn/steer', () => ({ submitted: true }))
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.paramsOf('thread/writeReceipts')).toMatchObject({ client_message_ids: [original.client_message_id] })
+      expect(transport.paramsOf('turn/steer')).toMatchObject({ client_message_id: original.client_message_id, turn_id: 'turn-1' })
+      expect(transport.methods()).not.toContain('turn/start')
+      expect(card.draft).toBe('')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping empty paused editor Enter does not resume; explicit Continue does', async () => {
+    const { wrapper, transport, channel } = await questionCard('paused', '')
+    try {
+      await wrapper.get('.cm-content').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(transport.methods()).not.toContain('turn/resume')
+      expect(wrapper.get('.core-send-stop-button').attributes('aria-label')).toBe('继续运行')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.paramsOf('turn/resume')).toMatchObject({ turn_id: 'turn-1' })
+      expect(transport.paramsOf('turn/resume')).not.toHaveProperty('input')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping idle composer still starts a new turn', async () => {
+    const { wrapper, transport, channel, card } = await questionCard('completed', '新任务')
+    try {
+      await wrapper.get('.cm-content').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(transport.paramsOf('turn/start')).toMatchObject({ input: [{ type: 'text', text: '新任务' }] })
+      expect(card.draft).toBe('')
+      expect(transport.methods()).not.toContain('turn/steer')
+      expect(transport.methods()).not.toContain('turn/resume')
+    } finally { wrapper.unmount(); channel.close() }
+  })
+
+  it('Ping controls follow canonical active turn even when the outer status is stale', async () => {
+    const { wrapper, transport, channel } = await questionCard('running', '')
+    try {
+      channel.snapshot!.status = 'completed'
+      await flushPromises()
+      expect(wrapper.get('.core-send-stop-button').attributes('aria-label')).toBe('停止运行')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(transport.paramsOf('turn/interrupt')).toMatchObject({ turn_id: 'turn-1' })
+    } finally { wrapper.unmount(); channel.close() }
+  })
 
   it('渲染主界面线程与主界面输入区，消息操作开启', async () => {
     const { channel, transport } = await makeChannel()

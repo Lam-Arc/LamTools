@@ -319,3 +319,27 @@ fn sync_snapshot_uses_requested_workspace_cursor() {
     assert_eq!(delta["has_more"], false);
     assert_eq!(delta["changes"], json!([]));
 }
+
+#[test]
+fn sync_cursor_ahead_of_restored_database_requires_snapshot() {
+    use sunday_core_db::sync_ops::sync_run;
+    let dir = tempdir().unwrap();
+    let engine = DbEngine::open(&dir.path().join("rewound.db")).unwrap();
+    engine.write_tx(|conn| {
+        init_schema(conn);
+        conn.execute_batch("INSERT INTO core_sync_changes (change_id, workspace_id, entity_type, operation, entity_id, created_at) VALUES
+            ('one','restored','thread','update','t','2026-12-29 00:00:00');")?;
+        Ok(())
+    }).unwrap();
+    for (ws, cursor) in [("restored", 1), ("empty", 0)] {
+        let stale = sync_run(&engine, &json!({"workspace_id":ws,"cursor":cursor + 1})).unwrap();
+        assert_eq!(stale["error"], "SYNC_CURSOR_EXPIRED");
+        assert_eq!(stale["cursor"], cursor);
+        let snap = sync_run(&engine, &json!({"workspace_id":ws})).unwrap();
+        assert_eq!(snap["mode"], "snapshot");
+        assert_eq!(snap["cursor"], cursor);
+        let delta = sync_run(&engine, &json!({"workspace_id":ws,"cursor":cursor})).unwrap();
+        assert_eq!(delta["mode"], "delta");
+        assert_eq!(delta["changes"], json!([]));
+    }
+}

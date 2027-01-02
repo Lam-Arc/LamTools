@@ -1220,9 +1220,18 @@ a.file-reference-link[data-reference-error='true'] .file-reference-badge {
   min-height: 32px;
 }
 
-.settings-panel--appearance .theme-editor-dialog {
-  border-radius: var(--radius);
-  corner-shape: var(--sunday-g2-corner, superellipse(2));
+/* Appearance is a bounded, centered workspace, not a full-width stack.
+   Keep the spacing on this panel so other settings sections are untouched. */
+.settings-panel--appearance {
+  width: 100%;
+  max-width: 1180px;
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding: clamp(16px, 2.5vw, 32px);
+  gap: 28px;
+}
+.settings-content:has(> .settings-panel--appearance) {
+  max-width: none;
 }
 
 .settings-notice {
@@ -3845,4 +3854,46 @@ body {
 
 :where(button, [role='button'], a, summary) {
   -webkit-tap-highlight-color: transparent;
+}
+
+
+/* Desktop compact conversation chrome: align the title to the real native
+   control band, independent of viewport width. Mobile and split retain
+   their own geometry. */
+.workspace-shell--desktop-chat:not(.workspace-shell--split):not(.workspace-shell--personal-layout) .workspace-main:has(> .thread-header[data-session-header]) {
+  padding-top: 0;
+}
+.workspace-shell--desktop-chat:not(.workspace-shell--split) .workspace-main > .thread-header[data-session-header] {
+  display: flex;
+  box-sizing: border-box;
+  height: var(--window-cluster-height, 34px);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px color-mix(in srgb, var(--theme-main-text) 8%, transparent);
+  min-height: 0;
+  margin: 0 auto;
+  padding-block: 0;
+  padding-inline-start: 0;
+}
+.workspace-shell--desktop-chat:not(.workspace-shell--split):not(.left-open) .workspace-main > .thread-header[data-session-header] {
+  padding-inline-start: max(0px, calc(var(--workspace-root-actions-inset, 0px) + var(--space-2) - var(--main-x-padding)));
+  padding-left: max(0px, calc(var(--workspace-root-actions-inset, 0px) + var(--space-2) - var(--main-x-padding)));
+}
+.workspace-shell--desktop-chat .thread-header[data-session-header] .core-session-title-editor h1 {
+  display: flex;
+  align-items: center;
+}
+.workspace-shell--desktop-chat:not(.workspace-shell--split):not(.workspace-shell--personal-layout) .workspace-main:not(.workspace-main--no-composer):has(.thread-bottom-sentinel) {
+  /* The composer is already measured; a mobile navigation bar must not
+     consume desktop space at <=640px. End the viewport just above the form. */
+  padding-bottom: calc(var(--composer-height, 120px) + var(--composer-rest-bottom, 16px) + max(0px, calc(var(--composer-bottom-offset, 0px) - var(--shell-bottom-inset, 0px))) + 4px);
+}
+.workspace-shell--desktop-chat:not(.workspace-shell--split):not(.workspace-shell--personal-layout) .workspace-main:not(.workspace-main--no-composer) .thread:has(> .thread-bottom-sentinel) {
+  margin-block-end: max(0px, calc(var(--composer-queue-clearance, 0px) - var(--composer-rest-bottom, 16px)));
+  padding-top: 12px;
+  padding-bottom: 12px;
+  --thread-bottom-fade: 10px;
+  --thread-edge-mask: linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - var(--thread-bottom-fade)), transparent 100%);
+}
+.workspace-shell--desktop-chat:not(.workspace-shell--split):not(.workspace-shell--personal-layout) .workspace-main:not(.workspace-main--no-composer) .thread-bottom-sentinel {
+  transform: translateY(11px);
 }

@@ -1,3 +1,5 @@
+import type { CoreQuestionAnswers } from '@/composables/useCoreApprovalController.ts'
+import { questionSkipClientId, type CoreQuestionSkipPayload } from '@/helpers/questionGroupAnswered'
 import { isProtagonistSession } from '@/projects/sessionArchitecture'
 import { computed, getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import {
@@ -43,7 +45,7 @@ export interface UseCoreLiveComposerControllerOptions {
   /** Continue the paused turn. Text typed while paused rides the same press. */
   resumeTurn?(
     threadId: string, turnId: string, input?: CoreInputItem[], clientMessageId?: string,
-    options?: { skipQuestions?: boolean },
+    options?: { skipQuestions?: boolean; skipQuestionGroupId?: string; questionAnswers?: CoreQuestionAnswers },
   ): Promise<void>
   /** Long-press confirm: end the turn and its members for good. */
   terminateTurn?(threadId: string, turnId?: string): Promise<void>
@@ -89,6 +91,7 @@ export interface UseCoreLiveComposerControllerOptions {
     turnId: string,
     input: CoreInputItem[],
     clientMessageId?: string,
+    questionAnswers?: CoreQuestionAnswers,
   ): Promise<boolean | CoreSteerAttempt>
   queueInput(
     threadId: string,
@@ -426,11 +429,14 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
     text?: string
     /** 外部正文一起送来的附件；缺省为空——绝不把输入栏里待发的附件顺手发出去。 */
     attachments?: CoreInputItem[]
+    /** Logical identity of a submitted question card, separate from visible text. */
+    questionAnswers?: CoreQuestionAnswers
   } = {}): Promise<SubmitCoreComposerTaskResult | null> {
     const external = submissionOptions.text !== undefined
     const pausedTurnId = options.resumableTurnId?.value || ''
     const personalMessage = !external && isProtagonistSession(options.activeThreadId.value || '') && !draftEmpty.value
-    const resuming = !personalMessage && Boolean(pausedTurnId || actionMode.value === 'resume')
+    // External answers carry their own input; an empty-draft child Continue is not their destination.
+    const resuming = !personalMessage && Boolean(pausedTurnId || (!external && actionMode.value === 'resume'))
     if (!external && !resuming && actionMode.value === 'stop') { await stop(); return null }
     if (submitting.value) return null
     // user:“做吧”+(鼠标与键盘发送共用校验，停止操作不被发送条件阻挡)。
@@ -474,6 +480,7 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
     if (sendIntent === 'none') return { status: 'ignored' }
     return await lifecycle.submit({
       threadId, rawText, attachments, catalog,
+      questionAnswers: submissionOptions.questionAnswers,
       activeTurnId: resuming ? pausedTurnId : options.activeTurnId?.value || '',
       workRoot: options.getWorkRoot(),
       clearComposer: !external && (submissionOptions.clearComposer === true || resuming),
@@ -600,14 +607,14 @@ export function useCoreLiveComposerController(options: UseCoreLiveComposerContro
    * user:“跳过等于 done”+(跳过 = 关组 + 继续：一条恢复请求带 skip_questions，
    * 后端把提问组收成 done；前端不再自己收起卡片，免得界面说跳过后回合还停着。)
    */
-  async function skipQuestions(): Promise<void> {
+  async function skipQuestions(payload: CoreQuestionSkipPayload): Promise<void> {
     const threadId = options.activeThreadId.value || ''
     const turnId = options.resumableTurnId?.value || ''
-    if (!threadId || !turnId || !options.resumeTurn) return
+    if (!threadId || !turnId || !options.resumeTurn) throw new Error('当前任务没有可跳过的提问')
     if (submitting.value) return
     submitting.value = true
     try {
-      await options.resumeTurn(threadId, turnId, undefined, crypto.randomUUID(), { skipQuestions: true })
+      await options.resumeTurn(threadId, turnId, undefined, questionSkipClientId(payload), { skipQuestions: true, skipQuestionGroupId: payload.groupId || undefined })
     } finally {
       submitting.value = false
     }

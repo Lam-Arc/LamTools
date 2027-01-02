@@ -30,6 +30,13 @@ async def test_shell_recovers_exact_finished_turn_receipt(tmp_path, monkeypatch,
             payload=({"type":"turn", "input":[{"type":"text","text":"continue"}]}
                      if method == "turn/steered" else {"status":"running", "resumed":True, "run_id":"old-run"}),
         )], project_snapshot=False)
+        # Resume commits its supplement as a distinct steering receipt.
+        if operation == "conversation.resume":
+            await db.persistence.append_batch_atomic(app_events=[AppEventInput(
+                thread_id=thread.id, turn_id="old", method="turn/steered",
+                client_message_id="resume-guide:retry-id",
+                payload={"type":"turn", "input":[{"type":"text","text":"continue"}]},
+            )], project_snapshot=False)
         await db.persistence.append_batch_atomic(app_events=[AppEventInput(
             thread_id=thread.id, turn_id="old", method="turn/started", client_message_id="initial-id",
             payload={"status":"running", "run_id":"initial-run"},

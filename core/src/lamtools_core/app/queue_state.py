@@ -67,6 +67,10 @@ def build_queue_guidance_plan(
     if not input_items:
         return QueueGuidancePlan(False, "queue_input_unavailable", [], [], ())
 
+    answers = item.get("question_answers")
+    if not isinstance(answers, dict) or input_items_text(input_items) != input_items_text(raw_input or []):
+        answers = None
+
     # Guidance is announced to the transcript by the kernel event
     # (`runtime.guidance_received` -> a user bubble), i.e. at the point the
     # model actually takes the instruction in.  A click-time user message
@@ -81,7 +85,7 @@ def build_queue_guidance_plan(
             method="turn/steered",
             turn_id=turn_id,
             client_message_id=client_message_id,
-            payload={"type": "turn", "input": input_items},
+            payload={"type": "turn", "input": input_items, **({"question_answers": deepcopy(answers)} if answers is not None else {})},
         ),
         CoreAppEventSpec(
             event_id=f"{client_message_id}:consume",
@@ -121,21 +125,24 @@ def build_queue_update_plan(
         input_items = [*input_items, *retained]
         if runtime_input_items is not None:
             runtime_input_items = [*runtime_input_items, *retained]
-    return QueueUpdatePlan(
-        True,
-        "",
-        queue_item_payload(
-            queue_item_id=queue_item_id,
-            input_items=input_items,
-            runtime_input_items=runtime_input_items,
-            mode=mode or str(item.get("mode") or "next_turn"),
-            runtime_snapshot=(
-                dict(item.get("runtime_snapshot"))
-                if isinstance(item.get("runtime_snapshot"), dict)
-                else None
-            ),
+    payload = queue_item_payload(
+        queue_item_id=queue_item_id,
+        input_items=input_items,
+        runtime_input_items=runtime_input_items,
+        mode=mode or str(item.get("mode") or "next_turn"),
+        runtime_snapshot=(
+            dict(item.get("runtime_snapshot"))
+            if isinstance(item.get("runtime_snapshot"), dict)
+            else None
         ),
     )
+    # An edited answer must not retain a stale explicit card identity.
+    # A mode-only or unchanged-text edit preserves the original answer.
+    if isinstance(item.get("question_answers"), dict) and (
+        input_items_text(input_items) != input_items_text(item.get("input") or [])
+    ):
+        payload["question_answers"] = None
+    return QueueUpdatePlan(True, "", payload)
 
 
 def input_items_text(input_items: list[dict[str, Any]]) -> str:

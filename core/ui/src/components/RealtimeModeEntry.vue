@@ -228,7 +228,7 @@ function closeSettings(focus = true) {
   clearTimeout(resourcePoll)
   if (focus) void nextTick(() => {
     if (more.value?.isConnected) { more.value.focus(); return }
-    settingsTarget.value?.querySelector<HTMLButtonElement>('[data-project-sidebar-placement="titlebar-right"]')?.focus()
+    settingsTarget.value?.querySelector<HTMLButtonElement>('[data-project-sidebar-toggle]')?.focus()
   })
 }
 async function refreshResources(current: number) {

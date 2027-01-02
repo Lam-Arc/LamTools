@@ -1,6 +1,7 @@
 /* Theme editor — preview-first settings surface. */
 .theme-editor-root {
   min-width: 0;
+  container: appearance-editor / inline-size;
 }
 
 .theme-section-copy > span {
@@ -809,4 +810,159 @@
   .theme-preset-swatch,
   .theme-preset-swatch i,
   .theme-preset-swatch b { transition: none; }
+}
+
+
+/* Appearance workspace: the preview is the second column of the same
+   editing task. Use container width so split panes reflow even on ultrawide screens. */
+.theme-editor-dialog--inline {
+  display: block;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.theme-editor-dialog--inline .theme-editor-head {
+  padding: 0 0 24px;
+  align-items: flex-start;
+}
+.theme-editor-head h2 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+.theme-editor-head p {
+  margin: 4px 0 0;
+  color: color-mix(in srgb, currentColor 68%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.theme-editor-head .btn {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
+.theme-editor-dialog--inline .theme-editor-scroll {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "appearance" "presets" "preview" "advanced";
+  align-items: start;
+  gap: 24px;
+}
+.theme-editor-dialog--inline .theme-editor-section {
+  gap: 12px;
+  padding: 0;
+}
+.theme-editor-appearance { grid-area: appearance; }
+.theme-editor-presets { grid-area: presets; }
+.theme-editor-preview-section { grid-area: preview; align-self: start; }
+.theme-editor-dialog--inline .theme-section-copy strong { font-size: 15px; font-weight: 650; }
+.theme-editor-dialog--inline .theme-section-copy > span { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.theme-editor-dialog--inline .theme-mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.theme-editor-dialog--inline .theme-mode-option {
+  min-width: 0;
+  min-height: 42px;
+  justify-content: center;
+  border-radius: 13px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  border-color: color-mix(in srgb, currentColor 13%, transparent);
+  background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 5%, transparent);
+  color: var(--settings-main-text, var(--theme-main-text));
+  font-size: 13px;
+}
+.theme-editor-dialog--inline .theme-mode-option > span { flex-shrink: 0; border-color: currentColor; opacity: .6; }
+.theme-editor-dialog--inline .theme-mode-option:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+.theme-editor-dialog--inline .theme-mode-option.is-active {
+  background: var(--settings-control-background, var(--theme-control-background));
+  color: var(--settings-control-text, var(--theme-control-text));
+  border-color: color-mix(in srgb, currentColor 24%, transparent);
+}
+.theme-editor-dialog--inline .theme-mode-option.is-active > span { opacity: 1; border-color: currentColor; }
+.theme-editor-dialog--inline .theme-preset-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.theme-editor-dialog--inline .theme-preset {
+  gap: 8px;
+  padding: 8px;
+  border-radius: 16px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 3%, transparent);
+  border-color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 9%, transparent);
+  font-size: 13px;
+}
+.theme-editor-dialog--inline .theme-preset.is-active {
+  border-color: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 48%, transparent);
+  background: color-mix(in srgb, var(--settings-main-text, var(--theme-main-text)) 8%, transparent);
+}
+.theme-editor-dialog--inline .theme-preset-swatch {
+  height: 58px;
+  border-radius: 8px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
+.theme-editor-dialog--inline .theme-preset em { inset: 5px 5px auto auto; }
+.theme-editor-dialog--inline .theme-preview-stage {
+  min-height: 244px;
+  grid-template-columns: minmax(80px, .32fr) minmax(0, 1fr);
+  border-radius: 24px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+  padding: 12px;
+  gap: 8px;
+  border-color: color-mix(in srgb, currentColor 13%, transparent);
+  box-shadow: 0 2px 8px rgba(0,0,0,.05), 0 10px 30px rgba(0,0,0,.08);
+}
+.theme-editor-dialog--inline .theme-preview-stage :is(aside, main) {
+  padding: 12px;
+  border-radius: 12px;
+  corner-shape: var(--sunday-g2-corner, superellipse(2));
+}
+.theme-editor-dialog--inline .theme-preview-stage main {
+  grid-template-rows: auto auto minmax(20px, 1fr) auto;
+  align-content: stretch;
+  box-shadow: none;
+}
+.theme-editor-dialog--inline .theme-preview-composer { align-self: end; border-radius: 8px; }
+.theme-editor-dialog--inline .theme-advanced {
+  grid-area: advanced;
+  padding: 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 11%, transparent);
+  min-width: 0;
+}
+.theme-editor-dialog--inline .theme-advanced > summary { padding: 12px 0; }
+.theme-editor-dialog--inline :is(.theme-mode-option,.theme-preset,.theme-advanced > summary):focus-visible {
+  outline: 2px solid var(--settings-main-text, var(--theme-main-text));
+  outline-offset: 2px;
+}
+@container appearance-editor (min-width: 760px) {
+  .theme-editor-dialog--inline .theme-editor-scroll {
+    grid-template-columns: clamp(300px, 36cqw, 420px) minmax(0, 1fr);
+    grid-template-areas: "appearance preview" "presets preview" "advanced advanced";
+    column-gap: clamp(24px, 3cqw, 40px);
+  }
+  /* Match the top and bottom of the entire controls group. The heading
+     and preview surface form one column; no independent sticky offset. */
+  .theme-editor-dialog--inline .theme-editor-preview-section {
+    align-self: stretch;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .theme-editor-dialog--inline .theme-preview-stage { min-height: 290px; }
+}
+@container appearance-editor (760px <= width <= 960px) {
+  .theme-editor-dialog--inline :is(.theme-editor-appearance, .theme-editor-preview-section) .theme-section-copy > span {
+    min-block-size: 3.1em;
+  }
+}
+@container appearance-editor (max-width: 440px) {
+  .theme-editor-dialog--inline .theme-editor-scroll { gap: 20px; }
+  .theme-editor-dialog--inline .theme-editor-head { gap: 8px; padding-bottom: 20px; }
+  .theme-editor-dialog--inline .theme-editor-head h2 { font-size: 20px; }
+  .theme-editor-dialog--inline .theme-editor-head p { font-size: 12px; }
+  .theme-editor-dialog--inline .theme-preview-stage { min-height: 200px; padding: 8px; border-radius: 20px; }
+  .theme-editor-dialog--inline .theme-preview-stage :is(aside, main) { padding: 8px; }
+  .theme-editor-dialog--inline .theme-process-icon-section { grid-template-columns: minmax(0, 1fr); }
 }

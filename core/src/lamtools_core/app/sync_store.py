@@ -293,7 +293,7 @@ class CoreSyncJournal:
             current = await self.current_cursor(db)
             oldest = await self.oldest_cursor(db)
             snapshot_revision = await self.current_snapshot_revision(db)
-            if cursor is not None and oldest is not None and int(cursor) < oldest - 1:
+            if cursor is not None and (int(cursor) > current or (oldest is not None and int(cursor) < oldest - 1)):
                 return {
                     "ok": False,
                     "error": SYNC_CURSOR_EXPIRED,
