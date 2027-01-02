@@ -9,3 +9,7 @@
 core/android-runtime/tools/* text eol=lf
 # The upstream adapter fixture is compared byte for byte on every platform.
 plugins/bili-scroll/vendor/dsh-client.js -text
+
+# Packaged voice attribution is SHA-256 pinned; preserve upstream LF on Windows.
+core/src/lamtools_voice/silero_vad/*.txt text eol=lf
+core/src/lamtools_voice/voice_presets/*.txt text eol=lf
