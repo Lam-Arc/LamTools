@@ -26,6 +26,7 @@
     :plugin-rpc="requestConfigOperation"
     :platform="appRuntime.platform"
     :compact-chrome="appRuntime.platform !== 'mobile'"
+    :titlebar-left-sidebar="appRuntime.platform === 'desktop'"
     :require-left-sidebar="Boolean(sidebarNavView)"
     :class="{
       'workspace-shell--desktop-chat': appRuntime.platform === 'desktop' && !activePluginMode,
@@ -83,9 +84,23 @@
         :open-model-settings="() => openSettings('models')"
         :open-speech-settings="commandShellPlatform === 'windows' ? () => openSettings('speech') : undefined" />
     </template>
-    <template v-if="appRuntime.platform !== 'mobile'" #window-controls="{ singleColumn }">
+    <template v-if="appRuntime.platform !== 'mobile'" #window-controls="{ singleColumn, leftSidebar }">
       <WindowControls :show-in-preview="props.showPreviewTitleBar">
-        <CoreContentRoot v-if="appRuntime.platform === 'desktop' && !sidebarNavView && !fullAreaView" :controller="workspace" :browser-entries="browserWorkspaceMenu" :select-layout="selectDesktopLayout" icon-only variant="axis" />
+        <button
+          v-if="leftSidebar"
+          :ref="leftSidebar.setElement"
+          type="button"
+          class="window-control-button"
+          data-project-sidebar-toggle
+          data-project-sidebar-placement="titlebar-right"
+          :aria-controls="leftSidebar.controls"
+          :aria-expanded="leftSidebar.expanded"
+          :aria-label="leftSidebar.label"
+          :title="leftSidebar.label"
+          @click="leftSidebar.toggle"
+        >
+          <PanelLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
+        </button>
         <!-- user:“窄屏下这个东西去除”+(不在窄窗另设远程桌面文字键，复用设备连接入口)。 -->
         <CoreWorkspaceTabDrawer v-if="!singleColumn" :controller="workspace" />
       </WindowControls>
@@ -122,7 +137,7 @@
     <template v-if="appRuntime.platform === 'desktop'" #sidebar-footer>
       <div ref="realtimeFooterTarget" class="core-realtime-footer-target" data-realtime-footer-target></div>
     </template>
-    <template v-if="appRuntime.platform !== 'mobile' && appRuntime.platform !== 'desktop' && !sidebarNavView && !fullAreaView" #root-entry>
+    <template v-if="appRuntime.platform !== 'mobile' && !sidebarNavView && !fullAreaView" #root-entry>
       <CoreContentRoot :controller="workspace" :browser-entries="browserWorkspaceMenu" :select-layout="selectDesktopLayout" :icon-only="appRuntime.platform === 'desktop'" variant="axis" />
     </template>
 
