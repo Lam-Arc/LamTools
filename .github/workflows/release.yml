@@ -1890,6 +1890,57 @@ jobs:
           pip install -e "core[desktop]"
           pip install pyinstaller
 
+      - name: Verify and recover pinned standalone assets (0.4.17)
+        if: github.ref == 'refs/heads/sunday/windows-release-0.4.17'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $prior = Join-Path $env:RUNNER_TEMP 'Sunday_0.4.16_x64-setup.exe'
+          Invoke-WebRequest 'https://github.com/Lam-Arc/LamTools/releases/download/v0.4.16/Sunday_0.4.16_x64-setup.exe' -OutFile $prior
+          if ((Get-Item $prior).Length -ne 228234703 -or (Get-FileHash $prior).Hash -ne 'F466D5BF9F8BB4D49AB616C43F4030A7FD8438753551416AFF10EA61719F22EC') { throw 'Prior installer digest mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP 'sunday-0416-assets'
+          $p = Start-Process -FilePath $prior -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$root",'/TASKS=""' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Prior installer failed: $($p.ExitCode)" }
+          $assets = Join-Path $env:RUNNER_TEMP 'sunday-0416-standalone'
+          New-Item -ItemType Directory $assets | Out-Null
+          $pins = Get-Content scripts/desktop-payload-0416.json -Raw | ConvertFrom-Json -AsHashtable
+          foreach ($key in $pins.Keys) {
+            if ($key -match '^(crossdesk-|wgc_plugin|sunday-backend/(tide-compact/|everything/|crossdesk-notices.zip))') {
+              $file = Join-Path $root $key
+              if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() -ne $pins[$key]) { throw "Standalone asset mismatch: $key" }
+            }
+          }
+          foreach ($rel in @('crossdesk-runtime','crossdesk-official-deployment.json','wgc_plugin.dll','sunday-backend/everything','sunday-backend/tide-compact','sunday-backend/crossdesk-notices.zip','sunday-backend/MyProject')) {
+            $from = Join-Path $root $rel; $to = Join-Path $assets $rel
+            if (!(Test-Path -LiteralPath $from)) { throw "Missing previous asset: $rel" }
+            New-Item -ItemType Directory -Path (Split-Path $to) -Force | Out-Null
+            Copy-Item -LiteralPath $from -Destination $to -Recurse
+          }
+          $runtime = @(@('crossdesk-runtime/sunday_crossdesk_host.dll','sunday_crossdesk_host.dll'),@('crossdesk-runtime/slint_cpp.dll','slint_cpp.dll'),@('wgc_plugin.dll','@wgc_plugin.dll'))
+          $manifest = ($runtime | ForEach-Object { $f = Get-Item (Join-Path $assets $_[0]); "$($_[1]):$($f.Length):$((Get-FileHash $f.FullName).Hash.ToLowerInvariant())" }) -join ';'
+          "SUNDAY_CROSSDESK_RUNTIME_MANIFEST=$manifest" >> $env:GITHUB_ENV
+          "SUNDAY_PACKAGED_CROSSDESK_POLICY_SHA256=$($pins['crossdesk-official-deployment.json'])" >> $env:GITHUB_ENV
+          "SUNDAY_PRIOR_STANDALONE=$assets" >> $env:GITHUB_ENV
+          $networkRel = 'sunday-backend/_internal/resources/plugins/bundled/network-exploration/resources'
+          $networkSrc = Join-Path $root $networkRel
+          $networkDst = 'core/src/lamtools_core/plugins/bundled/network-exploration/resources'
+          foreach ($key in $pins.Keys) {
+            if ($key.StartsWith("$networkRel/")) {
+              $file = Join-Path $root $key
+              if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() -ne $pins[$key]) { throw "Network asset mismatch: $key" }
+            }
+          }
+          foreach ($name in @('geo','engines')) {
+            $source = Join-Path $networkSrc $name
+            $dest = Join-Path $networkDst $name
+            New-Item -ItemType Directory -Path $dest -Force | Out-Null
+            Copy-Item -Path (Join-Path $source '*') -Destination $dest -Recurse -Force
+          }
+          $uninstall = Get-ChildItem -LiteralPath $root -Filter 'unins*.exe' | Select-Object -First 1
+          if (!$uninstall) { throw 'Prior uninstaller missing' }
+          $u = Start-Process -FilePath $uninstall.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          if ($u.ExitCode -ne 0) { throw 'Prior uninstall failed' }
+
       - name: Bundle backend with PyInstaller
         # spec: core/lamtools-core-backend.spec（路径相对 spec 所在目录，cd core 后执行；
         # 与本地 scripts/package.ps1 使用同一份 spec，杜绝双 spec 漂移）
@@ -1993,42 +2044,6 @@ jobs:
       # netwatch 在 Windows 拉 wmi，与桌面端已有的 windows crate 版本冲突，所以它不链进
       # 主程序。以前没有任何构建步骤产出它，装完的用户点「生成配对二维码」只会看到
       # 「找不到 sunday-p2p 传输程序」——功能装了等于没有)。
-      - name: Verify and recover pinned standalone assets (0.4.17)
-        if: github.ref == 'refs/heads/sunday/windows-release-0.4.17'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $prior = Join-Path $env:RUNNER_TEMP 'Sunday_0.4.16_x64-setup.exe'
-          Invoke-WebRequest 'https://github.com/Lam-Arc/LamTools/releases/download/v0.4.16/Sunday_0.4.16_x64-setup.exe' -OutFile $prior
-          if ((Get-Item $prior).Length -ne 228234703 -or (Get-FileHash $prior).Hash -ne 'F466D5BF9F8BB4D49AB616C43F4030A7FD8438753551416AFF10EA61719F22EC') { throw 'Prior installer digest mismatch' }
-          $root = Join-Path $env:RUNNER_TEMP 'sunday-0416-assets'
-          $p = Start-Process -FilePath $prior -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$root",'/TASKS=""' -PassThru -Wait
-          if ($p.ExitCode -ne 0) { throw "Prior installer failed: $($p.ExitCode)" }
-          $assets = Join-Path $env:RUNNER_TEMP 'sunday-0416-standalone'
-          New-Item -ItemType Directory $assets | Out-Null
-          $pins = Get-Content scripts/desktop-payload-0416.json -Raw | ConvertFrom-Json -AsHashtable
-          foreach ($key in $pins.Keys) {
-            if ($key -match '^(crossdesk-|wgc_plugin|sunday-backend/(tide-compact/|everything/|crossdesk-notices.zip))') {
-              $file = Join-Path $root $key
-              if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() -ne $pins[$key]) { throw "Standalone asset mismatch: $key" }
-            }
-          }
-          foreach ($rel in @('crossdesk-runtime','crossdesk-official-deployment.json','wgc_plugin.dll','sunday-backend/everything','sunday-backend/tide-compact','sunday-backend/crossdesk-notices.zip','sunday-backend/MyProject')) {
-            $from = Join-Path $root $rel; $to = Join-Path $assets $rel
-            if (!(Test-Path -LiteralPath $from)) { throw "Missing previous asset: $rel" }
-            New-Item -ItemType Directory -Path (Split-Path $to) -Force | Out-Null
-            Copy-Item -LiteralPath $from -Destination $to -Recurse
-          }
-          $runtime = @(@('crossdesk-runtime/sunday_crossdesk_host.dll','sunday_crossdesk_host.dll'),@('crossdesk-runtime/slint_cpp.dll','slint_cpp.dll'),@('wgc_plugin.dll','@wgc_plugin.dll'))
-          $manifest = ($runtime | ForEach-Object { $f = Get-Item (Join-Path $assets $_[0]); "$($_[1]):$($f.Length):$((Get-FileHash $f.FullName).Hash.ToLowerInvariant())" }) -join ';'
-          "SUNDAY_CROSSDESK_RUNTIME_MANIFEST=$manifest" >> $env:GITHUB_ENV
-          "SUNDAY_PACKAGED_CROSSDESK_POLICY_SHA256=$($pins['crossdesk-official-deployment.json'])" >> $env:GITHUB_ENV
-          "SUNDAY_PRIOR_STANDALONE=$assets" >> $env:GITHUB_ENV
-          $uninstall = Get-ChildItem -LiteralPath $root -Filter 'unins*.exe' | Select-Object -First 1
-          if (!$uninstall) { throw 'Prior uninstaller missing' }
-          $u = Start-Process -FilePath $uninstall.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
-          if ($u.ExitCode -ne 0) { throw 'Prior uninstall failed' }
-
       - name: Build P2P transport binary
         run: cargo build --release --manifest-path core/p2p/Cargo.toml
 
