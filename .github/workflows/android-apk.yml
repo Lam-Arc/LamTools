@@ -66,6 +66,11 @@ jobs:
           npm ci
           npm run build:android
 
+      # Clean runners have no prebuilt guest. Build and fingerprint the Core
+      # runtime for the same target before Tauri's assembly/verify gate.
+      - name: Build the embedded ARM64 Core runtime
+        run: bash core/android-runtime/tools/build-runtime.sh aarch64
+
       - name: Install the Tauri CLI
         working-directory: core/android-host
         run: |
