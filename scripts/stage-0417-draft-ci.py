@@ -1,5 +1,5 @@
 import hashlib,json,os,pathlib,re,subprocess,sys
-R='Lam-Arc/LamTools'; B='5ca08730d0cffa9cd831d692ab46a7e063f514fe'; RUN=53288396038; TAG='v0.4.17'; setup='Sunday_0.4.17_x64-setup.exe'
+R='Lam-Arc/LamTools'; B='285f3cb217e18eb071e17bfc4f37cc210d3588da'; RUN=53291010880; TAG='v0.4.17'; setup='Sunday_0.4.17_x64-setup.exe'
 D=pathlib.Path(os.environ['RUNNER_TEMP'])/'installer-0417'; D.mkdir(exist_ok=True)
 COMPANIONS={'Sunday-TTS-Shared-CUDA-12.8-v1-windows-x64.zip','Sunday-0.3.54-CrossDesk-dependencies.zip','Sunday-0.3.54-CrossDesk-source.zip','Sunday-0.3.54-Slint-crates.zip'}
 notes='修复界面布局、渐隐与 Markdown 表格渲染、暗浅色用户气泡、菜单与控件；优化截屏问答的 Markdown、连续追问与窗口交接；修复任务结束后引导状态不同步、队列与会话可靠性问题。'
