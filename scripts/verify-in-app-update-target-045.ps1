@@ -228,6 +228,8 @@ try {
         Assert-WebViewFixtureOwner $running.Id $debugPort
         & node (Join-Path $PSScriptRoot 'windows-update-ui-driver.mjs') $debugPort shell $oldVersion $nextVersion $fixtureId
         Assert ($LASTEXITCODE -eq 0) 'the reopened native application has independent left More and right sidebar switches'
+        & node (Join-Path $PSScriptRoot 'windows-capture-ui-driver.mjs') $debugPort (Join-Path $env:RUNNER_TEMP 'sunday-0417-capture-proof.json')
+        Assert ($LASTEXITCODE -eq 0) 'the updated native capture closes, Markdown card appears and follow-up uses same image and history'
         [ordered]@{
             prior_version=$oldVersion; version=$nextVersion
             installer_sha256=$verifiedInstallerHash.ToLowerInvariant()

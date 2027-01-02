@@ -56,4 +56,5 @@ jobs:
             ${{ runner.temp }}/installer-0417/draft-proof.json
             ${{ runner.temp }}/sunday-windows-update-ui-proof.json
             ${{ runner.temp }}/sunday-explorer-job-evidence.json
+            ${{ runner.temp }}/sunday-0417-capture-proof.json
           if-no-files-found: warn
