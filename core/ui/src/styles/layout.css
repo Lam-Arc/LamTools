@@ -3903,3 +3903,40 @@ body {
 .workspace-shell--desktop-chat:not(.workspace-shell--split):not(.workspace-shell--personal-layout) .workspace-main:not(.workspace-main--no-composer) .thread-bottom-sentinel {
   transform: translateY(11px);
 }
+
+
+/* Sunday desktop: scroll through to the actual top edge. The centered status
+   card is an overlay, not a full-width header that consumes message space. */
+.workspace-shell--desktop-chat .workspace-main:has(.core-personal-status-band) {
+  padding-top: var(--ws2-yield-top, 0px);
+}
+.workspace-shell--desktop-chat .workspace-main .core-personal-status-band {
+  position: absolute;
+  z-index: var(--z-popover);
+  top: calc(44px + var(--ws2-yield-top, 0px));
+  left: calc(var(--main-x-padding) + var(--ws2-yield-left, 0px));
+  right: calc(var(--main-x-padding) + var(--ws2-yield-right, 0px));
+  width: auto;
+  margin: 0;
+  pointer-events: none;
+}
+.workspace-shell--desktop-chat .core-personal-status-band > * {
+  pointer-events: auto;
+}
+.workspace-shell--desktop-chat .core-personal-status-band > .personal-status-card {
+  background: color-mix(in srgb, var(--theme-main-solid, var(--theme-main-background)) 88%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.workspace-shell--desktop-chat .workspace-main:has(.core-personal-status-band) .thread:not(.thread--empty-session) {
+  /* Reserve room only at scroll start; older messages can pass under the card. */
+  padding-top: 128px;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,.3) 0, #000 8px);
+  mask-image: linear-gradient(to bottom, rgba(0,0,0,.3) 0, #000 8px);
+}
+.workspace-shell--desktop-chat:not(.workspace-shell--mobile-chat-detail) .workspace-main:has(.core-personal-status-band):not(.workspace-main--no-composer) .thread:has(> .thread-bottom-sentinel):not(.thread--empty-session) {
+  --thread-edge-mask: linear-gradient(to bottom, rgba(0,0,0,.3) 0, #000 8px,
+    #000 calc(100% - var(--thread-bottom-fade)), transparent 100%);
+  -webkit-mask-image: var(--thread-edge-mask);
+  mask-image: var(--thread-edge-mask);
+}
