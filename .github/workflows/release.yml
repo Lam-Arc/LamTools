@@ -2155,9 +2155,9 @@ jobs:
         run: |
           $installer = Get-ChildItem "core/desktop/src-tauri/target/release/bundle/inno/Sunday_*_x64-setup.exe" -ErrorAction Stop | Select-Object -First 1
           if ($env:SUNDAY_PRIOR_STANDALONE) {
-            ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer.FullName -PriorInstaller (Join-Path $env:RUNNER_TEMP 'Sunday_0.4.16_x64-setup.exe')
+            ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer.FullName -PriorInstaller (Join-Path $env:RUNNER_TEMP 'Sunday_0.4.16_x64-setup.exe') -WorkRoot $env:RUNNER_TEMP
           } else {
-            ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer.FullName
+            ./scripts/verify-desktop-lifecycle.ps1 -Installer $installer.FullName -WorkRoot $env:RUNNER_TEMP
           }
 
       # ---------- 5. 上传 ----------

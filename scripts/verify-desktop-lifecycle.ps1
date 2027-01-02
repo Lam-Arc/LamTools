@@ -112,6 +112,7 @@ function Invoke-Installer {
     Write-Host "  $Label exited with $($process.ExitCode)"
     if ($process.ExitCode -ne 0 -and (Test-Path -LiteralPath $log)) {
         Write-Host "  Bounded installer log for $Label"
+        Select-String -LiteralPath $log -Pattern "error|exception|failed|cannot|unable" -ErrorAction SilentlyContinue | Select-Object -First 20 | Out-Host
         Get-Content -LiteralPath $log -Tail 30 -ErrorAction SilentlyContinue | Out-Host
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_TEMP) {
             $diagnostics = Join-Path $env:RUNNER_TEMP 'sunday-windows-update-ui-diagnosis'
