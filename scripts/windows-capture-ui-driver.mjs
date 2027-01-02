@@ -33,7 +33,7 @@ async function connect(name) {
 const reqs=[];let failure=null
 try {
   const main=await connect('index.html'), ping=await connect('ping.html')
-  await poll(()=>ping.ev('Boolean(document.querySelector("#app"))'),'Ping overlay root')
+  await poll(()=>ping.ev('Boolean(document.querySelector("#ping-app > .ping-surface"))'),'Ping overlay root')
   await ping.call('Network.enable',{maxPostDataSize:16*1024*1024})
   ping.events(event=>{if(event.method!=='Fetch.requestPaused')return;const p=event.params;(async()=>{
     const headers=[{name:'Access-Control-Allow-Origin',value:'*'},{name:'Access-Control-Allow-Headers',value:'content-type'},{name:'Access-Control-Allow-Methods',value:'POST, OPTIONS'}]
