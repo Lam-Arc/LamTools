@@ -1867,7 +1867,7 @@ defineExpose({ renderSegment: renderSegmentHtml, splitStreamingSegments, streami
   min-width: 0;
   margin: var(--space-2) 0;
   border: 1px solid color-mix(in srgb, var(--theme-main-text) 12%, transparent);
-  border-radius: var(--radius);
+  border-radius: 22px;
   corner-shape: var(--sunday-g2-corner, superellipse(2));
   overflow: hidden;
   --markdown-table-surface: var(--message-surface-chat-face, var(--theme-main-solid, var(--theme-main-background)));
